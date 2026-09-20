@@ -119,7 +119,18 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
       await update.mutateAsync({ id: webhook.id, body: { active: true } })
       // Said after the reason has gone, because the sentence is about what to
       // do next rather than about the row that just changed (§10.7).
-      setResumed('Resumed. Redeliver anything it missed from its deliveries.')
+      //
+      // Two sentences for one request, because they answer two different
+      // questions. A *paused* subscription has a log full of deliveries the
+      // worker gave up on, and redelivering them is the next thing to do. One
+      // an owner merely switched off has none: the outbox skips an inactive
+      // subscription, so nothing was written while it was off and there is
+      // nothing in its log to send again.
+      setResumed(
+        webhook.paused
+          ? 'Resumed. Redeliver anything it missed from its deliveries.'
+          : 'Turned on. New events will be delivered.',
+      )
     } catch (err) {
       setResumeFailure(errorMessage(err))
     }
@@ -200,29 +211,36 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
           description="A webhook tells a site or a build server that something was published, so it can refresh what it cached. Add one for each system that needs to know."
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        /* `relative`, so the scroller is the containing block for the
+           `sr-only` text inside it. Those are positioned absolutely, and
+           without a positioned ancestor they are laid out against the page —
+           which put the Actions header's own label 80 px past the right edge
+           of a 1024 px window and gave the whole settings page a horizontal
+           scrollbar, while the table it belongs to scrolled quietly inside
+           this box as intended. */
+        <div className="relative overflow-x-auto rounded-xl border">
           <table className="w-full text-left text-sm">
             <thead className="border-b text-xs text-muted-foreground">
               <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Name
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   URL
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Events
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Environments
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Status
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Last delivery
                 </th>
-                <th scope="col" className="px-4 py-2">
+                <th scope="col" className="px-3 py-2">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>

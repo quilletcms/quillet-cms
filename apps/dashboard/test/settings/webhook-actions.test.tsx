@@ -53,6 +53,14 @@ describe('turning a webhook off and on', () => {
     await pick('Turn on')
     await waitFor(() => expect(state.webhooks[0].active).toBe(true))
     expect(screen.queryByRole('dialog')).toBeNull()
+    // Not Resume's sentence: nothing was written while it was off — the
+    // outbox skips an inactive subscription — so there is nothing in its log
+    // to redeliver, and pointing at one would be pointing at an empty page.
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Turned on. New events will be delivered.',
+      ),
+    )
   })
 
   it('resumes a paused webhook and says what to do next', async () => {

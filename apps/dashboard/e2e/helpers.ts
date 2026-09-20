@@ -1,4 +1,7 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import {
   expect,
@@ -264,6 +267,123 @@ export async function readDelivery(
   )
   expect(response.status(), await detail(`deliver ${documentKey}`, response)).toBe(200)
   return (await response.json()) as Delivered
+}
+
+/** One request a webhook receiver took, as the assertions here read it. */
+export interface ReceivedDelivery {
+  event: string
+  delivery: string
+  signature: string
+  body: string
+}
+
+export interface Receiver {
+  /** What the API should POST to — `http://127.0.0.1:<port>`, allowed by `api.env`. */
+  url: string
+  /** Every request so far, in order. */
+  received: ReceivedDelivery[]
+  /**
+   * What the next request is answered with; 204 and nothing else until a test
+   * says otherwise. The body is what the delivery log's "Response" section
+   * shows, so a screen that has to photograph one needs a receiver that sends
+   * one.
+   */
+  answer: (status: number, body?: string) => void
+  close: () => Promise<void>
+}
+
+/**
+ * A consumer, in the test process (spec §11).
+ *
+ * `127.0.0.1` and an ephemeral port, so nothing in this suite reaches the
+ * network and two workers never collide. It records the headers and the raw
+ * body — raw, because the signature is over exactly those bytes and a
+ * re-serialised object would verify against nothing.
+ */
+export async function startReceiver(): Promise<Receiver> {
+  const received: ReceivedDelivery[] = []
+  let status = 204
+  let answerBody: string | undefined
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      received.push({
+        event: String(request.headers['quillet-event'] ?? ''),
+        delivery: String(request.headers['quillet-delivery'] ?? ''),
+        signature: String(request.headers['quillet-signature'] ?? ''),
+        body: Buffer.concat(chunks).toString('utf8'),
+      })
+      if (answerBody === undefined) response.writeHead(status).end()
+      else response.writeHead(status, { 'content-type': 'text/plain' }).end(answerBody)
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return {
+    url: `http://127.0.0.1:${port}`,
+    received,
+    answer: (next, body) => {
+      status = next
+      answerBody = body
+    },
+    // Sockets the API's `undici.Agent` is keeping alive would otherwise hold
+    // `close` open until they time out, and the test has already finished with
+    // them by the time it asks.
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections()
+        server.close(() => resolve())
+      }),
+  }
+}
+
+/**
+ * The §4.3 verification, as a consumer writes it — which is the point of
+ * running it here: the suite proves the header the API sent verifies under the
+ * code the dashboard showed.
+ */
+export function verifyQuilletSignature(rawBody: string, header: string, secret: string): boolean {
+  const parts = Object.fromEntries(
+    header.split(',').map((p) => p.split('=', 2) as [string, string]),
+  )
+  const t = Number(parts.t)
+  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > 300) return false
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest()
+  return header
+    .split(',')
+    .filter((p) => p.startsWith('v1='))
+    .some((p) => {
+      const given = Buffer.from(p.slice(3), 'hex')
+      return given.length === expected.length && timingSafeEqual(given, expected)
+    })
+}
+
+/** A webhook seeded through the API, for a screen that needs one without making it. */
+export async function createWebhook(
+  request: APIRequestContext,
+  slug: string,
+  body: { name: string; url: string; events: string[]; envs?: string[] | null },
+): Promise<{ id: string; secret: string }> {
+  const response = await request.post(`/api/v1/projects/${slug}/webhooks`, { data: body })
+  expect(response.ok(), await detail('create webhook', response)).toBe(true)
+  return (await response.json()) as { id: string; secret: string }
+}
+
+/**
+ * Sends this webhook a `ping` and waits for the API to finish delivering it.
+ *
+ * The test route answers when the attempt is over (§9.5), so a screen seeded
+ * this way has a real last-delivery line and a real row in its log — the
+ * receiver's answer, the code, the duration and the response excerpt included.
+ */
+export async function sendTestEvent(
+  request: APIRequestContext,
+  slug: string,
+  id: string,
+): Promise<void> {
+  const response = await request.post(`/api/v1/projects/${slug}/webhooks/${id}/test`)
+  expect(response.ok(), await detail('test event', response)).toBe(true)
 }
 
 /**
@@ -737,6 +857,23 @@ export const test = base.extend<object, { seed: Seed }>({
       // and the tiles, the usage line and the filter row are what this section
       // added. Nothing writes to it, like everything else in this seed.
       await uploadAsset(request, full, 'one.png')
+
+      // One subscription, so the Webhooks tab in the accessibility walk is the
+      // populated one: a table with chips, a status badge and a row menu is
+      // the half of that screen an empty project would never reach.
+      //
+      // Last, and deliberately: the outbox is written when an event happens,
+      // so a webhook created after this project's publishes matches none of
+      // them and the worker has nothing to deliver to a port nobody is
+      // listening on. A loopback literal rather than a hostname because the
+      // API resolves a *name* before it saves one (§7.2) and no test in this
+      // suite may depend on DNS.
+      await createWebhook(request, full, {
+        name: 'Marketing site',
+        url: 'http://127.0.0.1:4321/api/quillet/webhooks/incoming',
+        events: ['content.published', 'content.unpublished'],
+        envs: ['prod'],
+      })
 
       await use({ owner, editor, full, empty })
       await request.dispose()

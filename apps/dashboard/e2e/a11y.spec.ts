@@ -124,6 +124,16 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
+    // Populated, because the seed mints one subscription into `full`: the
+    // chips, the status badge and the row menu's trigger are the half of this
+    // screen a project with no webhook in it would never reach. Waited for by
+    // the row's own control rather than by the heading, which is drawn above
+    // the skeletons while the listing is still in flight.
+    path: (seed) => `/p/${seed.full}/settings/webhooks`,
+    ready: (page) => page.getByRole('button', { name: 'Actions for Marketing site' }),
+    signedIn: true,
+  },
+  {
     path: (seed) => `/p/${seed.full}/settings/members`,
     ready: (page) => page.getByRole('button', { name: 'Remove Grace Hopper' }),
     signedIn: true,
@@ -213,7 +223,7 @@ test.describe('signed in', () => {
   test('exactly one settings section is marked as the current page', async ({ page, seed }) => {
     const sections = page.getByRole('navigation', { name: 'Settings sections' })
 
-    for (const path of ['', '/environments', '/keys', '/members']) {
+    for (const path of ['', '/environments', '/keys', '/webhooks', '/members']) {
       await page.goto(`/p/${seed.full}/settings${path}`)
       await expect(sections.locator('[aria-current="page"]')).toHaveCount(1)
     }

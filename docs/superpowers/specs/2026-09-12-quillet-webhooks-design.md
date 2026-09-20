@@ -423,7 +423,7 @@ The `SecretReveal` component generalised from `MintedKeyView` to `{ secret: stri
 - `Banner` (`info`): "Copy this secret now. It is shown once and cannot be retrieved again — rotate the webhook for a new one if you lose it." (the `copy.secretShownOnce` shape, with "rotate the webhook" where keys say "revoke the key").
 - The secret in a read-only `Input` with "Copy" (announces "Copied" in the live region), exactly as keys.
 - Under it, a `<details>` "How to verify a delivery", open by default on creation, holding the `verifySnippet` from the view in a `<pre>` with a "Copy snippet" button, and one line above it: "Verify every request before acting on it, and reject any whose timestamp is more than five minutes old."
-- One button, "Done", the only way out; `onOpenChange` is ignored while it is up, as keys do.
+- One button, the only way out; `onOpenChange` is ignored while it is up, as keys do. Its label is "I have copied the secret" — the label `SecretReveal` has carried since v1, kept because one component serves keys and webhooks and because a label that says what leaving means is the v1 §9.2 rule this paragraph is citing.
 
 ### 10.4 Rotate secret
 
@@ -431,7 +431,7 @@ A `ConfirmDialog` from the row menu — `title` "Rotate the secret for “Market
 
 ### 10.5 Send test event
 
-From the row menu. The button in the menu becomes a `Banner` under the table for that row's result (`role="status"`): "Sending a test event to Marketing site…" while pending (the menu item is disabled and reads "Sending…"), then either `success` "Delivered — Marketing site answered 204 in 143 ms." or `error` "Failed — The endpoint answered 503." with a "View deliveries" action that opens §10.6 on the ping row. A 422 (`Turn the webhook on to send a test event.`) and a 429 are shown the same way with the API's sentence. One banner at a time; a new send replaces the last.
+From the row menu. The button in the menu becomes a `Banner` for that row's result (`role="status"`), rendered directly after the header and above the table — so that a screen reader meets the answer to the button it just pressed without walking the table to reach it, which is the placement the screenshots settled: "Sending a test event to Marketing site…" while pending (the menu item is disabled and reads "Sending…"), then either `success` "Delivered — Marketing site answered 204 in 143 ms." or `error` "Failed — The endpoint answered 503." with a "View deliveries" action that opens §10.6 on the ping row. A 422 (`Turn the webhook on to send a test event.`) and a 429 are shown the same way with the API's sentence. One banner at a time; a new send replaces the last.
 
 ### 10.6 Deliveries sheet
 
@@ -444,7 +444,7 @@ A `Sheet` opened from the row's name or "View deliveries", titled "Deliveries ·
 
 ### 10.7 Turn off, turn on, resume, delete
 
-- "Turn off" is a `ConfirmDialog`: "Turn off “Marketing site”?" / "No new deliveries will be sent, and any still waiting are cancelled. You can turn it on again at any time." / "Turn off". "Turn on" and "Resume" need no confirmation: both are `PATCH { active: true }`, and Resume also says, in the row's live region, "Resumed. Redeliver anything it missed from its deliveries." after the row's paused reason disappears.
+- "Turn off" is a `ConfirmDialog`: "Turn off “Marketing site”?" / "No new deliveries will be sent, and any still waiting are cancelled. You can turn it on again at any time." / "Turn off". "Turn on" and "Resume" need no confirmation: both are `PATCH { active: true }`, and both say something in the row's live region after the row has changed. Resume — a subscription the worker paused — says "Resumed. Redeliver anything it missed from its deliveries." once the paused reason has disappeared, because its log is full of deliveries that were given up on. "Turn on" of a subscription somebody merely switched off says "Turned on. New events will be delivered.": the outbox writes nothing for an inactive subscription, so there is nothing in its log to send again and pointing at one would point at an empty page.
 - "Delete" is a destructive `ConfirmDialog` naming the subscription: "Delete “Marketing site”?" / "Its endpoint stops receiving events and its delivery log is removed. This cannot be undone." / "Delete webhook". A failure is shown inside the dialog.
 
 ### 10.8 The msw double and hooks

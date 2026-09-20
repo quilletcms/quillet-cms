@@ -3,7 +3,9 @@ import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import {
+  createEnvironment,
   createProject,
+  createWebhook,
   expect,
   expectBoxToFit,
   expectFitsWhenNarrow,
@@ -12,16 +14,19 @@ import {
   openRowMenu,
   pathIs,
   putDocument,
+  sendTestEvent,
   SERVER_ERROR,
   serverError,
   settle,
   shot,
   signIn,
   stall,
+  startReceiver,
   test,
   typeIntoComponent,
   typeIntoEditor,
   unique,
+  type Receiver,
 } from './helpers'
 import { bindLandingSchema, seedComponents } from './seeders'
 
@@ -1290,6 +1295,503 @@ test.describe('the versions sheet', () => {
     await settle(sheet)
     await expectBoxToFit(page, sheet)
     await shot(page, 'component-versions-populated')
+    await axeIsClean(page)
+  })
+})
+
+// --- The Webhooks tab and everything it opens -------------------------------
+
+const webhooksIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/webhooks`)
+const deliveriesOf = (slug: string, id: string) =>
+  pathIs(`/api/v1/projects/${slug}/webhooks/${id}/deliveries`)
+const testEventFor = (slug: string, id: string) =>
+  pathIs(`/api/v1/projects/${slug}/webhooks/${id}/test`)
+
+/** The five events of the populated row — one past `MAX_CHIPS`, so "+1 more". */
+const SUBSCRIBED = [
+  'content.published',
+  'content.unpublished',
+  'content.deleted',
+  'schema.published',
+  'asset.created',
+]
+
+/**
+ * A project with one webhook pointing at a receiver in this process, and a
+ * second environment so the dialog's environment list has a choice in it.
+ *
+ * Its own project every time, like everything else in this file: the worker's
+ * seed is read by every other suite and a test event written into it would be
+ * a delivery log somebody else's assertion counts.
+ */
+async function aProjectWithWebhooks(
+  request: APIRequestContext,
+  url: string,
+): Promise<{ slug: string; id: string }> {
+  const slug = await createProject(request, { slug: `hooks-${unique()}`, name: 'Hooks' })
+  await createEnvironment(request, slug, 'staging', 'Staging')
+  const { id } = await createWebhook(request, slug, {
+    name: 'Marketing site',
+    url,
+    events: SUBSCRIBED,
+    envs: ['prod'],
+  })
+  return { slug, id }
+}
+
+/**
+ * A webhook the worker gave up on, which is a state no test can reach in the
+ * time it has: twenty consecutive failures, each one a real attempt with a
+ * real backoff between it and the last (§6.5). The listing is answered with
+ * the row the API would have written, and nothing else about the screen is
+ * changed.
+ */
+async function pauseTheRow(page: Page, slug: string): Promise<void> {
+  await page.route(webhooksIn(slug), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const response = await route.fetch()
+    const rows = (await response.json()) as Record<string, unknown>[]
+    rows[0].active = false
+    rows[0].paused = {
+      at: new Date().toISOString(),
+      reason:
+        'Paused after 20 consecutive failed deliveries; the last was: The endpoint answered 503.',
+    }
+    await route.fulfill({ json: rows })
+  })
+}
+
+test.describe('the webhooks tab', () => {
+  let receiver: Receiver
+
+  test.beforeEach(async () => {
+    receiver = await startReceiver()
+  })
+
+  test.afterEach(async () => {
+    await receiver.close()
+  })
+
+  test('loading', async ({ page, seed }) => {
+    const loading = page.getByRole('status', { name: 'Loading webhooks' })
+    await stall(page, webhooksIn(seed.full), { loading })
+    await page.goto(`/p/${seed.full}/settings/webhooks`)
+    await expect(loading).toBeVisible()
+    // The header is drawn above the skeletons rather than replaced by them:
+    // "New webhook" is offered before the listing has arrived.
+    await expect(page.getByRole('button', { name: 'New webhook' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.empty}/settings/webhooks`)
+    await expect(page.getByText('No webhooks yet')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New webhook' })).toHaveCount(1)
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-empty')
+    await axeIsClean(page)
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, webhooksIn(seed.full))
+    await page.goto(`/p/${seed.full}/settings/webhooks`)
+    await expect(page.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-error')
+    await axeIsClean(page)
+  })
+
+  test('populated, with a delivery behind it', async ({ page }) => {
+    const { slug, id } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    // A real attempt against a real endpoint, so "Last delivery" is the API's
+    // own answer rather than a fixture.
+    await sendTestEvent(page.request, slug, id)
+
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    const row = page.getByRole('row', { name: /Marketing site/ })
+    await expect(row.getByText('Published', { exact: true })).toBeVisible()
+    await expect(row.getByText('+1 more')).toBeVisible()
+    await expect(row.getByText('prod', { exact: true })).toBeVisible()
+    await expect(row.getByText('On', { exact: true })).toBeVisible()
+    await expect(row.getByText(/^Delivered · 204 · /)).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-populated')
+    await axeIsClean(page)
+  })
+
+  test('the row menu open, on a row that can be turned off', async ({ page }) => {
+    const { slug } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'Actions for Marketing site' }).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Turn off' })).toBeVisible()
+    await settle(menu)
+    await expectBoxToFit(page, menu)
+    await shot(page, 'webhooks-row-menu')
+    await axeIsClean(page)
+  })
+
+  test('paused, with the reason in full and a Resume beside it', async ({ page }) => {
+    const { slug } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    await pauseTheRow(page, slug)
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    const row = page.getByRole('row', { name: /Marketing site/ })
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible()
+    await expect(row.getByText(/^Paused after 20 consecutive failed deliveries/)).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Resume Marketing site' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-paused')
+    await axeIsClean(page)
+  })
+
+  test('the role state, for somebody who is not the owner', async ({ page, seed }) => {
+    await signIn(page.request, seed.editor)
+    await page.goto(`/p/${seed.full}/settings/webhooks`)
+    await expect(page.getByText("You can't manage webhooks")).toBeVisible()
+    await expect(page.getByText('You need the owner role to manage webhooks.')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-role')
+    await axeIsClean(page)
+  })
+})
+
+test.describe('the webhook dialog', () => {
+  let receiver: Receiver
+
+  test.beforeEach(async () => {
+    receiver = await startReceiver()
+  })
+
+  test.afterEach(async () => {
+    await receiver.close()
+  })
+
+  test('empty, and filled', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `hooks-${unique()}`, name: 'Hooks' })
+    await createEnvironment(page.request, slug, 'staging', 'Staging')
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'New webhook' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'New webhook' })).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-create-empty')
+    await axeIsClean(page)
+
+    await dialog.getByLabel('Name').fill('Marketing site')
+    await dialog.getByLabel('URL').fill(`${receiver.url}/api/quillet/webhooks/incoming`)
+    // Exact, because Playwright matches an accessible name by substring and
+    // "Unpublished" and "Schema published" both carry the word.
+    await dialog.getByRole('checkbox', { name: 'Published', exact: true }).check()
+    await dialog.getByRole('checkbox', { name: 'Schema published' }).check()
+    // Cleared, so the list under it is live and the screenshot shows both
+    // halves of the environments group.
+    await dialog.getByRole('checkbox', { name: 'All environments' }).uncheck()
+    await dialog.getByRole('checkbox', { name: 'prod', exact: true }).check()
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-create-filled')
+    await axeIsClean(page)
+  })
+
+  test('refused, under the field and under the group', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `hooks-${unique()}`, name: 'Hooks' })
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'New webhook' }).click()
+    const dialog = page.getByRole('dialog')
+
+    // The API's own sentence, under the field it is about: the dashboard does
+    // not guess at the address rule, because it depends on the deployment
+    // (§7.2, §10.2).
+    await dialog.getByLabel('Name').fill('Marketing site')
+    await dialog.getByLabel('URL').fill('ftp://example.invalid/hook')
+    await dialog.getByRole('checkbox', { name: 'Published', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Create webhook' }).click()
+    await expect(dialog.getByText('Use an http:// or https:// URL.')).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-create-refused-url')
+    await axeIsClean(page)
+
+    // And the group's own, which the form refuses without asking the API:
+    // there is no input for "one of these", so the fieldset is what carries it.
+    await dialog.getByRole('checkbox', { name: 'Published', exact: true }).uncheck()
+    await dialog.getByRole('button', { name: 'Create webhook' }).click()
+    await expect(dialog.getByText('Choose at least one event.')).toBeVisible()
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-create-refused-events')
+    await axeIsClean(page)
+  })
+
+  test('the twenty-webhook cap, as a banner inside the dialog', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `hooks-${unique()}`, name: 'Hooks' })
+    // Twenty subscriptions is a fixture nobody would read; the refusal is what
+    // this screen is about, and it is the API's own envelope (§9.2).
+    await page.route(webhooksIn(slug), async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await route.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          message: 'Could not save the webhook.',
+          fields: { _form: 'A project may have at most 20 webhooks.' },
+        },
+      })
+    })
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'New webhook' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Name').fill('Marketing site')
+    await dialog.getByLabel('URL').fill('https://www.example.com/api/quillet')
+    await dialog.getByRole('checkbox', { name: 'Published', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Create webhook' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('A project may have at most 20 webhooks.')
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-create-capped')
+    await axeIsClean(page)
+  })
+})
+
+test.describe('the webhook secret', () => {
+  let receiver: Receiver
+
+  test.beforeEach(async ({ page }) => {
+    receiver = await startReceiver()
+    // Copy announces itself by changing its own label, and a denied clipboard
+    // leaves it saying "Copy" forever — which is a screenshot of the wrong
+    // state rather than a failure.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  })
+
+  test.afterEach(async () => {
+    await receiver.close()
+  })
+
+  test('shown once on creation, with the server’s snippet and both Copies', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `hooks-${unique()}`, name: 'Hooks' })
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'New webhook' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Name').fill('Marketing site')
+    await dialog.getByLabel('URL').fill(`${receiver.url}/api/quillet/webhooks/incoming`)
+    await dialog.getByRole('checkbox', { name: 'Published', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Create webhook' }).click()
+
+    await expect(dialog.getByRole('textbox', { name: 'Secret' })).toHaveValue(/^whsec_/)
+    // Open by default: the code that uses the secret is what somebody is about
+    // to go and write (§10.3).
+    await expect(dialog.getByText('How to verify a delivery')).toBeVisible()
+    await expect(dialog.locator('pre')).toContainText('verifyQuilletSignature')
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-secret')
+    await axeIsClean(page)
+
+    await dialog.getByRole('button', { name: 'Copy', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+    await shot(page, 'webhooks-secret-copied')
+    await axeIsClean(page)
+  })
+
+  test('rotated, asked about first and then shown', async ({ page }) => {
+    const { slug } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'Actions for Marketing site' }).click()
+    await page.getByRole('menuitem', { name: 'Rotate secret' }).click()
+
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('Rotate the secret for “Marketing site”?')
+    await expect(dialog).toContainText(
+      'The current secret keeps working for 24 hours, then only the new one does.',
+    )
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-rotate-confirm')
+    await axeIsClean(page)
+
+    await dialog.getByRole('button', { name: 'Rotate secret' }).click()
+    await expect(dialog.getByRole('textbox', { name: 'Secret' })).toHaveValue(/^whsec_/)
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'webhooks-rotate-revealed')
+    await axeIsClean(page)
+  })
+})
+
+test.describe('the test-event banner', () => {
+  let receiver: Receiver
+
+  test.beforeEach(async () => {
+    receiver = await startReceiver()
+  })
+
+  test.afterEach(async () => {
+    await receiver.close()
+  })
+
+  /** "Send test event" from the row menu, which is the only way to it (§10.5). */
+  async function sendFromTheMenu(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Actions for Marketing site' }).click()
+    await page.getByRole('menuitem', { name: 'Send test event' }).click()
+  }
+
+  test('sending, and then what the endpoint answered', async ({ page }) => {
+    const { slug, id } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    await page.goto(`/p/${slug}/settings/webhooks`)
+
+    const banner = page.getByRole('status', { name: 'Test event' })
+    await stall(page, testEventFor(slug, id), { loading: banner })
+    await sendFromTheMenu(page)
+    await expect(banner).toContainText('Sending a test event to Marketing site…')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-test-sending')
+    await axeIsClean(page)
+
+    await expect(banner).toContainText(/^Delivered — Marketing site answered 204 in \d+ ms\.$/)
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-test-delivered')
+    await axeIsClean(page)
+  })
+
+  test('failed, with the API’s sentence and a way to the log', async ({ page }) => {
+    const { slug } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    receiver.answer(503)
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await sendFromTheMenu(page)
+
+    const banner = page.getByRole('status', { name: 'Test event' })
+    await expect(banner).toContainText('Failed — The endpoint answered 503.')
+    await expect(banner.getByRole('button', { name: 'View deliveries' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'webhooks-test-failed')
+    await axeIsClean(page)
+  })
+})
+
+test.describe('the deliveries sheet', () => {
+  let receiver: Receiver
+
+  test.beforeEach(async () => {
+    receiver = await startReceiver()
+  })
+
+  test.afterEach(async () => {
+    await receiver.close()
+  })
+
+  /** Opened the way the screen's most-read gesture opens it: the row's name. */
+  async function openTheSheet(page: Page, slug: string) {
+    await page.goto(`/p/${slug}/settings/webhooks`)
+    await page.getByRole('button', { name: 'Marketing site', exact: true }).click()
+    return page.getByRole('dialog', { name: 'Deliveries · Marketing site' })
+  }
+
+  test('loading', async ({ page }) => {
+    const { slug, id } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    const loading = page.getByRole('status', { name: 'Loading deliveries' })
+    await stall(page, deliveriesOf(slug, id), { loading })
+    await openTheSheet(page, slug)
+    await expect(loading).toBeVisible()
+    // Not measured: the sheet is still sliding in behind the skeletons, and a
+    // box caught mid-transition is a measurement of the animation. The wait is
+    // photographed because somebody sees it; the layout is held to account in
+    // the states that have stopped moving — the file's rule everywhere else.
+    await shot(page, 'webhooks-deliveries-loading')
+  })
+
+  test('empty, offering the gesture that ends it', async ({ page }) => {
+    const { slug } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    const sheet = await openTheSheet(page, slug)
+    await expect(sheet.getByText('No deliveries yet')).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Send test event' })).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'webhooks-deliveries-empty')
+    await axeIsClean(page)
+  })
+
+  test('error', async ({ page }) => {
+    const { slug, id } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    await serverError(page, deliveriesOf(slug, id))
+    const sheet = await openTheSheet(page, slug)
+    await expect(sheet.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(sheet.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'webhooks-deliveries-error')
+    await axeIsClean(page)
+  })
+
+  test('populated, filtered to nothing, and one row opened', async ({ page }) => {
+    const { slug, id } = await aProjectWithWebhooks(
+      page.request,
+      `${receiver.url}/api/quillet/webhooks/incoming`,
+    )
+    // Two real attempts against a real endpoint: one the receiver accepted
+    // with a body to show under "Response", one it refused.
+    receiver.answer(200, '{"ok":true}')
+    await sendTestEvent(page.request, slug, id)
+    receiver.answer(503, 'upstream is down')
+    await sendTestEvent(page.request, slug, id)
+
+    const sheet = await openTheSheet(page, slug)
+    await expect(sheet.getByText('Failed · 503')).toBeVisible()
+    await expect(sheet.getByText('Delivered · 200')).toBeVisible()
+    await expect(sheet.getByText('The endpoint answered 503.')).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'webhooks-deliveries-populated')
+    await axeIsClean(page)
+
+    // Empty under a filter is a different sentence from an empty log, and
+    // offers the way back rather than the way in (§10.6).
+    await sheet.getByLabel('Status').selectOption('delivering')
+    await expect(sheet.getByText('No deliveries match')).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Show all' })).toBeVisible()
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'webhooks-deliveries-filter-empty')
+    await axeIsClean(page)
+
+    await sheet.getByRole('button', { name: 'Show all' }).click()
+    const row = sheet.getByRole('group').first()
+    await row.locator('summary').click()
+    await expect(row.getByRole('heading', { name: 'Payload' })).toBeVisible()
+    await expect(row.getByRole('heading', { name: 'Attempts' })).toBeVisible()
+    await expect(row.getByRole('heading', { name: 'Response' })).toBeVisible()
+    await expect(row.getByText('upstream is down')).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Redeliver' })).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'webhooks-deliveries-expanded')
     await axeIsClean(page)
   })
 })
