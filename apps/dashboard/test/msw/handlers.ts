@@ -193,6 +193,8 @@ const MAX_WEBHOOKS = 20
 const TOO_MANY_WEBHOOKS = `A project may have at most ${MAX_WEBHOOKS} webhooks.`
 const TURN_ON_TO_TEST = 'Turn the webhook on to send a test event.'
 const TURN_ON_TO_REDELIVER = 'Turn the webhook on to redeliver.'
+/** `CANCELLED_OFF` in `apps/api/src/webhooks/runner.ts`, verbatim (§6.5). */
+const CANCELLED_OFF = 'Cancelled: the subscription was turned off.'
 /**
  * The webhook form's refusal of an environment key, which is not the
  * environment *route's* `No such environment.` above: one is about a key
@@ -1762,7 +1764,9 @@ export const handlers: RequestHandler[] = [
     if (body.url !== undefined) webhook.url = String(body.url).trim()
     if (body.events !== undefined) webhook.events = body.events as WebhookView['events']
     if (body.envs !== undefined) webhook.envs = (body.envs ?? null) as string[] | null
-    if (body.active !== undefined) {
+    // Only on a change, as `WebhooksService.patch` has it: a PATCH that sends
+    // the `active` it already had cancels nothing and clears no pause.
+    if (body.active !== undefined && Boolean(body.active) !== webhook.active) {
       webhook.active = Boolean(body.active)
       // Turning it on clears the worker's pause and the run of failures with
       // it (§9.2); turning it off cancels what was waiting.
@@ -1771,9 +1775,11 @@ export const handlers: RequestHandler[] = [
         webhook.consecutiveFailures = 0
       } else {
         for (const row of state.deliveries.get(webhook.id) ?? []) {
-          if (row.status === 'pending') {
+          // `delivering` as well as `pending`: "off" means off, not "off after
+          // the queue drains" (§6.5), and `cancelWaiting` names both statuses.
+          if (row.status === 'pending' || row.status === 'delivering') {
             row.status = 'failed'
-            row.lastError = 'Cancelled: the webhook was turned off.'
+            row.lastError = CANCELLED_OFF
             row.nextAttemptAt = null
             row.completedAt = NOW
           }

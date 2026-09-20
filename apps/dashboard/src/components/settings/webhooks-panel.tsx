@@ -15,8 +15,10 @@ import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { DeleteWebhook } from './delete-webhook'
 import { DeliveriesSheet } from './deliveries-sheet'
 import { RotateSecretDialog } from './rotate-secret-dialog'
+import { TurnOffWebhook } from './turn-off-webhook'
 import { WebhookDialog } from './webhook-dialog'
 import { WebhookRow } from './webhook-row'
 import { testResultText, WebhookTestBanner, type TestResult } from './webhook-test-banner'
@@ -157,13 +159,16 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
   }
 
   /**
-   * The two gestures that are not dialogs, handled where they happen: a test
+   * The three gestures that are not dialogs, handled where they happen: a test
    * event is a request and a banner, and the deliveries sheet is its own
    * piece of state — neither is a `WebhookAction` the seam below can render.
    */
   function onAction(next: WebhookAction) {
     if (next.kind === 'test') void sendTest(next.webhook)
     else if (next.kind === 'deliveries') setSheetFor(next.webhook)
+    // Turning it *on* asks nothing: nothing is lost by it, and the menu item
+    // already said which way it goes for this row.
+    else if (next.kind === 'off' && !next.webhook.active) void resume(next.webhook)
     else setAction(next)
   }
 
@@ -237,8 +242,7 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
         </div>
       )}
 
-      {/* The gestures themselves. Task 6 renders 'off' and 'delete'; each adds
-          its own branch here and nothing else to this file. */}
+      {/* The gestures themselves, one branch each. */}
       {/* Rendered whether or not it is open — a `Dialog` with `open={false}`
           draws nothing — and keyed by what it is about, so a second Edit gets
           a form filled from that row rather than the first one's state. */}
@@ -255,6 +259,28 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
 
       {action?.kind === 'rotate' ? (
         <RotateSecretDialog
+          slug={slug}
+          webhook={action.webhook}
+          open
+          onOpenChange={(next) => {
+            if (!next) setAction(null)
+          }}
+        />
+      ) : null}
+
+      {action?.kind === 'off' ? (
+        <TurnOffWebhook
+          slug={slug}
+          webhook={action.webhook}
+          open
+          onOpenChange={(next) => {
+            if (!next) setAction(null)
+          }}
+        />
+      ) : null}
+
+      {action?.kind === 'delete' ? (
+        <DeleteWebhook
           slug={slug}
           webhook={action.webhook}
           open
