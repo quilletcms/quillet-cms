@@ -40,6 +40,13 @@ export function lastDeliveryLine(webhook: WebhookView): string {
     : `${outcome} · ${last.code} · ${relativeTime(last.at)}`
 }
 
+/**
+ * How wide a paused row's continuation has to be to span the table: Name, URL,
+ * Events, Environments, Status, Last delivery and the actions column, which is
+ * the header `WebhooksPanel` writes out above this.
+ */
+const COLUMNS = 7
+
 interface WebhookRowProps {
   webhook: WebhookView
   /** True while this row's test event is in flight (§10.5). */
@@ -66,99 +73,115 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
   const hiddenId = useId()
 
   return (
-    // The events a chip could not fit are in the row's accessible description
-    // as well as in the chip's tooltip (§10.1): a `title` is a pointer's
-    // affordance, and "+2 more" on its own tells somebody reading with a
-    // screen reader only that something was left out.
-    <tr aria-describedby={hidden.length > 0 ? hiddenId : undefined}>
-      <td className="px-3 py-2 align-top">
-        <Button
-          variant="link"
-          size="sm"
-          className="h-auto p-0 font-medium"
-          onClick={() => onAction({ kind: 'deliveries', webhook })}
-        >
-          {webhook.name}
-        </Button>
-      </td>
-      <td className="px-3 py-2 align-top">
-        {/* The full URL in `title` as well as on screen: it may be long, it
-            wraps anywhere, and a path is sometimes the only thing telling two
-            of these apart. */}
-        <span
-          className="block max-w-40 font-mono text-xs break-words [overflow-wrap:anywhere]"
-          title={webhook.url}
-        >
-          {webhook.url}
-        </span>
-      </td>
-      <td className="px-3 py-2 align-top">
-        <div className="flex flex-wrap items-center gap-1">
-          {shown.map((event) => (
-            <Badge key={event} variant="secondary">
-              {eventLabel(event)}
-            </Badge>
-          ))}
-          {hidden.length > 0 ? (
-            <>
-              <Badge variant="outline" title={hiddenNames}>
-                +{hidden.length} more
-              </Badge>
-              <span id={hiddenId} className="sr-only">
-                Also sends {hiddenNames}.
-              </span>
-            </>
-          ) : null}
-        </div>
-      </td>
-      <td className="px-3 py-2 align-top">
-        {webhook.envs === null ? (
-          <span>All</span>
-        ) : (
-          <div className="flex flex-wrap gap-1">
-            {webhook.envs.map((env) => (
-              <Badge key={env} variant="outline">
-                {env}
+    <>
+      {/* The events a chip could not fit are in the row's accessible
+          description as well as in the chip's tooltip (§10.1): a `title` is a
+          pointer's affordance, and "+2 more" on its own tells somebody reading
+          with a screen reader only that something was left out.
+
+          The rule between rows is drawn here rather than by `divide-y` on the
+          `<tbody>`, because a paused row is two `<tr>`s and that rule would
+          otherwise cut between a subscription and its own reason. */}
+      <tr
+        className="border-t first:border-t-0"
+        aria-describedby={hidden.length > 0 ? hiddenId : undefined}
+      >
+        <td className="px-3 py-2 align-top">
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 font-medium"
+            onClick={() => onAction({ kind: 'deliveries', webhook })}
+          >
+            {webhook.name}
+          </Button>
+        </td>
+        <td className="px-3 py-2 align-top">
+          {/* The full URL in `title` as well as on screen: it may be long, it
+              wraps anywhere, and a path is sometimes the only thing telling two
+              of these apart. */}
+          <span
+            className="block max-w-40 font-mono text-xs break-words [overflow-wrap:anywhere]"
+            title={webhook.url}
+          >
+            {webhook.url}
+          </span>
+        </td>
+        <td className="px-3 py-2 align-top">
+          <div className="flex flex-wrap items-center gap-1">
+            {shown.map((event) => (
+              <Badge key={event} variant="secondary">
+                {eventLabel(event)}
               </Badge>
             ))}
+            {hidden.length > 0 ? (
+              <>
+                <Badge variant="outline" title={hiddenNames}>
+                  +{hidden.length} more
+                </Badge>
+                <span id={hiddenId} className="sr-only">
+                  Also sends {hiddenNames}.
+                </span>
+              </>
+            ) : null}
           </div>
-        )}
-      </td>
-      <td className="px-3 py-2 align-top">
-        <Badge variant="outline" className="gap-1">
-          <Icon aria-hidden="true" className="size-3.5" />
-          {status.label}
-        </Badge>
-        {webhook.paused ? (
-          <div className="mt-1 flex min-w-52 flex-col items-start gap-1">
-            {/* In full, not truncated, and with a floor under it: the reason
-                is the one thing that says what to fix before resuming, and a
-                table will otherwise squeeze this column until the sentence is
-                one word per line. */}
-            <p className="text-xs text-muted-foreground">{webhook.paused.reason}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={`Resume ${webhook.name}`}
-              onClick={onResume}
-            >
-              Resume
-            </Button>
-          </div>
-        ) : null}
-      </td>
-      <td className="px-3 py-2 align-top">
-        {webhook.lastDelivery ? (
-          <time dateTime={webhook.lastDelivery.at} title={webhook.lastDelivery.at}>
-            {lastDeliveryLine(webhook)}
-          </time>
-        ) : (
-          'Never'
-        )}
-      </td>
-      <td className="px-3 py-2 text-right align-top">
-        <WebhookRowMenu webhook={webhook} testing={testing} onAction={onAction} />
-      </td>
-    </tr>
+        </td>
+        <td className="px-3 py-2 align-top">
+          {webhook.envs === null ? (
+            <span>All</span>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              {webhook.envs.map((env) => (
+                <Badge key={env} variant="outline">
+                  {env}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </td>
+        <td className="px-3 py-2 align-top">
+          <Badge variant="outline" className="gap-1">
+            <Icon aria-hidden="true" className="size-3.5" />
+            {status.label}
+          </Badge>
+        </td>
+        <td className="px-3 py-2 align-top">
+          {webhook.lastDelivery ? (
+            <time dateTime={webhook.lastDelivery.at} title={webhook.lastDelivery.at}>
+              {lastDeliveryLine(webhook)}
+            </time>
+          ) : (
+            'Never'
+          )}
+        </td>
+        <td className="px-3 py-2 text-right align-top">
+          <WebhookRowMenu webhook={webhook} testing={testing} onAction={onAction} />
+        </td>
+      </tr>
+      {webhook.paused ? (
+        /* The reason and its Resume are a row of their own, spanning the
+           table, rather than a block under the Status badge: in the Status
+           cell the sentence set that column's width, and the two columns to
+           its right — "Last delivery" and the row menu, which is the only way
+           to edit or delete — were pushed off a 1280 px window. Across the
+           whole width it is also read the way it is written: one sentence,
+           then the button that answers it. */
+        <tr>
+          <td colSpan={COLUMNS} className="px-3 pt-0 pb-2 align-top">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-muted-foreground">{webhook.paused.reason}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Resume ${webhook.name}`}
+                onClick={onResume}
+              >
+                Resume
+              </Button>
+            </div>
+          </td>
+        </tr>
+      ) : null}
+    </>
   )
 }
