@@ -562,44 +562,10 @@ describe('the webhooks API', () => {
 })
 
 /**
- * The other half of `resolveForSave`: a *name* that resolves somewhere
- * private. It needs a deployment that does not allow private networks — the
- * main harness does, so the loopback receiver can be reached — and a resolver
- * that answers a private address, since nothing on this machine does.
+ * The other half of `resolveForSave` — a *name* that resolves somewhere
+ * private — needs a deployment that does not allow private networks, and the
+ * constraints give only one suite leave to boot without the switch. The whole
+ * address matrix, at the form and at the socket, is therefore in
+ * `webhook-egress.e2e-spec.ts`; the scheme rule is in
+ * `webhook-security.e2e-spec.ts`.
  */
-describe('the address check at the form, where private networks are refused', () => {
-  let harness: TestApp
-  let api: WebhooksClient
-
-  beforeAll(async () => {
-    harness = await withTestApp({ env: { WEBHOOK_ALLOW_PRIVATE_NETWORKS: '0' } })
-    const cookie = (await registerAndLogin(harness.app)).cookie
-    const project = await createProject(harness.app, cookie)
-    api = webhooks(harness.app, cookie, project.slug)
-  }, 60_000)
-
-  afterAll(async () => {
-    jest.restoreAllMocks()
-    await harness?.close()
-  })
-
-  it('refuses a host that resolves to a private address, at the form', async () => {
-    const { DnsResolver } = await import('../src/webhooks/dns-resolver')
-    const spy = jest
-      .spyOn(harness.app.get(DnsResolver), 'lookup')
-      .mockImplementation((_h, _o, callback) => {
-        callback(null, [{ address: '10.0.0.1', family: 4 }])
-      })
-    const res = await api
-      .create({
-        name: 'Internal',
-        url: 'https://internal.example.test/hook',
-        events: ['content.published'],
-      })
-      .expect(422)
-    expect(res.body.fields).toEqual({
-      url: 'This host resolves to a private address, which webhooks cannot reach.',
-    })
-    spy.mockRestore()
-  })
-})
