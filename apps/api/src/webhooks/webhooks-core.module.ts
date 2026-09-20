@@ -5,6 +5,9 @@ import { ConfigService } from '../config/config.module'
 import { Environment, EnvironmentSchema } from '../environments/schemas/environment.schema'
 import { Project, ProjectSchema } from '../projects/schemas/project.schema'
 import { Clock } from './clock'
+import { WebhookDeliverer } from './deliverer'
+import { DnsResolver } from './dns-resolver'
+import { WebhookHttpClient } from './http-client'
 import { WebhooksOutbox } from './outbox'
 import {
   WebhookDelivery,
@@ -48,10 +51,22 @@ import { WebhookWakeup } from './wakeup'
       useFactory: (config: ConfigService) => new SecretBox(config.get().webhooks.secretKey),
     },
     Clock,
+    DnsResolver,
+    WebhookDeliverer,
+    WebhookHttpClient,
     WebhookWakeup,
     WebhooksOutbox,
   ],
-  exports: [Clock, SecretBox, WebhookWakeup, WebhooksOutbox, MongooseModule],
+  exports: [
+    Clock,
+    DnsResolver,
+    SecretBox,
+    WebhookDeliverer,
+    WebhookHttpClient,
+    WebhookWakeup,
+    WebhooksOutbox,
+    MongooseModule,
+  ],
 })
 export class WebhooksCoreModule implements OnApplicationBootstrap {
   constructor(
