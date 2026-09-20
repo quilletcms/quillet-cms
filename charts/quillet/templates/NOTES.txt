@@ -19,7 +19,7 @@ No ingress is enabled. Reach the release from your machine with:
 then open http://localhost:8080.
 {{- end }}
 
-Two things to check before you trust this deployment:
+Four things to check before you trust this deployment:
 
   1. MONGO_URI must point at a *replica set*. Quillet writes with multi-document
      transactions, which a standalone mongod refuses.
@@ -36,6 +36,9 @@ Two things to check before you trust this deployment:
      Assets are on the claim mounted at {{ .Values.assets.disk.mountPath }}; with more than one
      replica that claim must be ReadWriteMany, since every pod serves every asset.
 {{- end }}
+  4. The Secret must hold WEBHOOK_SECRET_KEY as well as MONGO_URI, REDIS_URL
+     and SESSION_SECRET — 32 bytes, base64 — or the pods refuse to start. The
+     chart cannot look inside an existingSecret to check.
 {{ if .Values.migrate.enabled }}
 The index migration ran as a pre-install/pre-upgrade hook and succeeded — this
 message would not be printed otherwise. Its Job has already been deleted, so

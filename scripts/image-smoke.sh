@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 # step after it silently stopped running for weeks. A count is the one guard
 # that cannot be satisfied by not asserting.
 CHECKS=0
-EXPECTED_CHECKS=11
+EXPECTED_CHECKS=12
 ok() { CHECKS=$((CHECKS + 1)); }
 
 TAG=${TAG:-quillet:local}
@@ -31,6 +31,7 @@ docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -p "$PORT:3000" \
   -e MONGO_URI="$MONGO_URI" -e REDIS_URL="$REDIS_URL" \
   -e SESSION_SECRET=image-smoke-not-a-secret-at-least-32-characters \
+  -e WEBHOOK_SECRET_KEY="$(head -c 32 /dev/zero | base64)" \
   -e BASE_URL="http://localhost:$PORT" -e LOG_LEVEL=warn -e AUTH_RATE_LIMIT=1000 \
   -e ASSET_DISK_ROOT=/tmp/quillet-assets \
   "$TAG" >/dev/null
@@ -67,14 +68,21 @@ COOKIE=$(curl -si -X POST "http://localhost:$PORT/api/v1/auth/login" -H 'content
 SLUG="smoke-$(date +%s)"
 curl -sf -X POST "http://localhost:$PORT/api/v1/projects" -H 'content-type: application/json' -H "cookie: $COOKIE" \
   -d "{\"slug\":\"$SLUG\",\"name\":\"Smoke\",\"defaultLocale\":\"en-US\",\"locales\":[\"en-US\"]}" >/dev/null
-curl -sf -X PUT "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/documents/landing/hero?locale=en-US" \
+curl -sf -X PUT "http://localhost:$PORT/api/v1/projects/$SLUG/envs/prod/documents/landing/hero?locale=en-US" \
   -H 'content-type: application/json' -H "cookie: $COOKIE" -d '{"type":"json","content":{"title":"Hello"}}' >/dev/null
-curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/publish" -H 'content-type: application/json' \
+curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/envs/prod/publish" -H 'content-type: application/json' \
   -H "cookie: $COOKIE" -d '{"documents":[{"key":"landing/hero","locale":"en-US"}]}' >/dev/null
 KEY=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/keys" -H 'content-type: application/json' -H "cookie: $COOKIE" \
-  -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"main"}')
+  -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"prod"}')
 KEY_ID=$(printf '%s' "$KEY" | sed -n 's/.*"keyId":"\([^"]*\)".*/\1/p'); SECRET=$(printf '%s' "$KEY" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
-curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/main/content/landing/hero" | grep -q '"title":"Hello"'; ok
+curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/prod/content/landing/hero" | grep -q '"title":"Hello"'; ok
+# The webhook routes are wired, and the egress guard refuses a private address
+# in the image as it does in the suites — `-f` is deliberately absent, since the
+# 422 body is the assertion.
+curl -s -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/webhooks" -H "cookie: $COOKIE" \
+  -H 'content-type: application/json' \
+  -d '{"name":"smoke","url":"https://10.0.0.1/hook","events":["content.published"]}' \
+  -o /tmp/wh.json -w '%{http_code}' | grep -q 422 && grep -q 'private address' /tmp/wh.json || { echo "webhook egress guard missing"; exit 1; }; ok
 # sharp's musl prebuilt loads: upload a PNG and ask for a variant of it. The
 # variant is the whole point — a decode and a re-encode is what actually runs
 # libvips, where an upload alone only sniffs and hashes bytes.
