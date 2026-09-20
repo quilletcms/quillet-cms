@@ -1,0 +1,151 @@
+import { CircleCheck, CirclePause, CircleSlash, type LucideIcon } from 'lucide-react'
+import { eventLabel, MAX_CHIPS } from '@/lib/webhook-events'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { relativeTime } from '@/lib/relative-time'
+import { WebhookRowMenu } from './webhook-row-menu'
+import type { WebhookView } from '@/api/hooks/webhooks'
+import type { WebhookAction } from './webhooks-panel'
+
+/**
+ * Which of the three states a webhook is in (spec §10.1).
+ *
+ * `paused` and `active: false` are two different facts and the column must not
+ * fold them into one: the worker stopped this one after twenty failures and
+ * has a reason to give, or somebody turned it off on purpose and there is
+ * nothing to explain. The API sends `paused` exactly when it is the former.
+ */
+export function statusOf(webhook: WebhookView): {
+  label: 'On' | 'Off' | 'Paused'
+  icon: LucideIcon
+} {
+  if (webhook.paused) return { label: 'Paused', icon: CirclePause }
+  return webhook.active ? { label: 'On', icon: CircleCheck } : { label: 'Off', icon: CircleSlash }
+}
+
+/**
+ * The most recent attempt on anything this webhook sent, in one line.
+ *
+ * "Delivered · 204" rather than a bare code: a person reading this column is
+ * answering "is it working?", and the word answers it before the number
+ * qualifies it.
+ */
+export function lastDeliveryLine(webhook: WebhookView): string {
+  const last = webhook.lastDelivery
+  if (!last) return 'Never'
+  const outcome = last.status === 'delivered' ? 'Delivered' : 'Failed'
+  return last.code === null
+    ? `${outcome} · ${relativeTime(last.at)}`
+    : `${outcome} · ${last.code} · ${relativeTime(last.at)}`
+}
+
+interface WebhookRowProps {
+  webhook: WebhookView
+  /** True while this row's test event is in flight (§10.5). */
+  testing: boolean
+  /** Resuming is a `PATCH { active: true }` and needs no confirmation (§10.7). */
+  onResume: () => void
+  onAction: (action: WebhookAction) => void
+}
+
+/**
+ * One subscription.
+ *
+ * The name is a button rather than text: the deliveries log is the most-read
+ * thing on this screen — "did my publish reach the site?" — and one click is
+ * the whole answer, with the same sheet behind the menu for anybody who looks
+ * there first.
+ */
+export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowProps) {
+  const status = statusOf(webhook)
+  const Icon = status.icon
+  const shown = webhook.events.slice(0, MAX_CHIPS)
+  const hidden = webhook.events.slice(MAX_CHIPS)
+  const hiddenNames = hidden.map(eventLabel).join(', ')
+
+  return (
+    <tr>
+      <td className="px-4 py-2 align-top">
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto p-0 font-medium"
+          onClick={() => onAction({ kind: 'deliveries', webhook })}
+        >
+          {webhook.name}
+        </Button>
+      </td>
+      <td className="px-4 py-2 align-top">
+        {/* The full URL in `title` as well as on screen: it may be long, it
+            wraps anywhere, and a path is sometimes the only thing telling two
+            of these apart. */}
+        <span
+          className="block max-w-[22rem] font-mono text-xs break-words [overflow-wrap:anywhere]"
+          title={webhook.url}
+        >
+          {webhook.url}
+        </span>
+      </td>
+      <td className="px-4 py-2 align-top">
+        <div className="flex flex-wrap items-center gap-1">
+          {shown.map((event) => (
+            <Badge key={event} variant="secondary">
+              {eventLabel(event)}
+            </Badge>
+          ))}
+          {hidden.length > 0 ? (
+            <Badge variant="outline" title={hiddenNames}>
+              +{hidden.length} more
+            </Badge>
+          ) : null}
+        </div>
+      </td>
+      <td className="px-4 py-2 align-top">
+        {webhook.envs === null ? (
+          <span>All</span>
+        ) : (
+          <div className="flex flex-wrap gap-1">
+            {webhook.envs.map((env) => (
+              <Badge key={env} variant="outline">
+                {env}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </td>
+      <td className="px-4 py-2 align-top">
+        <Badge variant="outline" className="gap-1">
+          <Icon aria-hidden="true" className="size-3.5" />
+          {status.label}
+        </Badge>
+        {webhook.paused ? (
+          <div className="mt-1 flex flex-col items-start gap-1">
+            {/* In full, not truncated: the reason is the one thing that says
+                what to fix before resuming. */}
+            <p className="max-w-60 text-xs text-muted-foreground">{webhook.paused.reason}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Resume ${webhook.name}`}
+              onClick={onResume}
+            >
+              Resume
+            </Button>
+          </div>
+        ) : null}
+      </td>
+      <td className="px-4 py-2 align-top">
+        {webhook.lastDelivery ? (
+          <time dateTime={webhook.lastDelivery.at} title={webhook.lastDelivery.at}>
+            {lastDeliveryLine(webhook)}
+          </time>
+        ) : (
+          'Never'
+        )}
+      </td>
+      <td className="px-4 py-2 text-right align-top">
+        <WebhookRowMenu webhook={webhook} testing={testing} onAction={onAction} />
+      </td>
+    </tr>
+  )
+}
