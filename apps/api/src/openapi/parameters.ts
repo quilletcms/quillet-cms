@@ -99,6 +99,24 @@ export const PATH_PARAMETERS = {
     description: 'The folder’s id, as `GET /folders` reports it.',
     schema: { type: 'string', example: '66f1c0b8a1b2c3d4e5f60718' },
   },
+  /** The key is `webhook`; the wire name is `id`, as the path spells it. */
+  webhook: {
+    name: 'id',
+    required: true,
+    description: 'The webhook’s id, as the list reports it.',
+    schema: { type: 'string', pattern: '^[0-9a-f]{24}$', example: '66f1c0b8a1b2c3d4e5f60718' },
+  },
+  deliveryId: {
+    name: 'deliveryId',
+    required: true,
+    description:
+      'The delivery’s id — a ULID, the same one the envelope and `Quillet-Delivery` carry.',
+    schema: {
+      type: 'string',
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$',
+      example: '01J7QZ3M8T5V9X2K4N6P8R0S2T',
+    },
+  },
 } as const satisfies Record<string, ApiParamOptions>
 
 export type PathParameterName = keyof typeof PATH_PARAMETERS
