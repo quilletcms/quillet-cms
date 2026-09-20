@@ -1448,8 +1448,21 @@ test.describe('the webhooks tab', () => {
     await page.goto(`/p/${slug}/settings/webhooks`)
     const row = page.getByRole('row', { name: /Marketing site/ })
     await expect(row.getByText('Paused', { exact: true })).toBeVisible()
-    await expect(row.getByText(/^Paused after 20 consecutive failed deliveries/)).toBeVisible()
-    await expect(row.getByRole('button', { name: 'Resume Marketing site' })).toBeVisible()
+    // The reason and its Resume span the table in the `<tr>` under the row,
+    // rather than sitting in the Status cell — so they are on the page rather
+    // than inside `row`.
+    await expect(page.getByText(/^Paused after 20 consecutive failed deliveries/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Resume Marketing site' })).toBeVisible()
+    // And the two columns to the right of Status are still on screen. This is
+    // what the sentence used to cost when it set that column's width: at 1280,
+    // where the table otherwise fits, "Last delivery" and the row menu — the
+    // only way to Edit, Test, Rotate or Delete — were pushed out of the
+    // window. At 1024 the box scrolls its last column by design, which is what
+    // `expectFitsWhenNarrow` covers instead.
+    if (test.info().project.name === 'wide') {
+      await expectBoxToFit(page, page.getByRole('columnheader', { name: 'Last delivery' }))
+      await expectBoxToFit(page, page.getByRole('button', { name: 'Actions for Marketing site' }))
+    }
     await expectFitsWhenNarrow(page)
     await shot(page, 'webhooks-paused')
     await axeIsClean(page)
@@ -1681,7 +1694,10 @@ test.describe('the test-event banner', () => {
 
     const banner = page.getByRole('status', { name: 'Test event' })
     await expect(banner).toContainText('Failed — The endpoint answered 503.')
-    await expect(banner.getByRole('button', { name: 'View deliveries' })).toBeVisible()
+    // Beside the live region rather than inside it: a region is announced
+    // whole each time it changes, so `Banner` keeps its action out of one
+    // (spec §9.4) and the sentence is what interrupts.
+    await expect(page.getByRole('button', { name: 'View deliveries' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'webhooks-test-failed')
     await axeIsClean(page)

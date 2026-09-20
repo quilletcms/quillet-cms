@@ -245,7 +245,10 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            {/* No `divide-y`: a paused subscription is two `<tr>`s — the row
+                and the reason it stopped — and a rule between every sibling
+                would cut the two apart. `WebhookRow` draws its own. */}
+            <tbody>
               {webhooks.data.map((webhook) => (
                 <WebhookRow
                   key={webhook.id}

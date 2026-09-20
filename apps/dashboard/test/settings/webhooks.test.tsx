@@ -156,10 +156,14 @@ describe('/settings/webhooks', () => {
     })
     row = rows.at(-1)!
     expect(within(row).getByText('Paused')).toBeInTheDocument()
+    // The reason and its Resume are the `<tr>` under that one, not inside it:
+    // in the Status cell the sentence set the column's width and pushed the
+    // last two columns off the screen. Only the second listing has them, so
+    // the whole screen is unambiguous.
     expect(
-      within(row).getByText('Twenty attempts failed in a row; the last answered 503.'),
+      screen.getByText('Twenty attempts failed in a row; the last answered 503.'),
     ).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: 'Resume Marketing site' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resume Marketing site' })).toBeInTheDocument()
   })
 
   it('names the row menu after the webhook it acts on, and offers the six it can do', async () => {
