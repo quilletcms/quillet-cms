@@ -18,7 +18,7 @@ export const Route = createFileRoute('/_app/p/$project/settings/webhooks')({
  * to offer, and the server's is the fact.
  */
 function WebhooksSettings() {
-  const { project } = shell.useLoaderData()
+  const { project, environments } = shell.useLoaderData()
   const { role } = useMyRole(project.slug)
-  return <WebhooksPanel slug={project.slug} role={role} />
+  return <WebhooksPanel slug={project.slug} environments={environments} role={role} />
 }

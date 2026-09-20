@@ -8,7 +8,11 @@ import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { WebhookDialog } from './webhook-dialog'
 import { WebhookRow } from './webhook-row'
+import type { components } from '@/api/schema'
+
+type EnvironmentView = components['schemas']['EnvironmentView']
 
 /** What the panel is in the middle of, chosen from a row's menu or the header. */
 export type WebhookAction =
@@ -24,6 +28,8 @@ const WHAT_A_WEBHOOK_IS =
 
 interface WebhooksPanelProps {
   slug: string
+  /** What a webhook may be filtered to — the project's own environments. */
+  environments: EnvironmentView[]
   /**
    * The caller's role, when the project has said. Webhooks are owner-only, so
    * a known non-owner is told which role this needs rather than shown a
@@ -40,7 +46,7 @@ interface WebhooksPanelProps {
  * for a role the client could not work out, but a refusal that is knowable up
  * front is not a failure to load and must not be dressed as one.
  */
-export function WebhooksPanel({ slug, role }: WebhooksPanelProps) {
+export function WebhooksPanel({ slug, environments, role }: WebhooksPanelProps) {
   if (role !== undefined && role !== 'owner') {
     return (
       <EmptyState
@@ -49,10 +55,10 @@ export function WebhooksPanel({ slug, role }: WebhooksPanelProps) {
       />
     )
   }
-  return <WebhooksTable slug={slug} />
+  return <WebhooksTable slug={slug} environments={environments} />
 }
 
-function WebhooksTable({ slug }: { slug: string }) {
+function WebhooksTable({ slug, environments }: { slug: string; environments: EnvironmentView[] }) {
   const webhooks = useWebhooks(slug)
   const update = useUpdateWebhook(slug)
   const [action, setAction] = useState<WebhookAction | null>(null)
@@ -161,10 +167,22 @@ function WebhooksTable({ slug }: { slug: string }) {
         </div>
       )}
 
-      {/* The gestures themselves. Task 3 renders 'create' and 'edit', Task 4
-          'rotate', Task 5 'test' and 'deliveries', Task 6 'off' and 'delete';
-          each adds its own branch here and nothing else to this file. */}
-      {action === null ? null : null}
+      {/* The gestures themselves. Task 4 renders 'rotate', Task 5 'test' and
+          'deliveries', Task 6 'off' and 'delete'; each adds its own branch
+          here and nothing else to this file. */}
+      {/* Rendered whether or not it is open — a `Dialog` with `open={false}`
+          draws nothing — and keyed by what it is about, so a second Edit gets
+          a form filled from that row rather than the first one's state. */}
+      <WebhookDialog
+        key={action?.kind === 'edit' ? action.webhook.id : 'new'}
+        slug={slug}
+        environments={environments}
+        webhook={action?.kind === 'edit' ? action.webhook : null}
+        open={action?.kind === 'create' || action?.kind === 'edit'}
+        onOpenChange={(next) => {
+          if (!next) setAction(null)
+        }}
+      />
     </div>
   )
 }
