@@ -207,7 +207,11 @@ export class DeliveryRunner {
       .exec()
 
     this.report(row, result)
-    if (!delivered && !isPing && updated?.consecutiveFailures === PAUSE_AFTER) {
+    // `>=`, not `===`: a counter can pass twenty without landing on it — an
+    // owner who resumed a subscription without clearing it, a row written
+    // before this code, two attempts incrementing side by side. `pause()`
+    // filters on `active: true`, so reaching it twice still pauses once.
+    if (!delivered && !isPing && updated && updated.consecutiveFailures >= PAUSE_AFTER) {
       await this.pause(updated, result.error ?? '', finishedAt)
     }
     return delivered ? 'delivered' : 'failed'
@@ -217,9 +221,11 @@ export class DeliveryRunner {
   private async overCap(subscriptionId: string): Promise<number | null> {
     const limit = this.config.get().webhooks.rateLimit
     try {
+      // `ratelimit:` as the guard spells it, and nothing more: the client's
+      // own `keyPrefix` is what puts it under the installation's namespace.
       const { hits, resetInMs } = await countHit(
         this.redis,
-        `q:ratelimit:webhook:${subscriptionId}`,
+        `ratelimit:webhook:${subscriptionId}`,
         RATE_CAP_WINDOW_MS,
       )
       return hits > limit ? resetInMs : null
@@ -231,12 +237,22 @@ export class DeliveryRunner {
   }
 
   private async defer(row: WebhookDeliveryDocument, until: Date): Promise<void> {
-    // Not a failure, not logged, and not an attempt: the claim's increment is undone.
+    // Not a failure, not logged, and not an attempt: the claim's increment is
+    // undone, and so is the `lastAttemptAt` it stamped — a row that was never
+    // attempted must not say it was, least of all in the sheet. Back to when
+    // the last real attempt ended, which is the last log entry, or to `null`
+    // when there has not been one.
+    const previous = row.log.at(-1)?.at ?? null
     await this.deliveries
       .updateOne(
         { _id: row._id, status: 'delivering' },
         {
-          $set: { status: 'pending', nextAttemptAt: until, lockedUntil: null },
+          $set: {
+            status: 'pending',
+            nextAttemptAt: until,
+            lockedUntil: null,
+            lastAttemptAt: previous,
+          },
           $inc: { attempts: -1 },
         },
       )

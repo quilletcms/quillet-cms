@@ -38,7 +38,13 @@ export type AttemptResult = {
   durationMs: number
   /** The error class for the log line — never the URL, the body or the response. */
   failure: string | null
-  /** The underlying error's message, for the log line at `warn`; never stored. */
+  /**
+   * The underlying error's message, for the row's stored record — folded into
+   * the TLS sentence above, and there for a caller that wants to keep it
+   * beside the §6.4 one. **Never logged** (§7.5): undici writes the address it
+   * was dialling into it (`connect ECONNREFUSED 10.0.0.1:443`), which is the
+   * endpoint's URL by another route.
+   */
   detail: string | null
 }
 

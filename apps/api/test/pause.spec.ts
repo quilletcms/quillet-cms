@@ -119,6 +119,25 @@ describe('the pause', () => {
     ).not.toBeNull()
   })
 
+  it('pauses a counter that was already past twenty rather than only on it', async () => {
+    // An owner who resumed without clearing the count, or a row written before
+    // the `>=`: the twenty-first failure has to pause it like the twentieth.
+    await subscriptions.updateOne(
+      { _id: hook },
+      { $set: { active: true, pausedAt: null, pausedReason: null, consecutiveFailures: 25 } },
+    )
+    receiver.answer({ status: 503 })
+    await seed(1)
+    await worker.runOnce()
+    const paused = await subscription()
+    expect(paused).toMatchObject({
+      active: false,
+      consecutiveFailures: 26,
+      pausedReason: pausedReason('The endpoint answered 503.'),
+    })
+    expect(paused?.pausedAt).toBeInstanceOf(Date)
+  })
+
   it('never counts a ping', async () => {
     await subscriptions.updateOne(
       { _id: hook },
