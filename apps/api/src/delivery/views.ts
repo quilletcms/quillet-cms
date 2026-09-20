@@ -1,8 +1,8 @@
 import type { FolderSettings } from '../documents/folder-settings'
 
 /**
- * One published document as a navigation entry: everything needed to draw a
- * link, and nothing that would let a reader reconstruct the body.
+ * One live document as a navigation entry: everything needed to draw a link,
+ * and nothing that would let a reader reconstruct the body.
  *
  * `content` is deliberately absent — a menu of a hundred pages would otherwise
  * carry a hundred bodies — and so is every internal id. `locale` is the locale
@@ -23,9 +23,12 @@ export type DeliveryItemView = {
    */
   schema: string | null
   version: number
-  /** ISO 8601, so a cached listing and a fresh one are byte-identical. */
-  publishedAt: string
-  /** The hash of this locale's published body, not of a merge. */
+  /**
+   * ISO 8601, so a cached listing and a fresh one are byte-identical — and
+   * `null` in a preview listing of a version that has never gone live.
+   */
+  publishedAt: string | null
+  /** The hash of this locale's body as listed, not of a merge. */
   contentHash: string
 }
 
@@ -88,7 +91,6 @@ export type ItemRow = {
 export type ItemVersion = {
   number: number
   publishedAt: Date | null
-  createdAt: Date
   contentHash: string
 }
 
@@ -111,10 +113,10 @@ export function toItemView(
     tags: row.tags,
     schema,
     version: version.number,
-    // Only ever a published version reaches here, so the right-hand side is
-    // unreachable; it is here so the type is honest without an assertion that
-    // would outlive the reason for it.
-    publishedAt: (version.publishedAt ?? version.createdAt).toISOString(),
+    // Null where the version has never been published, which only a preview
+    // listing can reach: `published()` selects on the published pointer, so a
+    // published listing's version always has an instant.
+    publishedAt: version.publishedAt?.toISOString() ?? null,
     contentHash: version.contentHash,
   }
 }

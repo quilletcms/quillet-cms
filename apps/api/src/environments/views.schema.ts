@@ -10,6 +10,11 @@ export const environmentViewSchema = z
     name: z.string(),
     /** True for the `main` a project is created with. */
     isDefault: z.boolean(),
+    /**
+     * Where the site turns a preview token into a page, or `null` until an
+     * owner sets one. Checked by the webhook URL rules when it is written.
+     */
+    previewUrl: z.string().nullable(),
     createdAt: isoDateTime,
   })
   .meta({ description: 'One environment: a parallel copy of a project’s content.' })

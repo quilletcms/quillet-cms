@@ -440,7 +440,13 @@ export function docs(
 }
 
 /** The parameters the delivery `content` route understands. */
-export type DeliveryContentQuery = { locale?: string; at?: string; refs?: number }
+export type DeliveryContentQuery = {
+  locale?: string
+  at?: string
+  refs?: number
+  /** A preview token: answers the draft rather than the published version. */
+  preview?: string
+}
 
 /** The parameters the delivery `list` route understands. */
 export type DeliveryListQuery = {
@@ -449,6 +455,8 @@ export type DeliveryListQuery = {
   locale?: string
   tags?: string
   at?: string
+  /** A preview token: includes drafts, and is never cached. */
+  preview?: string
 }
 
 /** Both delivery routes of one environment, bound to one key. */
@@ -778,5 +786,22 @@ export function webhooks(
     deliveries: (id, params = {}) => send('get', `${base}/${id}/deliveries${query({ ...params })}`),
     delivery: (id, deliveryId) => send('get', `${base}/${id}/deliveries/${deliveryId}`),
     redeliver: (id, deliveryId) => send('post', `${base}/${id}/deliveries/${deliveryId}/redeliver`),
+  }
+}
+
+export type PreviewTokensClient = {
+  mint: (body: { key?: string; locale?: string }) => request.Test
+}
+
+/** The mint route of one environment, as whoever `auth` names. */
+export function previewTokens(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+): PreviewTokensClient {
+  const path = `/api/v1/projects/${projectSlug}/envs/${envKey}/preview-tokens`
+  return {
+    mint: (body) => authorize(request(app.getHttpServer()).post(path), auth).send(body),
   }
 }

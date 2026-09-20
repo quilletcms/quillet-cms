@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { EnvironmentDialog } from './environment-dialog'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -61,10 +62,11 @@ interface EnvironmentsPanelProps {
 /**
  * The environments a project publishes into (spec §9.1).
  *
- * There is no rename, because the API offers none: the key is what published
- * content is addressed by. There is a delete, for every environment but the
- * default one, and it takes everything in the environment with it — so the
- * confirmation counts what goes before it asks.
+ * The key is what published content is addressed by, so it cannot be changed;
+ * the name and the website preview URL can, through Edit, on every row. There
+ * is a delete, for every environment but the default one, and it takes
+ * everything in the environment with it — so the confirmation counts what goes
+ * before it asks.
  */
 export function EnvironmentsPanel({
   slug,
@@ -108,12 +110,13 @@ export function EnvironmentsPanel({
                   {environment.key}
                 </p>
               </div>
-              {environment.isDefault ? (
-                <Badge variant="secondary" className="ml-auto">
-                  Default
-                </Badge>
-              ) : canManage ? (
-                <div className="ml-auto">
+              {/* One group rather than a badge *or* a control: the default
+                  environment is the one most likely to need a preview URL,
+                  and Delete is the only thing forbidden on it. */}
+              <div className="ml-auto flex items-center gap-2">
+                {environment.isDefault ? <Badge variant="secondary">Default</Badge> : null}
+                {canManage ? <EnvironmentDialog slug={slug} environment={environment} /> : null}
+                {canManage && !environment.isDefault ? (
                   <DeleteEnvironment
                     slug={slug}
                     environment={environment}
@@ -121,8 +124,8 @@ export function EnvironmentsPanel({
                     defaultEnv={defaultEnv}
                     onGone={() => addEnvironment.current?.focus()}
                   />
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

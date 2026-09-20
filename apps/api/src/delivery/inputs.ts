@@ -17,6 +17,9 @@ import type { ProjectDocument } from '../projects/schemas/project.schema'
 export const COULD_NOT_READ = 'Could not read the content.'
 export const COULD_NOT_LIST = 'Could not list the content.'
 
+/** What a request asking for both a preview and an instant is told (§6). */
+export const BOTH_PREVIEW_AND_AT = 'Choose a preview or an instant, not both.'
+
 /**
  * The one 404 this API gives.
  *
@@ -57,6 +60,8 @@ export type ContentQuery = {
   at: Date | null
   /** How many levels of references to inline: 0 to `MAX_REF_DEPTH`. */
   refs: number
+  /** The preview token as it was given, unverified — or `null` for a published read. */
+  preview: string | null
 }
 
 /** What the list endpoint accepts, once every parameter is settled. */
@@ -68,6 +73,8 @@ export type ListQuery = {
   /** Lowercased, deduplicated and sorted, so two spellings share a cache entry. */
   tags: string[]
   at: Date | null
+  /** The preview token as it was given, unverified — or `null` for a published listing. */
+  preview: string | null
 }
 
 /**
@@ -85,6 +92,14 @@ export const contentQuerySchema = z.object({
     .string()
     .optional()
     .meta({ description: 'An ISO 8601 instant: what was live then. Never cached.' }),
+  preview: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft ' +
+        'instead of the published version. Never cached, and not combinable with `at`.',
+    }),
   refs: z
     .string()
     .optional()
@@ -113,6 +128,14 @@ export const listQuerySchema = z.object({
     .string()
     .optional()
     .meta({ description: 'An ISO 8601 instant: what was live then. Never cached.' }),
+  preview: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft ' +
+        'instead of the published version. Never cached, and not combinable with `at`.',
+    }),
   tags: z
     .string()
     .optional()
@@ -134,10 +157,14 @@ export function parseContentQuery(project: ProjectDocument, raw: unknown): Conte
   if (!parsed.success) {
     throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_READ)
   }
+  const preview = parseToken(parsed.data.preview)
+  const at = parseAt(parsed.data.at, COULD_NOT_READ)
+  assertOneOrTheOther(preview, at, COULD_NOT_READ)
   return {
     locale: resolveLocale(project, parsed.data.locale, COULD_NOT_READ),
-    at: parseAt(parsed.data.at, COULD_NOT_READ),
+    at,
     refs: parsed.data.refs,
+    preview,
   }
 }
 
@@ -147,12 +174,45 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
   if (!parsed.success) {
     throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_LIST)
   }
+  const preview = parseToken(parsed.data.preview)
+  const at = parseAt(parsed.data.at, COULD_NOT_LIST)
+  assertOneOrTheOther(preview, at, COULD_NOT_LIST)
   return {
     prefix: parsePrefix(parsed.data.prefix),
     depth: parsed.data.depth,
     locale: resolveLocale(project, parsed.data.locale, COULD_NOT_LIST),
     tags: parseTags(parsed.data.tags, COULD_NOT_LIST),
-    at: parseAt(parsed.data.at, COULD_NOT_LIST),
+    at,
+    preview,
+  }
+}
+
+/**
+ * `?preview=` as a token, or `null` for a published read.
+ *
+ * Nothing is verified here — that is the controller's, because it needs the
+ * project and the environment the guard resolved to compare against. An empty
+ * parameter is read as absent, exactly as an empty `at=` or `refs=` is: a
+ * client assembling a query string from optional values writes `preview=` for
+ * a value it does not have, and refusing that would be refusing a published
+ * read for a token nobody offered.
+ */
+function parseToken(raw: string | undefined): string | null {
+  return raw === undefined || raw === '' ? null : raw
+}
+
+/**
+ * A preview and an instant together are refused, on `preview`.
+ *
+ * They are two different answers to "which version": one is the draft, the
+ * other is what was live at an instant, and serving either would be answering
+ * a question that was not asked. Keyed on `preview` rather than on `at`: `at`
+ * is the parameter that has always been there, and the one a caller removes is
+ * the one they just added.
+ */
+function assertOneOrTheOther(preview: string | null, at: Date | null, message: string): void {
+  if (preview !== null && at !== null) {
+    throw new FieldValidationException({ preview: BOTH_PREVIEW_AND_AT }, message)
   }
 }
 

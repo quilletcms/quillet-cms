@@ -2,9 +2,13 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
+import { ConfigService } from '../config/config.module'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { checkWebhookUrl } from '../webhooks/egress-guard'
+import { WebhookHttpClient } from '../webhooks/http-client'
 import { WebhooksOutbox } from '../webhooks/outbox'
 import { environmentNameFor } from './environment-key'
+import { COULD_NOT_SAVE_ENVIRONMENT } from './preview-url'
 import {
   DEFAULT_ENVIRONMENT_KEY,
   Environment,
@@ -31,6 +35,8 @@ export class EnvironmentsService {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Environment.name) private readonly environments: Model<EnvironmentDocument>,
     private readonly outbox: WebhooksOutbox,
+    private readonly http: WebhookHttpClient,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -136,5 +142,48 @@ export class EnvironmentsService {
     } finally {
       await session.endSession()
     }
+  }
+
+  /**
+   * The two things an owner may change about an environment that exists.
+   *
+   * Never the key and never `isDefault`: the key is what published content is
+   * addressed by, and moving the default would have to say what happens to
+   * everything published against the old one. A field left out of the body is
+   * left alone, which is what lets the dialog send only what its form holds.
+   */
+  async patch(
+    environment: EnvironmentDocument,
+    input: { name?: string; previewUrl?: string | null },
+  ): Promise<EnvironmentDocument> {
+    if (input.name !== undefined) environment.name = input.name
+    if (input.previewUrl !== undefined) {
+      environment.previewUrl =
+        input.previewUrl === null ? null : await this.checkPreviewUrl(input.previewUrl)
+    }
+    await environment.save()
+    return environment
+  }
+
+  /**
+   * The webhook address rule, asked rather than restated (§5, webhooks §7.2).
+   *
+   * The CMS never fetches this URL — the editor's browser does — so the check
+   * is defence in depth rather than egress control (§8). It is still the same
+   * check, and the same sentences, because an owner who has learned what
+   * `Do not put a username or password in the URL.` means on the Webhooks tab
+   * should not meet a second wording of it on the Environments tab.
+   */
+  private async checkPreviewUrl(raw: string): Promise<string> {
+    const { allowHttp, allowPrivateNetworks } = this.config.get().webhooks
+    const check = checkWebhookUrl(raw, { allowHttp, allowPrivateNetworks })
+    if (!check.ok) {
+      throw new FieldValidationException({ previewUrl: check.sentence }, COULD_NOT_SAVE_ENVIRONMENT)
+    }
+    const sentence = await this.http.resolveForSave(check.host)
+    if (sentence) {
+      throw new FieldValidationException({ previewUrl: sentence }, COULD_NOT_SAVE_ENVIRONMENT)
+    }
+    return raw.trim()
   }
 }

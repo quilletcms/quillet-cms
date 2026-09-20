@@ -6,6 +6,7 @@ import {
   environmentsQuery,
   forgetEnvironment,
   useDeleteEnvironment,
+  useUpdateEnvironment,
 } from '@/api/hooks/environments'
 import { qk } from '@/api/keys'
 import { fx } from '../msw/fixtures'
@@ -179,6 +180,15 @@ describe('useDeleteEnvironment', () => {
 
     await expect(result.current.mutateAsync('main')).rejects.toMatchObject({ status: 422 })
     expect(queryClient.getQueryData(qk.documents('acme', 'main', {}))).toBe('cached')
+  })
+})
+
+describe('useUpdateEnvironment', () => {
+  it('puts the API’s name cap under the name field', async () => {
+    const { result } = renderHookWithProviders(() => useUpdateEnvironment('acme'))
+    await expect(
+      result.current.mutateAsync({ env: 'staging', body: { name: 'x'.repeat(201) } }),
+    ).rejects.toMatchObject({ fields: { name: 'Use at most 200 characters.' } })
   })
 })
 

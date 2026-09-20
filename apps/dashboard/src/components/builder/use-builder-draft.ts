@@ -45,7 +45,7 @@ export const BUILDER_PANELS: Record<BuilderTab, string> = {
 export const BUILDER_TABS: readonly { value: BuilderTab; label: string }[] = [
   { value: 'builder', label: 'Builder' },
   { value: 'json', label: 'JSON' },
-  { value: 'preview', label: 'Preview' },
+  { value: 'preview', label: copy.contentPreview },
   { value: 'instances', label: 'Instances' },
 ]
 

@@ -59,7 +59,7 @@ describe('the live pane', () => {
 
   it('is closed by default for an ordinary instance', async () => {
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
-    await screen.findByRole('button', { name: 'Preview' })
+    await screen.findByRole('button', { name: 'Content preview' })
     expect(screen.queryByTitle('Preview')).toBeNull()
   })
 
@@ -67,7 +67,7 @@ describe('the live pane', () => {
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
     // Offered, closed: the renderer does not care, so withholding it would be
     // a line drawn for no reason (design §7.2).
-    expect(await screen.findByRole('button', { name: 'Preview' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Content preview' })).toBeInTheDocument()
     expect(screen.queryByTitle('Preview')).toBeNull()
   })
 
@@ -75,7 +75,7 @@ describe('the live pane', () => {
     const user = userEvent.setup()
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
 
-    await user.click(await screen.findByRole('button', { name: 'Preview' }))
+    await user.click(await screen.findByRole('button', { name: 'Content preview' }))
     expect(await screen.findByTitle('Preview')).toBeInTheDocument()
   })
 
@@ -154,7 +154,7 @@ describe('the live pane', () => {
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     await screen.findByTitle('Preview')
 
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Content preview' }))
     expect(screen.queryByTitle('Preview')).toBeNull()
     cleanup()
 

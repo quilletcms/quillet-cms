@@ -6,7 +6,7 @@ import { FoldersService } from '../documents/folders.service'
 import { defaultLocaleBindings } from '../documents/bases'
 import { effectiveSchemaOf, NO_KEY_BINDING } from '../documents/views'
 import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
-import type { ResolveContext } from '../documents/resolver.service'
+import type { ReadSource, ResolveContext } from '../documents/resolver.service'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -36,6 +36,8 @@ type CandidateRow = {
   /** The component the stored body was written under — the floor under the four. */
   boundSchema: string | null
   publishedVersionId: Types.ObjectId | null
+  /** The draft's pointer — what a preview listing is built from. */
+  currentVersionId: Types.ObjectId | null
 }
 
 /** A candidate that turned out to have something published at the instant. */
@@ -47,10 +49,15 @@ type LiveRow = { row: CandidateRow; version: DocumentVersionDocument }
  * Separate from `DocumentsQueryService` because it answers a different
  * question. That one pages through an environment's *documents* — every locale
  * a row at a time, drafts included, with a cursor. This one describes what a
- * reader can actually see: published versions only, both locales collapsed into
+ * reader can actually see: published versions, both locales collapsed into
  * one entry per key, and the folder tree drawn around them. Sharing the two
  * would mean one query that had to be told which of those it was doing, and the
  * failure mode of getting that wrong is a draft on the public web.
+ *
+ * `source` is the one thing a caller may change, and only a verified preview
+ * token may change it (§6): `draft` swaps the version each row contributes and
+ * nothing else, so a preview listing is the navigation a reader will get once
+ * the drafts are published.
  *
  * Two queries whatever the folder holds: the candidate rows (both locales, and
  * the `_index` rows of the same subtree) and their published versions in one
@@ -67,9 +74,10 @@ export class DeliveryQueryService {
     private readonly folders: FoldersService,
   ) {}
 
-  async list(ctx: ResolveContext, query: ListQuery): Promise<DeliveryListView> {
+  async list(ctx: ResolveContext, query: ListQuery, source: ReadSource): Promise<DeliveryListView> {
     const rows = await this.candidates(ctx, query)
-    const live = await this.published(rows, query.at)
+    const live =
+      source === 'draft' ? await this.current(rows) : await this.published(rows, query.at)
 
     // Folder settings and schema documents are both reserved: neither is an
     // item, and dropping them here also keeps `_schemas/` out of `folders`,
@@ -216,9 +224,37 @@ export class DeliveryQueryService {
         schemaName: 1,
         boundSchema: 1,
         publishedVersionId: 1,
+        currentVersionId: 1,
       })
       .lean<CandidateRow[]>()
       .exec()
+  }
+
+  /**
+   * The rows that have a current version, with it — every draft included.
+   *
+   * `published()`'s twin, and a third of it: there is no interval to intersect
+   * and no instant to intersect it with, so it is one `$in` over the pointers
+   * the rows already carry. A row with no current version at all — created and
+   * never saved, which the API does not produce — is simply absent, as a row
+   * with nothing published is from `published()`.
+   *
+   * Everything downstream is unchanged: the locale collapse, the folder tree,
+   * the `_index` settings and the schema binding all work on `LiveRow`s and do
+   * not ask where the version came from. That is what makes a preview listing
+   * the same navigation a reader will get once it is published.
+   */
+  private async current(rows: CandidateRow[]): Promise<LiveRow[]> {
+    const ids = rows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    if (ids.length === 0) return []
+    const versions = await this.versions.find({ _id: { $in: ids } }).exec()
+    const byId = new Map(versions.map((version) => [String(version._id), version]))
+    return rows.flatMap((row) => {
+      const version = row.currentVersionId ? byId.get(String(row.currentVersionId)) : undefined
+      return version ? [{ row, version }] : []
+    })
   }
 
   /**
@@ -290,11 +326,13 @@ export class DeliveryQueryService {
   /**
    * The folders between the prefix and the content, named by their `_index`.
    *
-   * A folder appears because something published lives under it — at any depth,
-   * not only within the one being listed: a folder whose only page is three
-   * levels down is still a folder a reader has to be able to walk into. A
-   * folder holding nothing but drafts does not appear at all, which is the
-   * whole point of building this from the published set.
+   * A folder appears because something live lives under it — at any depth, not
+   * only within the one being listed: a folder whose only page is three levels
+   * down is still a folder a reader has to be able to walk into. On a
+   * published listing a folder holding nothing but drafts does not appear at
+   * all, which is the whole point of building this from the live set rather
+   * than from the rows; on a preview listing that set *is* the drafts, so the
+   * folder appears where the editor expects it.
    */
   private foldersOf(
     content: LiveRow[],
@@ -320,7 +358,8 @@ export class DeliveryQueryService {
 }
 
 /**
- * Every published `_index` in the scanned range, by the folder it configures.
+ * Every live `_index` in the scanned range, by the folder it configures — the
+ * published one, or on a preview listing the current one.
  *
  * The default locale's, always: a folder is one thing whatever language it is
  * being read in. The key is slash-terminated — `docs/_index` configures

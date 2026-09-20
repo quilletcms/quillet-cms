@@ -131,6 +131,12 @@ export type HandlerState = {
    * double says so).
    */
   testEventsLeft: number
+  /**
+   * Preview tokens left in this minute (§5 caps the mint at 30 a minute per
+   * person). A count rather than a clock: the 429 is reachable from a test
+   * without one, and nothing here has a minute to wait.
+   */
+  previewMintsLeft: number
 }
 
 /** The folders that hand their json documents a schema, in the seeded world. */
@@ -339,6 +345,7 @@ function seed(): HandlerState {
     webhooks: [webhook],
     deliveries: new Map([[webhook.id, log]]),
     testEventsLeft: 10,
+    previewMintsLeft: 30,
   }
 }
 

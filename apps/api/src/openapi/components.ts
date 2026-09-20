@@ -63,6 +63,7 @@ import {
 } from '../import/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
+import { previewTokenViewSchema } from '../preview/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
@@ -148,6 +149,7 @@ export const RESPONSE_VIEWS = {
   MintedPersonalTokenView: mintedPersonalTokenViewSchema,
   PersonMeView: personMeViewSchema,
   PersonalTokenView: personalTokenViewSchema,
+  PreviewTokenView: previewTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
   PublishBlocker: publishBlockerSchema,
