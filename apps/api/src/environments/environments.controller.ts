@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Patch, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
@@ -12,6 +12,7 @@ import { RequireRole } from '../projects/guards/require-role.decorator'
 import { EnvironmentDeletionService } from './environment-deletion.service'
 import { environmentKey, environmentName } from './environment-key'
 import { EnvironmentsService } from './environments.service'
+import { COULD_NOT_SAVE_ENVIRONMENT, previewUrlInput } from './preview-url'
 import {
   toEnvironmentDetailView,
   toEnvironmentView,
@@ -30,6 +31,18 @@ import {
 const createEnvironmentSchema = z.object({
   key: environmentKey,
   name: environmentName,
+})
+
+/**
+ * What may be changed about an environment that exists (§5).
+ *
+ * Both optional and neither defaulted: a `PATCH` naming one field must not
+ * blank the other, and `.strictObject` so a body that misspells `previewURL`
+ * is told rather than silently ignored.
+ */
+const updateEnvironmentSchema = z.strictObject({
+  name: environmentName.optional(),
+  previewUrl: previewUrlInput.optional(),
 })
 
 @Controller('api/v1/projects/:project/environments')
@@ -125,6 +138,43 @@ export class EnvironmentsController {
   async read(@Req() req: Request): Promise<EnvironmentDetailView> {
     const environment = environmentOf(req)
     return toEnvironmentDetailView(environment, await this.deletion.counts(environment))
+  }
+
+  /**
+   * Owners only, like the create and the delete: an environment's name is on
+   * every screen that names it, and its preview URL is an address the CMS
+   * sends editors' browsers to.
+   */
+  @Patch(':env')
+  @UseGuards(EnvironmentParamGuard)
+  @RequireRole('owner')
+  @ApiRoute({
+    id: 'environments.update',
+    summary: 'Update an environment',
+    description:
+      'Owners only. The name, the website preview URL, or both; a field left out is ' +
+      'left as it is, and `previewUrl: null` clears it. The key and `isDefault` cannot ' +
+      'be changed — the key is what published content is addressed by. `previewUrl` is ' +
+      'held to the same address rule as a webhook URL, with the same sentences: ' +
+      '`https://` unless the installation sets `WEBHOOK_ALLOW_HTTP`, no username or ' +
+      'password, at most 2048 characters, and a host that resolves to a private address ' +
+      'is refused unless the installation sets `WEBHOOK_ALLOW_PRIVATE_NETWORKS`. Quillet ' +
+      'never requests the URL itself — the editor’s browser does — so the check is ' +
+      'defence in depth rather than egress control.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'env'],
+    body: updateEnvironmentSchema,
+    status: 200,
+    response: view('EnvironmentView'),
+    responseDescription: 'The environment as it now stands.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async update(@Req() req: Request, @Body() body: unknown): Promise<EnvironmentView> {
+    const parsed = updateEnvironmentSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SAVE_ENVIRONMENT)
+    }
+    return toEnvironmentView(await this.environments.patch(environmentOf(req), parsed.data))
   }
 
   /**
