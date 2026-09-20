@@ -672,6 +672,17 @@ about it can be read. If the environment being deleted is the one the switcher
 shows, the dashboard moves to the project's default environment, which is
 `prod` for every project created without environments of its own.
 
+**Previewing a draft on your own site.** Set **Website preview URL** on an
+environment — Settings › Environments › **Edit** — to the address on your site
+that turns a preview token into a page, such as
+`https://www.example.com/api/preview`. Then **Preview on website**, beside
+Publish in the document editor, opens a new tab on that address with a
+fifteen-minute token for the document and locale you are looking at. Without a
+URL the button is disabled and says so. The built-in pane beside the editor is
+**Content preview**: it draws the body from its schema, in the dashboard, with
+no site involved — the two are different things and are named differently for
+that reason.
+
 Four things the v1 follow-ups changed are visible on these screens:
 
 - **The caller's role comes from the project.** `ProjectView.role` says what
@@ -1870,6 +1881,113 @@ fields of the envelope.
 - **The CLI's `quillet push --webhooks`.** Deferred with the rest of the CLI;
   `PATCH` already accepts the whole shape, so nothing here forecloses it.
 
+## Previewing drafts on your site
+
+The CMS opens `<previewUrl>?token=…&key=…&locale=…` in a new tab. What that
+address does is yours to write, and it is about ten lines. Verify nothing: the
+token is checked by delivery, not by you — your route's job is to put it
+somewhere your renderer can reach and send the reader to the page.
+
+```ts
+// app/api/preview/route.ts  (Next.js App Router)
+import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url)
+  const token = searchParams.get('token')
+  const key = searchParams.get('key')
+  const locale = searchParams.get('locale') ?? 'en-US'
+  if (!token || !key) return new Response('Missing token or key.', { status: 400 })
+
+  // Fifteen minutes, which is the token's own life: a cookie that outlived it
+  // would leave a reader on a page that has quietly gone back to published.
+  ;(await cookies()).set('quillet-preview', token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: true,
+    maxAge: 900,
+    path: '/',
+  })
+  redirect(`/${locale}/${key}`)
+}
+```
+
+Then the fetch your pages already make passes the cookie through, and asks for
+no cache when it is there:
+
+```ts
+export async function getContent(key: string, locale: string) {
+  const preview = (await cookies()).get('quillet-preview')?.value
+  const url = new URL(`${process.env.QUILLET_URL}/d/v1/acme/main/content/${key}`)
+  url.searchParams.set('locale', locale)
+  if (preview) url.searchParams.set('preview', preview)
+
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Basic ${Buffer.from(process.env.QUILLET_DELIVERY_KEY!).toString('base64')}`,
+    },
+    // A preview is never cached: not at the edge, not by Next, not by us.
+    ...(preview
+      ? { cache: 'no-store' as const }
+      : { next: { tags: [`quillet:acme:main:${key}`, 'quillet:acme:main'] } }),
+  })
+  if (res.status === 401 && preview) redirect('/preview/expired')
+  if (!res.ok) throw new Error(`Quillet answered ${res.status}`)
+  return res.json()
+}
+```
+
+Three things are worth saying out loud. The delivery key is still required —
+the token is not a credential, it only decides _which version_ an authorised
+read answers with, so the request needs both. `_meta.preview` is `true` on a
+preview answer and absent otherwise, which is what a "You are looking at a
+draft" banner should be drawn from rather than from the cookie — the cookie
+says a token was presented, and `_meta` says the server accepted it — and not
+from `_meta.publishedAt` either, which is the instant _the version you are
+being shown_ went live and is therefore `null` on every draft, including the
+draft of a page that is live today. And a 401 with
+`The preview token is not valid for this request.` is the one answer for
+expired, wrong-document and malformed alike — show "this preview has expired,
+open it again from Quillet" and do not try to tell them apart, because the API
+deliberately does not. A site that would rather not interrupt the reader can
+treat that 401 as "show published" instead — drop the `preview` parameter and
+read again — which is what an expired token in a cookie that is still being
+sent usually means, and what this repository's own documentation site does.
+
+A preview says it is uncacheable and carries nothing to revalidate against:
+`Cache-Control: no-store` and **no `ETag`**, where an `at=` read still answers
+one. So a preview read is never a 304, an `If-None-Match` on one is wasted
+bytes, and the published body already in the delivery cache is neither read nor
+written by it. Asking for `preview` and `at` in the same request is refused —
+422 under `preview`, "Choose a preview or an instant, not both."
+
+`list` takes `preview=` too, and answers every document with a current version
+— drafts included, with `publishedAt: null` wherever that current version has
+not gone live (a page holding unpublished changes among them, not only one that
+has never been published), and folders drawn from the current `_index`
+documents. That is what makes a preview of a page that links to its siblings
+show the siblings that do not exist yet.
+
+### Not in this slice
+
+- **One document and one locale per token.** `content` compares both against
+  the token's own; a second page is a second press. `list` is checked for the
+  project and the environment only, because a listing has no single key to
+  compare against and carries no bodies.
+- **Revoking one token.** It is stateless by design: fifteen minutes and
+  rotating `SESSION_SECRET` are the two controls.
+- **A drafted schema change.** The body is the draft, but the component it is
+  merged under is the **published** schema — which fields are shared across
+  locales is read from what is live — so a schema still sitting in a draft is
+  not what a preview measures against.
+- **A version other than the current draft.** `?at=` is refused alongside
+  `preview`, and there is no third parameter.
+- **An iframe beside the editor.** A new tab is the whole gesture; the pane in
+  the dashboard is **Content preview** and renders from the schema.
+- **Anything in `@quillet/sdk` beyond passing the token through.** The snippets
+  above are plain `fetch`, and the SDK will wrap exactly them.
+
 ## Backing up and restoring a project
 
 `quillet backup` reads a whole project out through the management API — every
@@ -2716,6 +2834,28 @@ change in behaviour — they were true before and undocumented.
 
 - `DELETE …/documents/{key}` now runs in a transaction (its webhook row commits with
   it); the answer is unchanged.
+
+### What changed for clients in the website-preview work
+
+**Additive, and safe to ignore until you want them.**
+
+- `PATCH /api/v1/projects/{project}/environments/{env}` — `{ name?, previewUrl? }` for
+  an owner; `previewUrl` is checked the way a webhook URL is checked and cleared with
+  `null`. `EnvironmentView.previewUrl` and `EnvironmentDetailView.previewUrl` carry it.
+- `POST /api/v1/projects/{project}/envs/{env}/preview-tokens` — `{ key, locale }` from an
+  editor or owner signed in as a person (never an API key), thirty a minute, answering
+  `PreviewTokenView` `{ token, expiresAt, url }`. It is the only view in the contract
+  that carries a token, and its description says so.
+- `?preview=<token>` on `GET /d/v1/{project}/{env}/content/{key}` and on `…/list` —
+  the draft, `_meta.preview: true`, `Cache-Control: no-store` and no `ETag`.
+
+**Refused, or answered differently, where it used to pass.**
+
+- `_meta.publishedAt` and `DeliveryItemView.publishedAt` are `string | null` in the
+  contract now. A published read answers exactly what it answered before — the `null`
+  belongs to a preview, whose version has not gone live — but a regenerated type gains
+  the `null` and a strict client has to admit it.
+- `?preview=` and `?at=` in one delivery request is 422, keyed on `preview`.
 
 ## Layout
 
