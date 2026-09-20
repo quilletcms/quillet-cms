@@ -1,16 +1,25 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { errorMessage } from '@/api/errors'
-import { useUpdateWebhook, useWebhooks, type WebhookView } from '@/api/hooks/webhooks'
+import {
+  deliveryQuery,
+  useTestWebhook,
+  useUpdateWebhook,
+  useWebhooks,
+  type WebhookView,
+} from '@/api/hooks/webhooks'
 import type { Role } from '@/api/hooks/members'
 import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { DeliveriesSheet } from './deliveries-sheet'
 import { RotateSecretDialog } from './rotate-secret-dialog'
 import { WebhookDialog } from './webhook-dialog'
 import { WebhookRow } from './webhook-row'
+import { testResultText, WebhookTestBanner, type TestResult } from './webhook-test-banner'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -60,11 +69,16 @@ export function WebhooksPanel({ slug, environments, role }: WebhooksPanelProps) 
 }
 
 function WebhooksTable({ slug, environments }: { slug: string; environments: EnvironmentView[] }) {
+  const queryClient = useQueryClient()
   const webhooks = useWebhooks(slug)
   const update = useUpdateWebhook(slug)
+  const test = useTestWebhook(slug)
   const [action, setAction] = useState<WebhookAction | null>(null)
   const [resumeFailure, setResumeFailure] = useState<string | null>(null)
   const [resumed, setResumed] = useState<string | null>(null)
+  const [testing, setTesting] = useState<string | null>(null)
+  const [testResult, setTestResult] = useState<TestResult | null>(null)
+  const [sheetFor, setSheetFor] = useState<WebhookView | null>(null)
 
   const header = (
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -109,9 +123,64 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
     }
   }
 
+  async function sendTest(webhook: WebhookView) {
+    setTesting(webhook.id)
+    setTestResult({
+      kind: 'sending',
+      webhook,
+      text: `Sending a test event to ${webhook.name}…`,
+    })
+    try {
+      const delivery = await test.mutateAsync(webhook.id)
+      // The attempt's own duration, which only the detail view carries (§9.1).
+      // One extra GET, and only for a `ping` somebody is standing in front of;
+      // a failure to read it costs the clause and nothing else.
+      let durationMs: number | undefined
+      try {
+        const detail = await queryClient.fetchQuery(deliveryQuery(slug, webhook.id, delivery.id))
+        durationMs = detail.log[0]?.durationMs
+      } catch {
+        durationMs = undefined
+      }
+      setTestResult({
+        kind: delivery.status === 'delivered' ? 'delivered' : 'failed',
+        webhook,
+        text: testResultText(webhook, delivery, durationMs),
+      })
+    } catch (err) {
+      // A 422 about the body as a whole, a 429, or anything else: the API's
+      // sentence, shown where the result of the attempt belongs (§10.5).
+      setTestResult({ kind: 'failed', webhook, text: errorMessage(err) })
+    } finally {
+      setTesting(null)
+    }
+  }
+
+  /**
+   * The two gestures that are not dialogs, handled where they happen: a test
+   * event is a request and a banner, and the deliveries sheet is its own
+   * piece of state — neither is a `WebhookAction` the seam below can render.
+   */
+  function onAction(next: WebhookAction) {
+    if (next.kind === 'test') void sendTest(next.webhook)
+    else if (next.kind === 'deliveries') setSheetFor(next.webhook)
+    else setAction(next)
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {header}
+
+      {/* Directly after the header, which §10.5 draws under the table: a
+          screen reader meets the answer to the thing it just asked for
+          without walking the whole table to reach it, and the design's own
+          placement is a matter of `order` rather than of DOM position. */}
+      {testResult ? (
+        <WebhookTestBanner
+          result={testResult}
+          onViewDeliveries={() => setSheetFor(testResult.webhook)}
+        />
+      ) : null}
 
       {resumeFailure ? <Banner tone="error">{resumeFailure}</Banner> : null}
       {/* Polite, and emptied by the next gesture: it is the answer to something
@@ -158,9 +227,9 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
                 <WebhookRow
                   key={webhook.id}
                   webhook={webhook}
-                  testing={false}
+                  testing={testing === webhook.id}
                   onResume={() => void resume(webhook)}
-                  onAction={setAction}
+                  onAction={onAction}
                 />
               ))}
             </tbody>
@@ -168,9 +237,8 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
         </div>
       )}
 
-      {/* The gestures themselves. Task 5 renders 'test' and 'deliveries',
-          Task 6 'off' and 'delete'; each adds its own branch here and nothing
-          else to this file. */}
+      {/* The gestures themselves. Task 6 renders 'off' and 'delete'; each adds
+          its own branch here and nothing else to this file. */}
       {/* Rendered whether or not it is open — a `Dialog` with `open={false}`
           draws nothing — and keyed by what it is about, so a second Edit gets
           a form filled from that row rather than the first one's state. */}
@@ -193,6 +261,22 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
           onOpenChange={(next) => {
             if (!next) setAction(null)
           }}
+        />
+      ) : null}
+
+      {/* Keyed by the subscription it is about, so opening the sheet on a
+          second webhook starts at "All" rather than under the filter the last
+          one was left under. */}
+      {sheetFor ? (
+        <DeliveriesSheet
+          key={sheetFor.id}
+          slug={slug}
+          webhook={sheetFor}
+          open
+          onOpenChange={(next) => {
+            if (!next) setSheetFor(null)
+          }}
+          onSendTest={() => void sendTest(sheetFor)}
         />
       ) : null}
     </div>

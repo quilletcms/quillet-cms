@@ -126,7 +126,13 @@ export function useRotateSecret(slug: string) {
     mutationFn: async (id: string): Promise<CreatedWebhookView> =>
       (await api.POST(ROTATE, { params: { path: { project: slug, id } } })).data!,
     gcTime: 0,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.webhooks(slug) }),
+    onSuccess: (_rotated, id) => {
+      void queryClient.invalidateQueries({ queryKey: qk.webhooks(slug) })
+      // And the one row on its own, which the deliveries sheet is the first
+      // screen to read: a rotate moves `updatedAt`, and a cached view that
+      // kept the old one would be a view of a subscription as it was.
+      void queryClient.invalidateQueries({ queryKey: qk.webhook(slug, id) })
+    },
   })
 }
 
