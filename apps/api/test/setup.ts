@@ -1,7 +1,7 @@
 import type { INestApplication, LoggerService, ModuleMetadata, Type } from '@nestjs/common'
 import { getConnectionToken } from '@nestjs/mongoose'
 import { Test } from '@nestjs/testing'
-import type Redis from 'ioredis'
+import Redis from 'ioredis'
 import type { Connection } from 'mongoose'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -292,6 +292,24 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       options.env ?? {},
     )
 
+    // Cleared *before* the application boots, on a client of its own, rather
+    // than after `init()` on the app's.
+    //
+    // A component that writes to Redis while it starts — the webhook worker
+    // taking its leader lease — would otherwise have what it wrote deleted
+    // from under it a moment later, and would not write it again until its
+    // next renewal. The purge exists to clear what a previous run left, and a
+    // previous run is over by now, so nothing wants it any later than this.
+    const cleaner = new Redis(testRedisUrl(), {
+      keyPrefix: testKeyPrefix(),
+      maxRetriesPerRequest: 1,
+    })
+    try {
+      await purgeNamespace(cleaner)
+    } finally {
+      cleaner.disconnect()
+    }
+
     let builder = Test.createTestingModule({
       imports: [AppModule, ...(options.imports ?? [])],
       controllers: options.controllers ?? [],
@@ -335,10 +353,6 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     const booted = app
     const root = assetRoot
     const redis = booted.get<Redis>(REDIS)
-    // Clearing this run's own namespace gives every suite a clean cache — and,
-    // unlike the `flushdb()` this replaces, leaves every other run on the
-    // server untouched.
-    await purgeNamespace(redis)
 
     return {
       app: booted,

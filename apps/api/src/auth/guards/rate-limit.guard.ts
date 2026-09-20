@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Inject, Injectable, Logger, type Type } from
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import type { Request, Response } from 'express'
 import type Redis from 'ioredis'
+import { countHit } from '../../common/rate-limit.counter'
 import { REDIS } from '../../db/redis.module'
 import { ConfigService } from '../../config/config.module'
 import type { AppConfig } from '../../config/config.schema'
@@ -122,21 +123,7 @@ export class RateLimitGuard implements CanActivate {
   /** Hits recorded against `key` so far in this window, this one included. */
   private async count(key: string, windowMs: number): Promise<number> {
     try {
-      // One round trip, and the `NX` keeps the window anchored to the first
-      // hit: a plain `pexpire` would let a steady stream of requests push the
-      // deadline out forever and never reset the count. (`PEXPIRE … NX` needs
-      // Redis 7.)
-      const result = await this.redis.multi().incr(key).pexpire(key, windowMs, 'NX').exec()
-      // `exec()` resolves with one `[error, value]` pair per command and only
-      // rejects when the connection itself fails, so a per-command failure is
-      // invisible unless the error slot is read. Both matter: a failed
-      // `pexpire` would leave a counter with no expiry, locking the address out
-      // until someone deleted the key by hand.
-      if (!result) throw new Error('the transaction was aborted')
-      for (const [error] of result) if (error) throw error
-
-      const hits = result[0][1]
-      if (typeof hits !== 'number') throw new Error(`INCR returned ${typeof hits}, not a number`)
+      const { hits } = await countHit(this.redis, key, windowMs)
       return hits
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
