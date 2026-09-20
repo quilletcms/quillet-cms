@@ -107,6 +107,7 @@ export class WebhooksController {
   @ApiRoute({
     id: 'webhooks.get',
     summary: 'Read a webhook',
+    description: `${OWNERS_ONLY} One subscription as the list shows it — its URL, its events, its environments, when it last delivered and why it is paused — and never its secret, which is shown only when it is created or rotated.`,
     auth: [SESSION_AUTH],
     params: ['project', 'webhook'],
     status: 200,

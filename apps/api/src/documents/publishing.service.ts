@@ -202,7 +202,6 @@ export class PublishingService {
           return {
             result: this.stateOf(document, version.number, version.publishedAt, 'unchanged'),
             changed: false,
-            item: { key: document.key, locale: document.locale, version: version.number },
           }
         }
 
@@ -272,7 +271,6 @@ export class PublishingService {
         return {
           result: this.stateOf(document, null, null, 'unchanged'),
           changed: false,
-          item: { key: document.key, locale: document.locale, version: null },
         }
       }
 
@@ -1103,15 +1101,29 @@ type TransitionState = {
   message: string
 }
 
-/** What to report for a document, and the writes — if any — that earn it. */
-type Transition = {
-  result: PublishResult
-  /** Whether this document's `publish.changed` event should go out. */
-  changed: boolean
-  /** What the webhook row says about it: the number now served, or the one that was. */
-  item: ContentItem
-  write?: () => Promise<void>
-}
+/**
+ * What to report for a document, and the writes — if any — that earn it.
+ *
+ * A union on `changed` rather than one shape with an optional `item`: only a
+ * document whose live pointer moved goes into the batch a `content.published`
+ * or `content.unpublished` row carries (§4.2), so only that branch has an item
+ * to give, and the narrowing is what says so at the call site.
+ */
+type Transition =
+  | {
+      result: PublishResult
+      /** This document's live pointer did not move: no event, no webhook item. */
+      changed: false
+      write?: () => Promise<void>
+    }
+  | {
+      result: PublishResult
+      /** This document's `publish.changed` event goes out. */
+      changed: true
+      /** What the webhook row says about it: the number now served, or the one that was. */
+      item: ContentItem
+      write?: () => Promise<void>
+    }
 
 /**
  * Every entry that named a version the draft has moved past, refused together,

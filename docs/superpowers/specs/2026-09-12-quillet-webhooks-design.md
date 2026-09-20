@@ -111,7 +111,7 @@ The body is serialised once per attempt with `JSON.stringify` (no whitespace), s
 
 | `type` | `env` | `data` | Raised by |
 |---|---|---|---|
-| `content.published` | key | `{ items: [{ key, locale, version }] }` — the batch, in the order the request named it; `version` is the number now served | `PublishingService.publish` — one delivery per batch, not per document; a revive that restores a published pointer (`DocumentsService`, the `outcome.revived` branch) raises one too — a single-document `PUT` with one item, and a `sync/bulk` push with one item per key it revived, one delivery for the push |
+| `content.published` | key | `{ items: [{ key, locale, version }] }` — the documents of the batch whose live version changed, in the order the request named them; `version` is the number now served. A document the batch named that was already serving that version is not an item, and a batch that changed nothing raises no event at all | `PublishingService.publish` — one delivery per batch, not per document; a revive that restores a published pointer (`DocumentsService`, the `outcome.revived` branch) raises one too — a single-document `PUT` with one item, and a `sync/bulk` push with one item per key it revived, one delivery for the push |
 | `content.unpublished` | key | `{ items: [{ key, locale, version }] }` — `version` is the number that *was* served | `PublishingService.unpublish` — one per batch |
 | `content.deleted` | key | `{ items: [{ key, locale, wasPublished }] }` — `wasPublished` is whether delivery was serving it, so a consumer can skip a draft that was never live | `DocumentsService.remove` (one item) and `sync/bulk` deletions (one delivery per push, every deletion in it) |
 | `schema.published` | key | `{ items: [{ name, version }] }` — schemas published or unpublished in the batch; an unpublished one has `version: null` | The same `PublishingService.apply` pass that raises `SCHEMA_CHANGED` for a publish; a schema *save* raises nothing — drafts are not a consumer's concern |
@@ -178,6 +178,8 @@ Where each producer calls it:
 - `EnvironmentsService.create` — gains a session around its `create` so the environment and its row commit together.
 - The asset writes — the upload's record, the `PATCH` and the `DELETE` — each in the session their metadata write now runs in, as §4.2 says.
 - `EnvironmentDeletionService.remove` — in the transaction that takes the environment and everything addressed to it, after the environment row is gone.
+
+Two paths that look like producers and are not. `ImportCommitService` raises nothing: a restore reproduces a state that was already published once, and replaying a project's history at an endpoint as if it had just happened is worse than silence — an import is an operator moving data, not an editorial change. And deleting a schema document raises `content.deleted` like any other document and never `schema.published`, because the producer is `DocumentsService.remove` and not the publish pass; a consumer keyed on schema events should also watch `content.deleted` for keys under `_schemas/`.
 
 After the commit, beside the existing `emitAsync` calls, the producer calls `worker.wake()` — an in-process nudge that makes the loop poll now rather than at its next tick (§6.1). It is not an event on the emitter: there is exactly one consumer and it is in the same module.
 
