@@ -15,13 +15,16 @@ function open(name: string, tab?: string) {
 describe('the Preview tab', () => {
   it('is offered beside Builder, JSON and Instances', async () => {
     await open('hero')
-    expect(await screen.findByRole('tab', { name: 'Preview' })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: 'Content preview' })).toBeInTheDocument()
   })
 
   it('lands there directly from the URL', async () => {
     await open('hero', 'preview')
     await waitFor(() => {
-      expect(screen.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('tab', { name: 'Content preview' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
     })
   })
 
@@ -90,7 +93,10 @@ describe('the Preview tab', () => {
     await screen.findByRole('textbox', { name: 'Component' })
     retype('{ not json')
     await waitFor(() => {
-      expect(screen.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByRole('tab', { name: 'Content preview' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
     })
   })
 })

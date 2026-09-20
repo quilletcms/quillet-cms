@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
+import { WebsitePreviewButton } from '@/components/versions/website-preview-button'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
 import { kindOf, pageNamesOf } from '@/lib/content-kind'
@@ -492,6 +493,7 @@ export function DocumentEditor({
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
         />
+        <WebsitePreviewButton slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
         <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
       </TopBarActions>
 
@@ -641,7 +643,7 @@ export function DocumentEditor({
           <Tabs defaultValue="edit" className="flex min-h-0 flex-1 flex-col">
             <TabsList>
               <TabsTrigger value="edit">Edit</TabsTrigger>
-              <TabsTrigger value="preview">Preview</TabsTrigger>
+              <TabsTrigger value="preview">{copy.contentPreview}</TabsTrigger>
             </TabsList>
             <TabsContent value="edit" className="min-h-0 flex-1">
               {editorColumn}

@@ -16,6 +16,7 @@ import {
   putDocument,
   sendTestEvent,
   SERVER_ERROR,
+  setPreviewUrl,
   serverError,
   settle,
   shot,
@@ -1808,6 +1809,87 @@ test.describe('the deliveries sheet', () => {
     await settle(sheet)
     await expectBoxToFit(page, sheet)
     await shot(page, 'webhooks-deliveries-expanded')
+    await axeIsClean(page)
+  })
+})
+
+/**
+ * The environment dialog and the button it exists for (draft-preview §7).
+ *
+ * Both halves of one feature: the box where a preview URL is set, and the
+ * control on the editor that is dead until it has been. The disabled state is
+ * the interesting one to photograph — an enabled button is a button — and it
+ * carries a tooltip, which is a portal no audit of a static screen ever sees.
+ */
+test.describe('the environment dialog', () => {
+  test('empty, and filled', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `envs-${unique()}`, name: 'Envs' })
+    await page.goto(`/p/${slug}/settings/environments`)
+    // `Prod`, from `prod`: a project created with no environments named gets
+    // one, and its display name is derived from its key.
+    await page.getByRole('button', { name: 'Edit Prod' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'Edit prod' })).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'environments-edit-empty')
+    await axeIsClean(page)
+
+    await dialog.getByLabel('Website preview URL').fill('https://example.com/api/preview')
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'environments-edit-filled')
+    await axeIsClean(page)
+  })
+
+  test('refused, under the URL field', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `envs-${unique()}`, name: 'Envs' })
+    await page.goto(`/p/${slug}/settings/environments`)
+    await page.getByRole('button', { name: 'Edit Prod' }).click()
+    const dialog = page.getByRole('dialog')
+    // The API's own sentence, under the field it is about: the dashboard does
+    // not guess at the address rule, because it depends on the deployment.
+    await dialog.getByLabel('Website preview URL').fill('ftp://example.com/preview')
+    await dialog.getByRole('button', { name: 'Save environment' }).click()
+    await expect(dialog.getByText('Use an http:// or https:// URL.')).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'environments-edit-refused-url')
+    await axeIsClean(page)
+  })
+
+  test('Preview on website, with nowhere to preview', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
+    const button = page.getByRole('button', { name: 'Preview on website' })
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+    await button.hover()
+    const tooltip = page.getByRole('tooltip')
+    await expect(tooltip).toBeVisible()
+    await settle(tooltip)
+    await expectBoxToFit(page, tooltip)
+    await shot(page, 'editor-website-preview-disabled')
+    await axeIsClean(page)
+  })
+
+  test('Preview on website, ready to press', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `prevst-${unique()}`, name: 'Preview' })
+    await putDocument(page.request, {
+      slug,
+      key: 'landing/hero',
+      type: 'json',
+      content: { title: 'Drafted' },
+      title: 'Hero',
+    })
+    await setPreviewUrl(page.request, {
+      slug,
+      env: 'prod',
+      previewUrl: 'http://127.0.0.1:4599/api/preview',
+    })
+    await page.goto(`/p/${slug}/content/landing/hero`)
+    const button = page.getByRole('button', { name: 'Preview on website' })
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    await settle(button)
+    await expectBoxToFit(page, button)
+    await shot(page, 'editor-website-preview-ready')
     await axeIsClean(page)
   })
 })
