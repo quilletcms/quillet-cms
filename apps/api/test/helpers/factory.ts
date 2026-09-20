@@ -710,3 +710,73 @@ export async function seedDelivery(
   })
   return id
 }
+
+/** The parameters the deliveries listing understands, as a client may send them. */
+export type DeliveriesParams = { status?: string; limit?: number | string; cursor?: string }
+
+/**
+ * A webhook as the management API answers it — `secret` only on a create or a
+ * rotate. Named so a suite reading `created.body` has something to hold it by.
+ */
+export type TestWebhookView = {
+  id: string
+  name: string
+  url: string
+  events: string[]
+  envs: string[] | null
+  active: boolean
+  paused: { at: string; reason: string } | null
+  lastDelivery: { at: string; status: string; code: number | null } | null
+  consecutiveFailures: number
+  verifySnippet: string
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+  /** Present on `POST` and `rotate-secret` only. */
+  secret?: string
+}
+
+/** Every webhook route of one project, as one owner. */
+export type WebhooksClient = {
+  list: () => request.Test
+  create: (body: unknown) => request.Test
+  get: (id: string) => request.Test
+  patch: (id: string, body: unknown) => request.Test
+  del: (id: string) => request.Test
+  rotate: (id: string) => request.Test
+  test: (id: string) => request.Test
+  deliveries: (id: string, params?: DeliveriesParams) => request.Test
+  delivery: (id: string, deliveryId: string) => request.Test
+  redeliver: (id: string, deliveryId: string) => request.Test
+}
+
+/**
+ * A client for one project's webhook routes, as one actor.
+ *
+ * Ten routes over four path shapes: assembled here rather than in each suite,
+ * for the reason `docs()` is — a typo in one suite's template string would
+ * look exactly like a bug in the API.
+ */
+export function webhooks(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+): WebhooksClient {
+  const base = `/api/v1/projects/${projectSlug}/webhooks`
+  const send = (method: 'get' | 'delete' | 'post' | 'patch', path: string, body?: unknown) => {
+    const req = authorize(request(app.getHttpServer())[method](path), auth)
+    return body === undefined ? req : req.send(body as object)
+  }
+  return {
+    list: () => send('get', base),
+    create: (body) => send('post', base, body),
+    get: (id) => send('get', `${base}/${id}`),
+    patch: (id, body) => send('patch', `${base}/${id}`, body),
+    del: (id) => send('delete', `${base}/${id}`),
+    rotate: (id) => send('post', `${base}/${id}/rotate-secret`),
+    test: (id) => send('post', `${base}/${id}/test`),
+    deliveries: (id, params = {}) => send('get', `${base}/${id}/deliveries${query({ ...params })}`),
+    delivery: (id, deliveryId) => send('get', `${base}/${id}/deliveries/${deliveryId}`),
+    redeliver: (id, deliveryId) => send('post', `${base}/${id}/deliveries/${deliveryId}/redeliver`),
+  }
+}
