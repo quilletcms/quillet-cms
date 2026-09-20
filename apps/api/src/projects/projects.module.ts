@@ -18,6 +18,7 @@ import {
 } from '../environments/schemas/environment.schema'
 import { KeysController } from '../keys/keys.controller'
 import { KeysModule } from '../keys/keys.module'
+import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
 import { MembershipsService } from './memberships.service'
@@ -47,6 +48,10 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     // keys bound to a deleted environment inside that deletion's own
     // transaction, which a call into `KeysService` could not join.
     KeysModule,
+    // For `EnvironmentsService`, which raises `environment.created` through the
+    // outbox, and `EnvironmentDeletionService`, which raises
+    // `environment.deleted`. The core module imports nothing back.
+    WebhooksCoreModule,
     MongooseModule.forFeature([
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },

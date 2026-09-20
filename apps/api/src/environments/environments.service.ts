@@ -1,8 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { InjectModel } from '@nestjs/mongoose'
-import { Types, type ClientSession, type Model } from 'mongoose'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import { environmentNameFor } from './environment-key'
 import {
   DEFAULT_ENVIRONMENT_KEY,
@@ -27,7 +28,9 @@ const COULD_NOT_CREATE = 'Could not create the environment.'
 @Injectable()
 export class EnvironmentsService {
   constructor(
+    @InjectConnection() private readonly connection: Connection,
     @InjectModel(Environment.name) private readonly environments: Model<EnvironmentDocument>,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -100,13 +103,28 @@ export class EnvironmentsService {
    * have to say what happens to everything published against the old one.
    */
   async create(projectId: string, key: string, name: string): Promise<EnvironmentDocument> {
+    const session = await this.connection.startSession()
     try {
-      return await this.environments.create({
-        projectId: new Types.ObjectId(projectId),
-        key,
-        name,
-        isDefault: false,
+      let created: EnvironmentDocument | undefined
+      // A transaction, so the environment and its webhook row commit together
+      // (§5) — and a duplicate key aborts both, which is what the 422 means.
+      await session.withTransaction(async () => {
+        const [environment] = await this.environments.create(
+          [{ projectId: new Types.ObjectId(projectId), key, name, isDefault: false }],
+          { session },
+        )
+        await this.outbox.enqueue(session, {
+          projectId: environment.projectId,
+          envId: environment._id,
+          type: 'environment.created',
+          occurredAt: environment.createdAt,
+          data: { environment: { key: environment.key, name: environment.name } },
+        })
+        created = environment
       })
+      if (!created) throw new Error('The environment transaction committed nothing.')
+      this.outbox.wake()
+      return created
     } catch (err) {
       if (isDuplicateKeyOn(err, 'key')) {
         throw new FieldValidationException(
@@ -115,6 +133,8 @@ export class EnvironmentsService {
         )
       }
       throw err
+    } finally {
+      await session.endSession()
     }
   }
 }

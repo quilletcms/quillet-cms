@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { WEBHOOK_EVENTS, type WebhookEventType } from '../events'
 
 export const DELIVERY_STATUSES = ['pending', 'delivering', 'delivered', 'failed'] as const
@@ -32,17 +32,20 @@ export class WebhookDelivery {
   @Prop({ type: String, required: true })
   _id!: string
 
-  @Prop({ type: Types.ObjectId, required: true })
+  // `SchemaTypes.ObjectId` on every id path, not the BSON class: the listing
+  // and the sheet filter by ids that arrived as strings, and a path declared
+  // with the class is stored loosely and never cast.
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   subscriptionId!: Types.ObjectId
 
   @Prop({ type: String, required: true, enum: WEBHOOK_EVENTS })
   event!: WebhookEventType
 
   /** `null` for a project-wide event — assets, and `ping`. */
-  @Prop({ type: Types.ObjectId, default: null })
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
   envId!: Types.ObjectId | null
 
   @Prop({ type: Object, required: true })

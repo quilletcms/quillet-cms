@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '../events'
 
 /** The outcome of the most recent attempt on any delivery of the subscription. */
@@ -18,7 +18,10 @@ export const MAX_SUBSCRIPTIONS = 20
  */
 @Schema({ collection: 'webhook_subscriptions', timestamps: true })
 export class WebhookSubscription {
-  @Prop({ type: Types.ObjectId, required: true })
+  // `SchemaTypes.ObjectId`, not the BSON class: a path declared with the class
+  // is stored loosely and never cast, so a filter built from a wire string
+  // silently matches nothing. The same defect the asset rows carried.
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
   @Prop({ required: true })
@@ -34,7 +37,7 @@ export class WebhookSubscription {
   events!: SubscribableEvent[]
 
   /** Environment ids, or `null` for every environment in the project. */
-  @Prop({ type: [Types.ObjectId], default: null })
+  @Prop({ type: [SchemaTypes.ObjectId], default: null })
   envIds!: Types.ObjectId[] | null
 
   /** `false` stops new rows being written; set by the owner or by the pause. */

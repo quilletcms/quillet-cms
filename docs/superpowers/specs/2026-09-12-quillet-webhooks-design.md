@@ -119,10 +119,10 @@ The body is serialised once per attempt with `JSON.stringify` (no whitespace), s
 | `asset.updated` | `null` | `{ asset: { id }, changed: ["alt"] }` — which of `name`, `alt` moved | Slice 3's `PATCH` |
 | `asset.deleted` | `null` | `{ asset: { id } }` | Slice 3's `DELETE` |
 | `environment.created` | key | `{ environment: { key, name } }` | `EnvironmentsService.create` |
-| `environment.deleted` | key | `{ environment: { key } }` | **Reserved.** No route deletes an environment today (`environments.controller.ts` has `GET` and `POST` only); the name is in the catalogue and the enum so a subscription can ask for it now and slice 6 raises it when the route exists |
+| `environment.deleted` | key | `{ environment: { key } }` | `EnvironmentDeletionService.remove` — inside the transaction that removes the environment, its documents and versions and revokes its keys, so a refused delete (the default environment) leaves no row |
 | `ping` | `null` | `{ subscription: { id, name }, message: "Hello from Quillet." }` | The test route only (§9.5); not subscribable |
 
-Slice 3 is drafted and not built, so the three `asset.*` rows describe where its write paths put the outbox insert when they land: inside the same session as the metadata `insertOne`/`updateOne`/`deleteOne`, which its design already runs one statement at a time and which gains a session for this. Until then the enum lists the names, a subscription may hold them, and nothing raises them.
+The three `asset.*` rows are written where slice 3's write paths make their metadata change: inside the same session as the `insertOne`/`updateOne`/`deleteOne`, which ran one statement at a time and gained a session for this. `asset.updated` names only `name` and `alt`; a patch that moves only `visibility` or `folderId` raises nothing.
 
 `content.published` is one delivery for the batch on purpose. A release publishing forty pages is one event to a consumer, and one `revalidateTag` loop, rather than forty deliveries racing each other to the same endpoint; and `occurredAt` is honest — the batch went live at one instant. What a subscription's `envs` filter is applied to is the row's `envId`; a `null` env matches every subscription that lists the type.
 
@@ -176,7 +176,8 @@ Where each producer calls it:
 - `DocumentsService.remove` and the `sync/bulk` delete path — where `removeInSession` runs, with the session it runs in; `wasPublished` is read from the row before the pointer is cleared.
 - `DocumentsService` on a revive — in the write's session, when `outcome.revived` and the revived row still has a `publishedVersionId`.
 - `EnvironmentsService.create` — gains a session around its `create` so the environment and its row commit together.
-- Slice 3's asset writes — as §4.2 says, when they land.
+- The asset writes — the upload's record, the `PATCH` and the `DELETE` — each in the session their metadata write now runs in, as §4.2 says.
+- `EnvironmentDeletionService.remove` — in the transaction that takes the environment and everything addressed to it, after the environment row is gone.
 
 After the commit, beside the existing `emitAsync` calls, the producer calls `worker.wake()` — an in-process nudge that makes the loop poll now rather than at its next tick (§6.1). It is not an event on the emitter: there is exactly one consumer and it is in the same module.
 
@@ -212,7 +213,7 @@ Nothing in an attempt throws past the worker: a Mongo error writing the outcome 
 
 ### 6.4 Retries
 
-Six attempts, at fixed delays after the previous failure: **1 m, 5 m, 30 m, 2 h, 12 h** — 15 h 36 m end to end — then `failed`. Fixed rather than jittered because the fan-out is small and the schedule is something an owner can read in the sheet; and constants rather than configuration because nothing in the README should invite a deployment to retry for a week. A `ping` gets one attempt and no schedule.
+Six attempts, at fixed delays after the previous failure: **1 m, 5 m, 30 m, 2 h, 12 h** — 14 h 36 m end to end — then `failed`. Fixed rather than jittered because the fan-out is small and the schedule is something an owner can read in the sheet; and constants rather than configuration because nothing in the README should invite a deployment to retry for a week. A `ping` gets one attempt and no schedule.
 
 `lastError` is one sentence a person can act on, chosen from what the failure was: `The host could not be resolved.`; `The host resolves to a private address, which webhooks cannot reach.`; `The connection was refused.`; `The TLS handshake failed: <reason>.`; `The endpoint did not answer within 10 seconds.`; `The endpoint answered 503.`; `Redirects are not followed (301 to …).`; `The response could not be read.` The underlying error's message is logged (at `warn`, with the delivery id and subscription id, never the URL's query string or the body) and not stored.
 
@@ -535,8 +536,8 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 | Envelope id | The delivery id, a ULID generated in-house, the same in the body and `Quillet-Delivery`; a redelivery is a new id (§3.2, §4.1). |
 | Granularity of content events | One delivery per publish/unpublish/delete batch with `items[]` (§4.2). |
 | What `env` means for project-wide events | `null`, and such events bypass the environment filter (§4.2, §5). |
-| `environment.deleted` | Reserved in the catalogue; no route deletes an environment today, so nothing raises it until slice 6 (§4.2). |
-| `asset.*` | Defined here; raised by slice 3's write paths when they land (§4.2). |
+| `environment.deleted` | Raised by `EnvironmentDeletionService.remove`, in that deletion's own transaction — the route the catalogue was written before (§4.2). |
+| `asset.*` | Raised by slice 3's write paths, each in the session its metadata write runs in (§4.2). |
 | Where the outbox row is written | Inside the change's transaction, after its last write; the worker is nudged after the commit (§5). |
 | Fan-out | At write time, one row per matching subscription; no row when nothing matches (§5). |
 | Worker placement | In-process on every replica; a Redis lease picks the poller, a Mongo `findOneAndUpdate` claim owns each row (§6.1, §6.2). `WEBHOOK_WORKER=0` for tests and a future split. |

@@ -26,6 +26,8 @@ import { identityOf, type ParsedKey } from '../documents/key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { checkMayWriteAll } from '../documents/sync-source'
 import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
+import type { DeletedItem } from '../webhooks/events'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from './classify'
 import {
   assertBatchSize,
@@ -152,6 +154,7 @@ export class SyncService {
     private readonly folders: FoldersService,
     private readonly queries: SyncQueryService,
     private readonly events: EventEmitter2,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -243,13 +246,16 @@ export class SyncService {
         // One cache per attempt, not per batch: a retry re-runs the whole
         // transaction against a tree somebody else has moved, so it has to ask
         // the questions again.
-        const { results, revived } = await this.applyBatch(
+        const { results, revived, enqueued } = await this.applyBatch(
           ctx,
           writes,
           deletions,
           settings,
           newSchemaBatchCache(),
         )
+        // After the commit, beside the events: the revives wrote their own rows
+        // through `writeInSession`, so either is reason enough to nudge.
+        if (enqueued > 0 || revived.size > 0) this.outbox.wake()
         await this.announce(ctx, results, revived)
         return results
       } catch (err) {
@@ -347,17 +353,23 @@ export class SyncService {
     deletions: PreparedDeletion[],
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
-  ): Promise<{ results: BulkResult[]; revived: Set<string> }> {
+  ): Promise<{ results: BulkResult[]; revived: Set<string>; enqueued: number }> {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
     let revived = new Set<string>()
+    let deleted: DeletedItem[] = []
+    let enqueued = 0
     try {
       await session.withTransaction(async () => {
         // Reset rather than appended to: `withTransaction` runs the callback
         // again on a transient error — a write conflict inside a transaction is
-        // one — and a second run must not report the first one's results twice.
+        // one — and a second run must not report the first one's results twice,
+        // nor write its rows twice.
+        const now = new Date()
         results = []
         revived = new Set()
+        deleted = []
+        enqueued = 0
         await this.assertBases(session, ctx, writes, deletions)
 
         // A folder's `_index` first, and every other write after it. Setting a
@@ -436,13 +448,26 @@ export class SyncService {
           deletions.map((deletion) => ({ key: deletion.parsed.key, locale: deletion.locale })),
         )
         for (const deletion of deletions) {
-          results.push(await this.applyDeletion(session, ctx, deletion, binding))
+          const applied = await this.applyDeletion(session, ctx, deletion, binding)
+          results.push(applied.result)
+          if (applied.deleted) deleted.push(applied.deleted)
+        }
+        // One row for the push, every deletion in it (§4.2): a push removing
+        // five hundred files is one event to a consumer. After the last write.
+        if (deleted.length > 0) {
+          enqueued = await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.deleted',
+            occurredAt: now,
+            data: { items: deleted },
+          })
         }
       })
     } finally {
       await session.endSession()
     }
-    return { results, revived }
+    return { results, revived, enqueued }
   }
 
   /**
@@ -572,8 +597,8 @@ export class SyncService {
     ctx: ContentContext,
     deletion: PreparedDeletion,
     settings: FolderSettingsByKey,
-  ): Promise<BulkResult> {
-    const deleted = await this.documents.removeInSession(
+  ): Promise<{ result: BulkResult; deleted: DeletedItem | null }> {
+    const outcome = await this.documents.removeInSession(
       session,
       ctx,
       deletion.parsed,
@@ -581,13 +606,18 @@ export class SyncService {
       settings.get(deletion.parsed.key) ?? FOLDER_DEFAULTS,
     )
     return {
-      key: deletion.parsed.key,
-      locale: deletion.locale,
-      // A push deletes files that are already gone on every run after the
-      // first, so `not-found` is the ordinary case rather than a problem.
-      status: deleted ? 'deleted' : 'not-found',
-      // The key serves nothing now, in either case.
-      version: null,
+      result: {
+        key: deletion.parsed.key,
+        locale: deletion.locale,
+        // A push deletes files that are already gone on every run after the
+        // first, so `not-found` is the ordinary case rather than a problem.
+        status: outcome.deleted ? 'deleted' : 'not-found',
+        // The key serves nothing now, in either case.
+        version: null,
+      },
+      deleted: outcome.deleted
+        ? { key: deletion.parsed.key, locale: deletion.locale, wasPublished: outcome.wasPublished }
+        : null,
     }
   }
 

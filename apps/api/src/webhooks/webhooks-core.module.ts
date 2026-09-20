@@ -4,6 +4,8 @@ import type { Model } from 'mongoose'
 import { ConfigService } from '../config/config.module'
 import { Environment, EnvironmentSchema } from '../environments/schemas/environment.schema'
 import { Project, ProjectSchema } from '../projects/schemas/project.schema'
+import { Clock } from './clock'
+import { WebhooksOutbox } from './outbox'
 import {
   WebhookDelivery,
   WebhookDeliverySchema,
@@ -15,6 +17,7 @@ import {
   type WebhookSubscriptionDocument,
 } from './schemas/webhook-subscription.schema'
 import { SecretBox } from './secret-box'
+import { WebhookWakeup } from './wakeup'
 
 /**
  * The half of webhooks that producers and the worker need, with no project
@@ -44,8 +47,11 @@ import { SecretBox } from './secret-box'
       inject: [ConfigService],
       useFactory: (config: ConfigService) => new SecretBox(config.get().webhooks.secretKey),
     },
+    Clock,
+    WebhookWakeup,
+    WebhooksOutbox,
   ],
-  exports: [SecretBox, MongooseModule],
+  exports: [Clock, SecretBox, WebhookWakeup, WebhooksOutbox, MongooseModule],
 })
 export class WebhooksCoreModule implements OnApplicationBootstrap {
   constructor(
