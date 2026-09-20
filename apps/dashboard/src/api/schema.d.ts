@@ -1143,7 +1143,7 @@ export interface paths {
         };
         /**
          * Read a published document
-         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each.
+         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422.
          */
         get: operations["delivery.content"];
         put?: never;
@@ -1163,7 +1163,7 @@ export interface paths {
         };
         /**
          * List published content under a folder
-         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears.
+         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
          */
         get: operations["delivery.list"];
         put?: never;
@@ -1444,7 +1444,7 @@ export interface components {
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
              */
-            publishedAt: string;
+            publishedAt: string | null;
             contentHash: string;
         };
         /** @description The navigation under a folder: the prefix’s own `_index` as `folder`, what is published below it, and where each of those sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them. */
@@ -2039,11 +2039,13 @@ export interface components {
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
              */
-            publishedAt: string;
+            publishedAt: string | null;
             contentHash: string;
             refs: components["schemas"]["ResolvedReference"][];
             /** @enum {boolean} */
             refsTruncated?: true;
+            /** @enum {boolean} */
+            preview?: true;
             assets: components["schemas"]["ResolvedAssetReference"][];
             /** @enum {boolean} */
             assetsTruncated?: true;
@@ -7625,6 +7627,8 @@ export interface operations {
                 locale?: string;
                 /** @description An ISO 8601 instant: what was live then. Never cached. */
                 at?: string;
+                /** @description A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft instead of the published version. Never cached, and not combinable with `at`. */
+                preview?: string;
                 /** @description How many levels of `{ "$ref": … }` to inline: 0 to 5, 3 by default. 0 leaves every reference as it is written. */
                 refs?: string;
             };
@@ -7649,7 +7653,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -7664,7 +7668,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -7746,6 +7750,8 @@ export interface operations {
                 locale?: string;
                 /** @description An ISO 8601 instant: what was live then. Never cached. */
                 at?: string;
+                /** @description A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft instead of the published version. Never cached, and not combinable with `at`. */
+                preview?: string;
                 /** @description Comma-separated. An item must carry every one of them. */
                 tags?: string;
                 /** @description How many levels below the prefix to reach: 1 to 10. */
@@ -7770,7 +7776,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -7785,7 +7791,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;

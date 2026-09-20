@@ -59,7 +59,7 @@ The token grants, for fifteen minutes, a read of one draft and the drafts it ref
 - Unit: token sign/verify vectors, expiry, tamper, wrong `info` (an asset signature does not verify as a preview token); URL rules on `previewUrl`.
 - API e2e: mint as editor (201) and owner; viewer 403; API key 403; no preview URL 422; unknown key 404; delivery `content` with a token serves the draft and `_meta.preview`; the same token on another key 401; expired 401; `list` includes the draft and hides it without a token; cache untouched (a published read before and after a preview read answers the same `ETag`); `no-store` header; `preview` with `at` 422; refs inlined from drafts.
 - Dashboard: the environment edit dialog, the button's enabled/disabled states, the mint-and-navigate flow with the double; an e2e that mints against the real API and asserts the opened URL's shape.
-- Consumer: the documentation site's smoke (its own repository) mints a token, follows the site's redirect and sees an unpublished marker.
+- Consumer: the documentation site's smoke (its own repository) mints a token, follows the site's redirect and sees an unpublished marker — the README's `## Previewing drafts on your site` section is the reference that smoke is written against.
 
 ## 10. Configuration
 
@@ -71,3 +71,24 @@ Nothing new. `SESSION_SECRET` derives the key; `WEBHOOK_ALLOW_HTTP` and `WEBHOOK
 2. A visitor without the token sees only published content; a preview read leaves no trace in the delivery cache.
 3. The token stops working after fifteen minutes and never works for another document, locale, environment or project.
 4. `feature-status.md` gains a "Website preview" row, `implemented` for API and dashboard, and the pages design's §9 bullet points here.
+
+## 12. Confirmed at implementation
+
+Built to `docs/superpowers/plans/2026-09-20-quillet-draft-preview.md`, with the rulings made on the way:
+
+- The URL sentences are `egress-guard.ts`'s own strings, `This host resolves to a private address, which webhooks cannot reach.` included: one wording of an address rule is what makes it one rule (§5).
+- Verification takes the key from the *middle* of the canonical string rather than splitting it into five fields, because a document key may hold a dot (§4).
+- `PreviewCoreModule` holds the signer alone, so `DeliveryModule` can check a token without gaining `AuthModule` — the property `delivery.module.ts` exists to protect (§6).
+- The mint route's refusals are ordered preview-URL, locale, key: the `_form` sentence is the one with an instruction attached and is true of the environment whatever document was asked for (§5). A soft-deleted row is not in the environment and gets the 404.
+- "People only" is a check in the handler, not a guard: `ProjectRoleGuard` answers whether a caller may work on the project, and a CLI key with `content:write` may (§5, §8).
+- The budget is per *credential* (`actorBudget`), so a personal access token spends its own thirty rather than its owner's (§5).
+- `list` checks the project and the environment only; `content` checks all four. A listing has no single key to compare a scope against, and the token still cannot be widened into a reader of another environment (§6).
+- A preview answers **no `ETag`** where an `at=` read still answers one, and therefore never a 304: an instant is immutable and worth revalidating, a draft is not (§2, §6).
+- `_meta.preview` is an optional `true` rather than a `boolean`, and `_meta.publishedAt` became nullable: a published answer's shape, hash and ETag did not move, which is what makes "the cache is untouched" checkable (§6, §9).
+- `DeliveryItemView.publishedAt` became nullable for the same reason, and `toItemView`'s `createdAt` fallback went with it — it existed only to keep a type honest that is now honest (§6).
+- The 422 for `preview` and `at` together is keyed on `preview`: `at` is the parameter that was always there, and the one a caller removes is the one they just added (§6).
+- The dashboard opens the tab inside the click and navigates it when the mint lands; a tab opened after an `await` is a pop-up and is blocked (§7).
+- The built-in pane is renamed in three places — the editor toggle, the editor's narrow-layout tab and the builder's tab. `markdown-editor.tsx`'s own Preview tab is left alone: it is one field's rendered Markdown, not a page (§7).
+- Below 1025 px the button's words are `sr-only` and its tooltip carries them: a sixth worded control overflowed the editor's fixed top bar at that width, and the accessible name stays **Preview on website** because that is what the spec names and what every test looks it up by (§7).
+- The msw double checks the scheme, the userinfo, the length and the literal private hosts of a preview URL and not the DNS half, because a guess there would refuse URLs the real API accepts; the address rule is proved against the real API in `environments.e2e-spec.ts` (§9).
+- The schema a preview is merged under is the **published** one: the body is the draft, but `sharedPaths` is read in `published` mode as it is on every delivery read, so a schema change still in draft is not reflected in a preview's per-field locale merge (§6). Naming it here rather than fixing it: previewing a drafted schema is a slice of its own, and the README's "Not in this slice" says so to the customer.
