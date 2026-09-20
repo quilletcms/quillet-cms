@@ -19,6 +19,7 @@ import {
 import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
+import { previewTokenViewSchema } from '../src/preview/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
@@ -35,6 +36,7 @@ import {
   createProject,
   delivery,
   docs,
+  previewTokens,
   registerAndLogin,
   sync,
   webhooks,
@@ -257,6 +259,23 @@ describe('the documented response shapes', () => {
     const unpublish = await content.unpublish([{ key: 'docs/guides/intro', locale: 'en-US' }])
     expect(unpublish.status).toBe(200)
     expectMatches(publishResponseSchema, unpublish.body)
+  })
+
+  it('answers the mint route as `PreviewTokenView` describes', async () => {
+    // A literal address, which `resolveForSave` classifies without a lookup,
+    // for the reason the environment case above uses one.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${project.slug}/environments/prod`)
+      .set('Cookie', owner.cookie)
+      .send({ previewUrl: 'http://127.0.0.1:4321/api/preview' })
+      .expect(200)
+
+    const minted = await previewTokens(app, owner.cookie, project.slug, 'prod').mint({
+      key: 'docs/guides/intro',
+      locale: 'en-US',
+    })
+    expect(minted.status).toBe(201)
+    expectMatches(previewTokenViewSchema, minted.body)
   })
 
   it('answers webhook routes as `WebhookView`, `CreatedWebhookView`, `DeliveryView` and `DeliveryDetailView` describe', async () => {
