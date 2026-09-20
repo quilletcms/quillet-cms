@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import { newUlid } from '../../src/common/ulid'
 import { INDEX_SEGMENT } from '../../src/documents/key.util'
 import {
   DocumentVersion as DocumentVersionSchemaClass,
@@ -13,6 +14,10 @@ import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
 } from '../../src/documents/schemas/document.schema'
+import {
+  WebhookDelivery as WebhookDeliverySchemaClass,
+  type WebhookDeliveryDocument,
+} from '../../src/webhooks/schemas/webhook-delivery.schema'
 import {
   WebhookSubscription as WebhookSubscriptionSchemaClass,
   type WebhookSubscriptionDocument,
@@ -660,4 +665,48 @@ export async function seedWebhook(
     createdBy: 'user:000000000000000000000000',
   })
   return { id: id.toString(), secret, url }
+}
+
+export type SeedDeliveryOptions = {
+  subscriptionId: string
+  projectId: string | Types.ObjectId
+  envId?: string | Types.ObjectId | null
+  event?: string
+  data?: unknown
+  /** Defaults to now — due at once. */
+  nextAttemptAt?: Date
+  maxAttempts?: number
+}
+
+/**
+ * A pending row, straight through the model, for a suite that wants to drive
+ * the worker without publishing anything first.
+ */
+export async function seedDelivery(
+  app: INestApplication,
+  options: SeedDeliveryOptions,
+): Promise<string> {
+  const deliveries = app.get<Model<WebhookDeliveryDocument>>(
+    getModelToken(WebhookDeliverySchemaClass.name),
+  )
+  const now = options.nextAttemptAt ?? new Date()
+  const id = newUlid(now.getTime())
+  await deliveries.create({
+    _id: id,
+    projectId: new Types.ObjectId(options.projectId),
+    subscriptionId: new Types.ObjectId(options.subscriptionId),
+    event: options.event ?? 'content.published',
+    envId: options.envId ? new Types.ObjectId(options.envId) : null,
+    payload: {
+      occurredAt: now,
+      data: options.data ?? { items: [{ key: 'landing/hero', locale: 'en', version: 1 }] },
+    },
+    status: 'pending',
+    attempts: 0,
+    maxAttempts: options.maxAttempts ?? (options.event === 'ping' ? 1 : 6),
+    nextAttemptAt: now,
+    createdAt: now,
+    log: [],
+  })
+  return id
 }

@@ -8,7 +8,9 @@ import { Clock } from './clock'
 import { WebhookDeliverer } from './deliverer'
 import { DnsResolver } from './dns-resolver'
 import { WebhookHttpClient } from './http-client'
+import { LeaderLease } from './lease'
 import { WebhooksOutbox } from './outbox'
+import { DeliveryRunner } from './runner'
 import {
   WebhookDelivery,
   WebhookDeliverySchema,
@@ -21,6 +23,7 @@ import {
 } from './schemas/webhook-subscription.schema'
 import { SecretBox } from './secret-box'
 import { WebhookWakeup } from './wakeup'
+import { WebhookWorker } from './worker'
 
 /**
  * The half of webhooks that producers and the worker need, with no project
@@ -51,19 +54,24 @@ import { WebhookWakeup } from './wakeup'
       useFactory: (config: ConfigService) => new SecretBox(config.get().webhooks.secretKey),
     },
     Clock,
+    DeliveryRunner,
     DnsResolver,
+    LeaderLease,
     WebhookDeliverer,
     WebhookHttpClient,
     WebhookWakeup,
+    WebhookWorker,
     WebhooksOutbox,
   ],
   exports: [
     Clock,
+    DeliveryRunner,
     DnsResolver,
     SecretBox,
     WebhookDeliverer,
     WebhookHttpClient,
     WebhookWakeup,
+    WebhookWorker,
     WebhooksOutbox,
     MongooseModule,
   ],

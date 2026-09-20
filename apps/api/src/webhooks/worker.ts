@@ -1,0 +1,156 @@
+import {
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
+import { ConfigService } from '../config/config.module'
+import { Clock } from './clock'
+import { LeaderLease } from './lease'
+import { CLAIM_LOCK_MS, DeliveryRunner } from './runner'
+import { WebhookDelivery, type WebhookDeliveryDocument } from './schemas/webhook-delivery.schema'
+import { WebhookWakeup } from './wakeup'
+
+/** How long a tick sleeps when nothing wakes it (§6.1). */
+export const POLL_MS = 1_000
+/** In-flight deliveries per process. Past it, due rows wait for the next claim. */
+export const CONCURRENCY = 8
+
+/**
+ * The loop (§6.1): sleep until the earlier of the poll interval or a
+ * `wake()`, try to become the leader, and while leader claim and deliver
+ * until nothing is due.
+ *
+ * Started in `onApplicationBootstrap` and stopped in `onModuleDestroy` — the
+ * first hook `app.close()` runs, so the lease is released and the in-flight
+ * attempts have finished before Mongo and Redis close in
+ * `onApplicationShutdown`. `WEBHOOK_WORKER=0` leaves it unstarted, which is
+ * what the suites set so they can drive delivery by hand through `runOnce`.
+ */
+@Injectable()
+export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(WebhookWorker.name)
+  private running = false
+  private loop: Promise<void> | null = null
+
+  constructor(
+    @InjectModel(WebhookDelivery.name) private readonly deliveries: Model<WebhookDeliveryDocument>,
+    private readonly runner: DeliveryRunner,
+    private readonly lease: LeaderLease,
+    private readonly wakeup: WebhookWakeup,
+    private readonly clock: Clock,
+    private readonly config: ConfigService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (!this.config.get().webhooks.worker) {
+      this.logger.log('webhooks.worker.disabled: WEBHOOK_WORKER=0, this process delivers nothing')
+      return
+    }
+    this.start()
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.stop()
+  }
+
+  get isRunning(): boolean {
+    return this.running
+  }
+
+  start(): void {
+    if (this.running) return
+    this.running = true
+    this.loop = this.run()
+  }
+
+  /** Finishes or abandons the pass in progress, then hands the lease over. */
+  async stop(): Promise<void> {
+    this.running = false
+    this.wakeup.wake()
+    await this.loop
+    this.loop = null
+    await this.lease.release()
+  }
+
+  /** The producer's nudge: poll now rather than at the next tick. */
+  wake(): void {
+    this.wakeup.wake()
+  }
+
+  private async run(): Promise<void> {
+    while (this.running) {
+      await this.wakeup.waitFor(POLL_MS)
+      if (!this.running) break
+      try {
+        if (!(await this.lease.tryLead(Date.now()))) continue
+        await this.runOnce()
+      } catch (err) {
+        // A tick that fails — Redis away, Mongo away — is the next tick's problem.
+        const reason = err instanceof Error ? err.message : String(err)
+        this.logger.error(`Webhook worker tick failed: ${reason}`)
+      }
+    }
+  }
+
+  /**
+   * One leader-free pass: claim and deliver until nothing is due, at most
+   * eight in flight, and answer how many rows finished — delivered, failed
+   * or cancelled; a deferral is not finishing. The suites call this directly.
+   */
+  async runOnce(): Promise<number> {
+    const inFlight = new Set<Promise<void>>()
+    let finished = 0
+    for (;;) {
+      if (inFlight.size >= CONCURRENCY) {
+        await Promise.race(inFlight)
+        continue
+      }
+      const row = await this.claim()
+      if (!row) break
+      const task: Promise<void> = this.runner
+        .run(row)
+        .then((outcome) => {
+          if (outcome === 'delivered' || outcome === 'failed' || outcome === 'cancelled') {
+            finished += 1
+          }
+        })
+        .finally(() => inFlight.delete(task))
+      inFlight.add(task)
+    }
+    await Promise.all(inFlight)
+    return finished
+  }
+
+  /**
+   * The Mongo claim (§6.2), which is the correctness: one atomic update per
+   * row, so even two leaders cannot both send the same attempt. A
+   * `delivering` row past its lock is a crashed worker's and is claimed like
+   * a pending one; its attempt was counted at claim time, so a crash spends
+   * one of six.
+   */
+  private async claim(): Promise<WebhookDeliveryDocument | null> {
+    const now = this.clock.now()
+    return this.deliveries
+      .findOneAndUpdate(
+        {
+          $or: [
+            { status: 'pending', nextAttemptAt: { $lte: now } },
+            { status: 'delivering', lockedUntil: { $lt: now } },
+          ],
+        },
+        {
+          $set: {
+            status: 'delivering',
+            lockedUntil: new Date(now.getTime() + CLAIM_LOCK_MS),
+            lastAttemptAt: now,
+          },
+          $inc: { attempts: 1 },
+        },
+        { sort: { nextAttemptAt: 1 }, new: true },
+      )
+      .exec()
+  }
+}
