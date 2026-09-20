@@ -969,7 +969,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a webhook */
+        /**
+         * Read a webhook
+         * @description Owners only, and never an API key: a subscription hands the shape of the project’s activity to an outside URL, and the list of where a project’s events go is a map of its integrations. One subscription as the list shows it — its URL, its events, its environments, when it last delivered and why it is paused — and never its secret, which is shown only when it is created or rotated.
+         */
         get: operations["webhooks.get"];
         put?: never;
         post?: never;

@@ -80,4 +80,19 @@ export const qk = {
   /** The signed-in person's own tokens: not a project's, so nothing scopes it. */
   tokens: () => ['tokens'] as const,
   members: (slug: string) => ['members', slug] as const,
+  /** A project's webhook subscriptions: at most twenty, so one key and no filters. */
+  webhooks: (slug: string) => ['webhooks', slug] as const,
+  webhook: (slug: string, id: string) => ['webhook', slug, id] as const,
+  /**
+   * One webhook's delivery log, by the status filter that produced it.
+   *
+   * The filter is part of the key because it is part of the *answer* — the
+   * server decides what matches, so a page of failures is not a subset of a
+   * page of everything. Every invalidation is the `['deliveries', slug, id]`
+   * prefix, which reaches all of them at once.
+   */
+  deliveries: (slug: string, id: string, status: string | undefined) =>
+    ['deliveries', slug, id, status ?? 'all'] as const,
+  delivery: (slug: string, id: string, deliveryId: string) =>
+    ['delivery', slug, id, deliveryId] as const,
 }

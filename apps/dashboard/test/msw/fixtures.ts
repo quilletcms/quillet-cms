@@ -35,6 +35,10 @@ export type AssetPage =
   paths['/api/v1/projects/{project}/assets']['get']['responses'][200]['content']['application/json']
 export type AssetReferences =
   paths['/api/v1/projects/{project}/assets/{id}/references']['get']['responses'][200]['content']['application/json']
+export type WebhookView = Schemas['WebhookView']
+export type CreatedWebhookView = Schemas['CreatedWebhookView']
+export type DeliveryView = Schemas['DeliveryView']
+export type DeliveryDetailView = Schemas['DeliveryDetailView']
 
 /**
  * What the double keeps per asset: the view, and the bytes it serves.
@@ -111,6 +115,71 @@ let nextFolder = 100
 export function resetFolderCounter(): void {
   nextFolder = 100
 }
+
+let webhookCounter = 0
+let deliveryCounter = 0
+
+/**
+ * An ObjectId-shaped id, stable per seed so an assertion can name one.
+ *
+ * A seed given by hand moves the counter past itself, so the next id minted
+ * without one is still fresh: the seeded world names its rows by seed, and a
+ * handler that then minted `webhookId()` would otherwise hand out an id the
+ * state already holds.
+ */
+export function webhookId(seed = webhookCounter): string {
+  webhookCounter = Math.max(webhookCounter, seed + 1)
+  return `66f1${String(seed).padStart(20, '0')}`
+}
+
+/**
+ * A ULID-shaped id that sorts by creation, because the API's does (§3.2) and
+ * the deliveries listing is a keyset on it, descending. A given seed moves the
+ * counter on, for the reason `webhookId` does it.
+ */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export function deliveryId(seed = deliveryCounter): string {
+  deliveryCounter = Math.max(deliveryCounter, seed + 1)
+  let tail = ''
+  let n = seed
+  for (let i = 0; i < 6; i++) {
+    tail = CROCKFORD[n % 32] + tail
+    n = Math.floor(n / 32)
+  }
+  return `01J7QZ3M8T5V9X2K4N6P${tail}`
+}
+
+export function resetWebhookCounters(): void {
+  webhookCounter = 0
+  deliveryCounter = 0
+}
+
+/**
+ * The §4.3 verification snippet, as the API serves it on every webhook view.
+ *
+ * A fixture rather than an import: the real string lives in
+ * `apps/api/src/webhooks/verify-snippet.ts` and reaches the dashboard only on
+ * the wire, which is the whole point of the arrangement (§4.3) — the screen
+ * shows the one the server tested. This copy exists so a test can assert that
+ * what the screen shows *is the view's*, and it is deliberately the only other
+ * copy in this repository.
+ */
+export const verifySnippet = `import { createHmac, timingSafeEqual } from 'node:crypto'
+
+export function verifyQuilletSignature(rawBody: string, header: string, secret: string): boolean {
+  const parts = Object.fromEntries(header.split(',').map((p) => p.split('=', 2) as [string, string]))
+  const t = Number(parts.t)
+  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > 300) return false
+  const expected = createHmac('sha256', secret).update(\`\${t}.\${rawBody}\`).digest()
+  return header
+    .split(',')
+    .filter((p) => p.startsWith('v1='))
+    .some((p) => {
+      const given = Buffer.from(p.slice(3), 'hex')
+      return given.length === expected.length && timingSafeEqual(given, expected)
+    })
+}
+`
 
 /**
  * One fixed instant, so a snapshot of a rendered date never depends on today —
@@ -524,6 +593,47 @@ export const fx = {
     name: 'Dana',
     role: 'editor',
   } satisfies MemberView,
+
+  webhookView: {
+    id: '66f100000000000000000000',
+    name: 'Marketing site',
+    url: 'https://www.example.com/api/quillet/ok',
+    events: ['content.published', 'content.unpublished', 'content.deleted'],
+    envs: ['main'],
+    active: true,
+    paused: null,
+    lastDelivery: { at: NOW, status: 'delivered', code: 204 },
+    consecutiveFailures: 0,
+    verifySnippet,
+    createdBy: 'user:u1',
+    createdAt: NOW,
+    updatedAt: NOW,
+  } satisfies WebhookView,
+
+  /** One delivery, whole — the listing serves it without `payload`/`log`/`response`. */
+  deliveryDetail: {
+    id: '01J7QZ3M8T5V9X2K4N6P000000',
+    event: 'content.published',
+    env: 'main',
+    status: 'delivered',
+    attempts: 1,
+    maxAttempts: 6,
+    lastCode: 204,
+    lastError: null,
+    lastAttemptAt: NOW,
+    nextAttemptAt: null,
+    redeliveredFrom: null,
+    createdAt: NOW,
+    completedAt: NOW,
+    payload: {
+      occurredAt: NOW,
+      data: { items: [{ key: 'landing/hero', locale: 'en-US', version: 7 }] },
+    },
+    log: [{ at: NOW, code: 204, error: null, durationMs: 143 }],
+    response: '',
+  } satisfies DeliveryDetailView,
+
+  verifySnippet,
 
   pngBytes,
   pngBytes2x2,
