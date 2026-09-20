@@ -78,7 +78,7 @@ The image reference. `image.tag` falls back to the chart's appVersion.
 {{- end }}
 
 {{/*
-The Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET.
+The Secret holding MONGO_URI, REDIS_URL, SESSION_SECRET and WEBHOOK_SECRET_KEY.
 
 Takes (dict "root" $ "suffix" ""). `suffix` is "-migrate" for the hook copy;
 an `existingSecret` is read directly by both, so it ignores the suffix.
@@ -171,10 +171,15 @@ ASSET_PROJECT_QUOTA_BYTES: {{ .Values.config.assetProjectQuotaBytes | quote }}
 ASSET_IMAGE_WIDTHS: {{ .Values.config.assetImageWidths | quote }}
 ASSET_UPLOAD_RATE_LIMIT: {{ .Values.config.assetUploadRateLimit | quote }}
 ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: {{ .Values.config.assetUploadRateLimitWindowMs | quote }}
+WEBHOOK_ALLOW_HTTP: {{ ternary "1" "0" .Values.config.webhookAllowHttp | quote }}
+WEBHOOK_ALLOW_PRIVATE_NETWORKS: {{ ternary "1" "0" .Values.config.webhookAllowPrivateNetworks | quote }}
+WEBHOOK_TIMEOUT_MS: {{ .Values.config.webhookTimeoutMs | quote }}
+WEBHOOK_RATE_LIMIT: {{ .Values.config.webhookRateLimit | quote }}
+WEBHOOK_WORKER: {{ ternary "1" "0" .Values.config.webhookWorker | quote }}
 {{- end }}
 
 {{/*
-The secret values, derived from the subcharts when those are enabled and
+The four secret values, derived from the subcharts when those are enabled and
 otherwise required outright. Shared by the Secret and the hook's copy of it.
 The bucket credentials join them only under `s3`; under `disk` there is no
 bucket to reach and requiring them would fail every disk install. A provider's
@@ -184,6 +189,7 @@ client secret joins them only while it is enabled, for the same reason.
 MONGO_URI: {{ include "quillet.mongoUri" . | default .Values.secret.mongoUri | required "quillet: set existingSecret, secret.mongoUri, or mongodb.enabled" | quote }}
 REDIS_URL: {{ include "quillet.redisUrl" . | default .Values.secret.redisUrl | required "quillet: set existingSecret, secret.redisUrl, or redis.enabled" | quote }}
 SESSION_SECRET: {{ .Values.secret.sessionSecret | required "quillet: set existingSecret or secret.sessionSecret" | quote }}
+WEBHOOK_SECRET_KEY: {{ .Values.secret.webhookSecretKey | required "quillet: set existingSecret or secret.webhookSecretKey (openssl rand -base64 32)" | quote }}
 {{- if .Values.secret.assetSigningSecret }}
 ASSET_SIGNING_SECRET: {{ .Values.secret.assetSigningSecret | quote }}
 {{- end }}
@@ -209,12 +215,12 @@ The non-secret environment, as an `envFrom` list. Same dict as `secretName`.
 
 {{/*
 The shared environment of the app container and the migrate job: the two
-variables the chart pins, the three secret keys, and whatever the operator
+variables the chart pins, the four secret keys, and whatever the operator
 added. Same dict as `secretName`.
 */}}
 {{- define "quillet.env" -}}
 {{- $secret := include "quillet.secretName" . -}}
-{{- $keys := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" -}}
+{{- $keys := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" "WEBHOOK_SECRET_KEY" -}}
 {{- if .root.Values.secret.assetSigningSecret -}}
 {{- $keys = concat $keys (list "ASSET_SIGNING_SECRET") -}}
 {{- end -}}

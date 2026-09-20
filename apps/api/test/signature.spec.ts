@@ -1,5 +1,8 @@
 import { createHmac } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import ts from 'typescript'
+import { apiDirectory } from '../src/openapi/workspace'
 import { serialiseEnvelope } from '../src/webhooks/envelope'
 import { signatureHeader, signBody } from '../src/webhooks/signing'
 import { VERIFY_SNIPPET } from '../src/webhooks/verify-snippet'
@@ -94,5 +97,10 @@ describe('the verification snippet', () => {
     expect(VERIFY_SNIPPET).toContain('timingSafeEqual')
     expect(VERIFY_SNIPPET).toContain('> 300')
     expect(VERIFY_SNIPPET).not.toMatch(/import .* from '(?!node:crypto')/)
+  })
+
+  it('is quoted in the README exactly, so the three copies cannot drift', () => {
+    const readme = readFileSync(join(apiDirectory(), '..', '..', 'README.md'), 'utf8')
+    expect(readme).toContain(VERIFY_SNIPPET.trimEnd())
   })
 })

@@ -30,7 +30,12 @@
           "type": "integer",
           "minimum": 0,
           "description": "A hop count, never a boolean."
-        }
+        },
+        "webhookTimeoutMs": { "type": "integer", "minimum": 1 },
+        "webhookRateLimit": { "type": "integer", "minimum": 1 },
+        "webhookAllowHttp": { "type": "boolean" },
+        "webhookAllowPrivateNetworks": { "type": "boolean" },
+        "webhookWorker": { "type": "boolean" }
       }
     },
     "assets": {

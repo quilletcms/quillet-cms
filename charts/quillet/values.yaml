@@ -110,6 +110,15 @@ config:
   # How long a shutdown waits for in-flight requests. Keep it below
   # `terminationGracePeriodSeconds` minus `lifecycle.preStopSeconds`.
   shutdownGraceMs: 10000
+  # Webhooks. The API pods deliver to whatever owners configure, so a cluster
+  # with a default-deny egress policy needs to allow TCP 443 from them; the
+  # chart adds no NetworkPolicy because it never has.
+  webhookAllowHttp: false
+  webhookAllowPrivateNetworks: false
+  webhookTimeoutMs: 10000
+  webhookRateLimit: 60
+  # The API pods deliver. A future worker deployment would set this false here.
+  webhookWorker: true
   # Optional CDN origin in front of /d/v1/*/assets/*. No trailing slash.
   assetPublicUrl: ''
   # The largest single upload. Also sets the ingress `proxy-body-size`, so it
@@ -173,11 +182,12 @@ assets:
     # Key prefix inside the bucket, no leading slash.
     prefix: ''
 
-# An existing Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET — plus
-# ASSET_S3_ACCESS_KEY_ID and ASSET_S3_SECRET_ACCESS_KEY when `assets.backend`
-# is s3 — plus AUTH_GITHUB_CLIENT_SECRET and AUTH_GOOGLE_CLIENT_SECRET for
-# the providers that are enabled. Wins over `secret` below, and is what
-# external secret management should use.
+# An existing Secret holding MONGO_URI, REDIS_URL, SESSION_SECRET and
+# WEBHOOK_SECRET_KEY — plus ASSET_S3_ACCESS_KEY_ID and
+# ASSET_S3_SECRET_ACCESS_KEY when `assets.backend` is s3 — plus
+# AUTH_GITHUB_CLIENT_SECRET and AUTH_GOOGLE_CLIENT_SECRET for the providers
+# that are enabled. Wins over `secret` below, and is what external secret
+# management should use.
 existingSecret: ''
 
 # Rendered into a Secret when `existingSecret` is empty. `mongoUri` and
@@ -188,6 +198,9 @@ secret:
   mongoUri: ''
   redisUrl: ''
   sessionSecret: ''
+  # Required when existingSecret is empty: openssl rand -base64 32. Encrypts
+  # webhook secrets at rest; losing it means every webhook has to be rotated.
+  webhookSecretKey: ''
   # Required when `assets.backend` is s3 and `existingSecret` is empty. An
   # `existingSecret` must then carry ASSET_S3_ACCESS_KEY_ID and
   # ASSET_S3_SECRET_ACCESS_KEY itself — nothing can check its contents here.

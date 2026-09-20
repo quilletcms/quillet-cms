@@ -2,7 +2,7 @@
 
 Status: drafted 2026-09-12 from the recommended options, every one of which is taken below as decided; the user asked for recommended options to be taken during development. Extends `2026-09-09-quillet-cms-design.md` (the v1 spec), `2026-09-11-quillet-components-design.md` (slice 2) and `2026-09-12-quillet-file-storage-design.md` (slice 3); where this document is silent, those apply. The epic's brief is one line — "Webhooks — outbound on publish, signed, retried; consumer cache invalidation" — and this is that line written out.
 
-Versions verified against the registry on 2026-09-12 (`npm view <pkg> version`): `undici` 8.10.2 — the one dependency this slice adds, for an `Agent` whose `connect.lookup` pins the private-address check to the socket that is actually opened (§7.2); Node's global `fetch` is undici underneath but exposes no `Agent`, so the package's own `fetch` is used with it. `msw` 2.15.0 is already in the dashboard. Considered and not adopted: `ulid` 3.0.2 and `ulidx` 2.4.1 — a ULID is a 48-bit timestamp and 80 random bits in Crockford base32, which is thirty lines over `node:crypto` (§3.2); nothing else — signing, encryption and the receiver in the test suite are `node:crypto` and `node:http`.
+Versions verified against the registry on 2026-09-12 (`npm view <pkg> version`): `undici` 8.10.2 — installed and pinned at that version by `package-lock.json`; the one dependency this slice adds, for an `Agent` whose `connect.lookup` pins the private-address check to the socket that is actually opened (§7.2); Node's global `fetch` is undici underneath but exposes no `Agent`, so the package's own `fetch` is used with it. `msw` 2.15.0 is already in the dashboard. Considered and not adopted: `ulid` 3.0.2 and `ulidx` 2.4.1 — a ULID is a 48-bit timestamp and 80 random bits in Crockford base32, which is thirty lines over `node:crypto` (§3.2); nothing else — signing, encryption and the receiver in the test suite are `node:crypto` and `node:http`.
 
 ## 1. What this adds
 
@@ -215,7 +215,7 @@ Nothing in an attempt throws past the worker: a Mongo error writing the outcome 
 
 Six attempts, at fixed delays after the previous failure: **1 m, 5 m, 30 m, 2 h, 12 h** — 14 h 36 m end to end — then `failed`. Fixed rather than jittered because the fan-out is small and the schedule is something an owner can read in the sheet; and constants rather than configuration because nothing in the README should invite a deployment to retry for a week. A `ping` gets one attempt and no schedule.
 
-`lastError` is one sentence a person can act on, chosen from what the failure was: `The host could not be resolved.`; `The host resolves to a private address, which webhooks cannot reach.`; `The connection was refused.`; `The TLS handshake failed: <reason>.`; `The endpoint did not answer within 10 seconds.`; `The endpoint answered 503.`; `Redirects are not followed (301 to …).`; `The response could not be read.` The underlying error's message is neither stored nor logged: a connect failure carries the address it was dialling (`connect ECONNREFUSED 10.0.0.1:443`), which is the endpoint's URL by another route, and §7.5 does not allow that line to name it. The failure's *class* — the error code, or the status — is what the `warn` line carries beside the delivery id, the subscription id, the event, the attempt and the duration.
+`lastError` is one sentence a person can act on, chosen from what the failure was: `The host could not be resolved.`; `The host resolves to a private address, which webhooks cannot reach.`; `The connection was refused.`; `The TLS handshake failed: <reason>.`; `The endpoint did not answer within 10 seconds.` (`within 1 second.` under a one-second timeout — the count is rounded to seconds and the noun agrees with it); `The endpoint answered 503.`; `Redirects are not followed (301 to …).`; `The response could not be read.`; and `The connection failed.` for a thrown error none of the eight names — a reset, a broken pipe. A connect that ran out of time is the timeout sentence rather than that fallback, since a connection that never opened is still an endpoint that did not answer. The underlying error's message is neither stored nor logged: a connect failure carries the address it was dialling (`connect ECONNREFUSED 10.0.0.1:443`), which is the endpoint's URL by another route, and §7.5 does not allow that line to name it. The failure's *class* — the error code, or the status — is what the `warn` line carries beside the delivery id, the subscription id, the event, the attempt and the duration.
 
 ### 6.5 Pause
 
@@ -522,7 +522,7 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 - **Egress.** The API pods now open outbound connections to whatever owners configure. A cluster with a default-deny egress policy needs to allow TCP 443 from the API pods; the chart adds no `NetworkPolicy` because it never has, and `values.yaml` says so beside `webhookWorker`. Nothing else in the deployment changes: no extra container, no queue, no CronJob.
 - **Replicas.** Every replica runs the loop; the Redis lease makes one of them the poller (§6.2). A rollout hands the lease over within 30 seconds of the old leader stopping — the shutdown hook releases it explicitly, so in practice at once.
 - **Migration.** `npm run migrate` builds the four indexes of §3.2 and the one of §3.1 before new pods take traffic, TTL included. Nothing is backfilled: there are no subscriptions before this slice.
-- **Memory and time.** Eight in-flight requests of at most 1 MB read each; nothing that moves the chart's limits. A 10 s timeout means one dead endpoint costs one worker slot for ten seconds per attempt, six times over sixteen hours — the pause bounds it.
+- **Memory and time.** Eight in-flight requests of at most 1 MB read each; nothing that moves the chart's limits. A 10 s timeout means one dead endpoint costs one worker slot for ten seconds per attempt, six times across the 14 h 36 m the schedule spans (§6.4) — the pause bounds it.
 - **Clock.** Consumers refuse a `t` more than five minutes off; the API pods need NTP-correct time, which every cluster has, and it is stated so nobody debugs a 401 for an hour.
 
 ## 15. Open questions resolved
@@ -560,6 +560,25 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 | Consumer story | Next.js route handler with `revalidateTag`, tags built from `project:env:key` (§12). |
 | Test determinism | An injected `Clock` and `runOnce()`, a `node:http` receiver in the test; no timer mocking (§11). |
 | CLI | Deferred; reconcile-by-name shape recorded (§13). |
+
+Confirmed at implementation, with the rulings made on the way:
+
+- `RedisModule` closes its client in `onApplicationShutdown` (it closed in `onModuleDestroy`), so the worker's `onModuleDestroy` releases the lease and finishes what is in flight against a live connection (§6.1).
+- `DocumentsService.remove` gained the transaction it never had, so its row commits with the delete (§5); `removeInSession` answers `{ deleted, wasPublished, at }`.
+- The `asset.*` rows: `upload` step 7, `patch` and `remove` each run in a session of their own; an `asset.updated` with nothing moved raises nothing (§4.2).
+- A revive raises a `content.published` row, but not from `writeInSession`: that answers the item and the caller owning the transaction writes the row, so a single-document `PUT` writes one row with one item and a `sync/bulk` push that revives three documents writes one row for the push carrying all three (§4.2).
+- `content.unpublished` items carry `version: null` when the pointer named a version that had gone — corruption the unpublish still clears (§4.2).
+- The nudge is `WebhooksOutbox.wake()`, which is `WebhookWakeup.wake()` shared with the worker: producers inject one provider (§5).
+- Two modules, `WebhooksCoreModule` (models, outbox, worker) and `WebhooksModule` (routes), so `ProjectsModule` raises `environment.created` without a cycle (§6.1).
+- `localhost` and `.localhost` are part of the address rule: refused without a lookup, and lifted with it by `WEBHOOK_ALLOW_PRIVATE_NETWORKS=1` (§7.2).
+- A ninth sentence, `The connection failed.`, for a thrown error none of the eight names (a reset, a broken pipe) (§6.4); the timeout sentence says `1 second` under a one-second timeout.
+- A `ping` is exempt from the per-subscription cap; its own route's ten a minute bounds it (§7.3, §9.5). A row deferred by the cap has its window hit counted once already.
+- A row whose environment is gone is cancelled with `Cancelled: the environment was deleted.` (§6.3).
+- The listing's 422s carry `Could not list the deliveries.`; the `events`/`envs` catalogue sentences land on `events.N`/`envs.N` as the keys route's `scopes.N` does (§9.2, §9.6).
+- The 20-subscription cap is a count, not an index: two creates racing past nineteen can both land (§9.2).
+- The OpenAPI path parameter `{id}` is `PATH_PARAMETERS.webhook`; `{deliveryId}` is its own entry (§9).
+- Five e2e files rather than two and a third: the outbox's producers have a suite of their own, and §7's address matrix and the log audit have theirs (§11); every suite boots with the four `WEBHOOK_*` harness defaults because `WEBHOOK_SECRET_KEY` is required.
+- `apps/dashboard/e2e/api.env` gained its three entries here rather than in the dashboard plan, because the API stops booting without the key the moment this merges (§11).
 
 ## 16. Success criteria
 
