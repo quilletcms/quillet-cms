@@ -121,10 +121,36 @@ export class WebhookDeliverer {
   }
 }
 
+/**
+ * One address's failure, out of the `AggregateError` Node raises when it
+ * tried several.
+ *
+ * Happy-Eyeballs dials every address a name resolved to and, when they all
+ * fail with *different* errors, reports an `AggregateError` that carries no
+ * `code` of its own — which would file a refused connection under the
+ * fallback sentence and log the class as `AggregateError`. When it carries a
+ * code (every address failed the same way) that code is the honest answer and
+ * the aggregate is left alone.
+ */
+function unwrapAggregate(err: unknown): unknown {
+  if (
+    codeOf(err) === null &&
+    typeof err === 'object' &&
+    err !== null &&
+    'errors' in err &&
+    Array.isArray(err.errors) &&
+    err.errors.length > 0
+  ) {
+    return err.errors[0]
+  }
+  return err
+}
+
 /** The error under undici's `fetch failed`, however deep it is wrapped. */
 function rootCause(err: unknown): unknown {
   let current = err
   for (let depth = 0; depth < 5; depth++) {
+    current = unwrapAggregate(current)
     const cause =
       typeof current === 'object' && current !== null && 'cause' in current
         ? current.cause
@@ -132,7 +158,7 @@ function rootCause(err: unknown): unknown {
     if (cause === undefined || cause === null) return current
     current = cause
   }
-  return current
+  return unwrapAggregate(current)
 }
 
 function codeOf(err: unknown): string | null {
@@ -197,6 +223,13 @@ function describeFailure(
     return { sentence: PRIVATE_ADDRESS_AT_DELIVERY, failure: 'BlockedAddress', detail }
   if (name === 'TimeoutError' || name === 'AbortError')
     return { sentence: timeoutSentence(timeoutMs), failure: 'Timeout', detail }
+  // A connect that ran out of time never became a request, so `AbortSignal`
+  // never fired and neither of the names above is what arrives: undici raises
+  // `UND_ERR_CONNECT_TIMEOUT` and the kernel `ETIMEDOUT`. Both are the same
+  // thing to an owner — the endpoint did not answer — and the class the log
+  // names stays the specific one.
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT')
+    return { sentence: timeoutSentence(timeoutMs), failure: code, detail }
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'EAI_NONAME')
     return { sentence: UNRESOLVED_HOST_AT_DELIVERY, failure: code, detail }
   if (code === 'ECONNREFUSED') return { sentence: CONNECTION_REFUSED, failure: code, detail }
