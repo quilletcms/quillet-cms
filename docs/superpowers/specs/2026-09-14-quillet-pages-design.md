@@ -431,9 +431,13 @@ and neither changes a stored shape, so cutting them costs nothing later.
 ## 9. Not in this design
 
 - **An external preview URL** — a per-environment address on the customer's own
-  frontend, iframed with a draft token, so the preview is the real site. The
+  frontend opened with a draft token, so the preview is the real site. The
   truest preview there is, and it shows nothing until the customer builds that
-  route. A slice of its own, and the place the project site URL of §6 belongs.
+  route. **Built as slice 7:** `2026-09-20-quillet-draft-preview-design.md` and
+  `plans/2026-09-20-quillet-draft-preview.md`. It is a new tab rather than the
+  iframe imagined here — an iframe beside the editor is still out of scope —
+  and the per-environment `previewUrl` it adds is also the place the project
+  site URL of §6 belongs.
 - **A layout chosen per component** — mapping a component's fields into slots
   of a fixed set of layouts. Considered and rejected for this slice: it is a
   second modelling job per component, and a wrong mapping is silent. Inference

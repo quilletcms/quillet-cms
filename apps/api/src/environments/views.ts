@@ -6,6 +6,8 @@ export type EnvironmentView = {
   key: string
   name: string
   isDefault: boolean
+  /** Where this environment's drafts are previewed, or `null` (§3). */
+  previewUrl: string | null
   createdAt: Date
 }
 
@@ -16,6 +18,7 @@ export function toEnvironmentView(environment: EnvironmentDocument): Environment
     key: environment.key,
     name: environment.name,
     isDefault: environment.isDefault,
+    previewUrl: environment.previewUrl ?? null,
     createdAt: environment.createdAt,
   }
 }

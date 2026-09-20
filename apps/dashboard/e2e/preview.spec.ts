@@ -79,7 +79,7 @@ test('draws the component as a page would, from a placeholder or a real instance
   const slug = await aProjectWithAHero(page.request)
   await openComponent(page, slug, 'hero')
 
-  await page.getByRole('tab', { name: 'Preview' }).click()
+  await page.getByRole('tab', { name: 'Content preview' }).click()
   const frameElement = page.locator('iframe[title="Preview"]')
   const frame = page.frameLocator('iframe[title="Preview"]')
   // The default is the placeholder: `title` is the component's only plain

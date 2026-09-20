@@ -9,6 +9,7 @@ import {
   openRowMenu,
   publishDocuments,
   putDocument,
+  setPreviewUrl,
   settle,
   signIn,
   tabUntil,
@@ -315,6 +316,71 @@ test.describe('signed in', () => {
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The environment dialog open, on the environment that already has a URL.
+   *
+   * A form inside an overlay, with a help sentence under one of its fields:
+   * the pairing most likely to end up described by nothing, and the dialog is
+   * a portal no audit of `/settings/environments` above ever looks inside.
+   * Nothing here writes, so the worker's seed is safe to open it on.
+   */
+  test('the environment dialog has no WCAG A/AA violations', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/settings/environments`)
+    await page.getByRole('button', { name: 'Edit Staging' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit staging' })
+    await expect(dialog.getByLabel('Website preview URL')).toBeVisible()
+    await settle(dialog)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * **Preview on website** in both of its states (draft-preview §7).
+   *
+   * The refused one first, which is the one with anything to get wrong: it is
+   * `aria-disabled` rather than `disabled`, so axe holds its contrast to the
+   * ordinary bar, and the sentence that says why is carried twice — once in a
+   * tooltip, which is a portal, and once in a hidden description, which is
+   * what a person with no pointer gets. Then the same button with somewhere to
+   * go, on a project of its own because setting a preview URL is a write.
+   */
+  test('Preview on website has no WCAG A/AA violations in either state', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
+    const refused = page.getByRole('button', { name: 'Preview on website' })
+    await expect(refused).toHaveAttribute('aria-disabled', 'true')
+    await refused.hover()
+    const tooltip = page.getByRole('tooltip')
+    await expect(tooltip).toBeVisible()
+    await settle(tooltip)
+
+    const blocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(blocked.violations, JSON.stringify(blocked.violations, null, 2)).toEqual([])
+
+    const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+    await putDocument(page.request, {
+      slug,
+      key: 'landing/hero',
+      type: 'json',
+      content: { title: 'Drafted' },
+      title: 'Hero',
+    })
+    // A loopback literal, as `website-preview.spec.ts` uses: the API resolves
+    // a host before it saves one, and nothing here may depend on DNS.
+    await setPreviewUrl(page.request, {
+      slug,
+      env: 'prod',
+      previewUrl: 'http://127.0.0.1:4599/api/preview',
+    })
+    await page.goto(`/p/${slug}/content/landing/hero`)
+    const ready = page.getByRole('button', { name: 'Preview on website' })
+    await expect(ready).not.toHaveAttribute('aria-disabled', 'true')
+    await settle(ready)
+
+    const enabled = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(enabled.violations, JSON.stringify(enabled.violations, null, 2)).toEqual([])
   })
 
   /**

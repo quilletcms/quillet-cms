@@ -211,6 +211,18 @@ const MAX_WEBHOOK_URL = 2048
 /** What the double pages by; the API defaults to 50 and caps at 100. */
 const DELIVERY_PAGE = 2
 
+/** The preview routes' own sentences (`apps/api/src/preview/inputs.ts`), verbatim. */
+const COULD_NOT_SAVE_ENVIRONMENT = 'Could not save the environment.'
+const COULD_NOT_OPEN_PREVIEW = 'Could not open the preview.'
+const NO_PREVIEW_URL = 'Set a website preview URL for this environment first.'
+/** `environmentName` in `apps/api/src/environments/environment-key.ts`. */
+const MAX_ENVIRONMENT_NAME = 200
+// The mint's fourth sentence — `This needs a person: sign in or use a personal
+// token.` — is deliberately not a constant here: this double has no API-key
+// actor to say it to, because every request it serves is the seeded session.
+// That refusal is proved against the real API, in
+// `apps/api/test/preview-mint.e2e-spec.ts`.
+
 /**
  * The content hash inside an `If-Match`, or `null` for a header this API could
  * not have issued — `*`, a list, a lowercase `w/`, anything unquoted.
@@ -1040,6 +1052,7 @@ export const handlers: RequestHandler[] = [
       key: body.key ?? '',
       name: body.name ?? '',
       isDefault: false,
+      previewUrl: null,
       createdAt: NOW,
     }
     state.environments.push(environment)
@@ -1052,6 +1065,84 @@ export const handlers: RequestHandler[] = [
     const environment = state.environments.find((env) => env.key === String(params.env))
     if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
     return HttpResponse.json({ ...environment, ...environmentCounts(environment.key) })
+  }),
+
+  http.patch('/api/v1/projects/:project/environments/:env', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const environment = state.environments.find((env) => env.key === String(params.env))
+    if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    const body = (await request.json()) as { name?: string; previewUrl?: string | null }
+
+    if (body.name !== undefined) {
+      const name = body.name.trim()
+      if (name === '') return invalid({ name: 'Enter a name.' }, COULD_NOT_SAVE_ENVIRONMENT)
+      if (name.length > MAX_ENVIRONMENT_NAME) {
+        return invalid(
+          { name: `Use at most ${MAX_ENVIRONMENT_NAME} characters.` },
+          COULD_NOT_SAVE_ENVIRONMENT,
+        )
+      }
+      environment.name = name
+    }
+    if (body.previewUrl !== undefined) {
+      // The API's own rule, as much of it as a double can hold: the scheme, the
+      // userinfo, the length and a private literal are decidable here, and the
+      // DNS half is not — `webhook-egress.e2e-spec.ts` is where that is proved.
+      // `badWebhookUrl` rather than a second copy of the table, because the API
+      // holds a preview URL to the webhooks' own egress guard, sentence for
+      // sentence (§5).
+      if (body.previewUrl !== null) {
+        const sentence = badWebhookUrl(body.previewUrl)
+        if (sentence) return invalid({ previewUrl: sentence }, COULD_NOT_SAVE_ENVIRONMENT)
+      }
+      environment.previewUrl = body.previewUrl === null ? null : body.previewUrl.trim()
+    }
+    return HttpResponse.json(environment)
+  }),
+
+  http.post('/api/v1/projects/:project/envs/:env/preview-tokens', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const environment = state.environments.find((env) => env.key === String(params.env))
+    if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    // Before anything the body says, because `PreviewMintRateLimitGuard` is a
+    // guard: the API's order is actor → role → environment → limiter → handler,
+    // so a caller past the minute's thirty is told so even when the request it
+    // was about to make would have been refused for a reason of its own.
+    if (state.previewMintsLeft <= 0) {
+      return HttpResponse.json(
+        { error: 'rate_limited', message: RATE_LIMITED },
+        { status: 429, headers: { 'retry-after': '60' } },
+      )
+    }
+    state.previewMintsLeft -= 1
+    // Then the handler's own order: the missing preview URL is named before a
+    // locale the project does not have, and both before a key that does not
+    // exist.
+    if (environment.previewUrl === null) {
+      return invalid({ [FORM_FIELD]: NO_PREVIEW_URL }, COULD_NOT_OPEN_PREVIEW)
+    }
+    const body = (await request.json()) as { key?: string; locale?: string }
+    const key = body.key ?? ''
+    const locale = body.locale ?? fx.project.defaultLocale
+    if (!fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_OPEN_PREVIEW,
+      )
+    }
+    if (!state.documents.has(documentId(key, locale))) {
+      return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    }
+    // A token shaped like the real one — `qp_` and two base64url halves — so a
+    // test asserting on the opened URL asserts on the shape the API answers.
+    const token = `qp_${btoa(`${key}.${locale}`).replace(/[+/=]/g, '')}.c2lnbmF0dXJl`
+    const url = new URL(environment.previewUrl)
+    url.searchParams.set('token', token)
+    url.searchParams.set('key', key)
+    url.searchParams.set('locale', locale)
+    return HttpResponse.json({ token, expiresAt: EXPIRES, url: url.toString() }, { status: 201 })
   }),
 
   http.delete('/api/v1/projects/:project/environments/:env', ({ params }) => {

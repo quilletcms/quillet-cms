@@ -359,6 +359,17 @@ export function verifyQuilletSignature(rawBody: string, header: string, secret: 
     })
 }
 
+/** Points an environment at a preview URL, as an owner. */
+export async function setPreviewUrl(
+  request: APIRequestContext,
+  { slug, env, previewUrl }: { slug: string; env: string; previewUrl: string | null },
+): Promise<void> {
+  const response = await request.patch(`/api/v1/projects/${slug}/environments/${env}`, {
+    data: { previewUrl },
+  })
+  expect(response.ok(), await detail('PATCH environment', response)).toBe(true)
+}
+
 /** A webhook seeded through the API, for a screen that needs one without making it. */
 export async function createWebhook(
   request: APIRequestContext,

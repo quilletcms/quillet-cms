@@ -27,6 +27,18 @@ const LIVE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 const PINNED = 'no-store'
 
 /**
+ * Which of the three answers is being written.
+ *
+ * A preview read is never cached and never revalidated: `no-store` as a pinned
+ * read answers, and — unlike a pinned read — **no `ETag`**. What was live at an
+ * instant is immutable and worth a conditional request; a draft changes as
+ * somebody types, so an entity tag over it would be a promise the next
+ * keystroke breaks. No tag also means no 304, which is what keeps the "leaves
+ * the cache untouched" property honest at the edge as well as in Redis.
+ */
+export type CacheMode = 'live' | 'pinned' | 'preview'
+
+/**
  * Writes the caching headers for a delivery answer, and reports whether the
  * caller already has it.
  *
@@ -38,17 +50,34 @@ const PINNED = 'no-store'
  * `Vary: Authorization` is not optional. Two projects' delivery keys address
  * the same URL shape, and a shared cache that ignored the credential would hand
  * one project's content to another's reader.
+ *
+ * On a preview, this also strips the request's `If-None-Match` and
+ * `If-Modified-Since`, because the answer bears no validator for them to match.
  */
 export function withCacheHeaders(
   req: Request,
   res: Response,
   contentHash: string,
-  at: Date | null,
+  mode: CacheMode,
 ): { notModified: boolean } {
+  res.setHeader('Vary', 'Authorization')
+  // Before the tag rather than after it: a preview answers no `ETag` at all,
+  // so there is nothing for `If-None-Match` to match.
+  if (mode === 'preview') {
+    res.setHeader('Cache-Control', PINNED)
+    // And the conditional headers go with it. Express decides freshness itself
+    // in `res.send` — and `If-None-Match: *` is fresh *whatever* the response
+    // carries, tag or no tag — so a caller sending one would be told 304 about
+    // a draft it has never seen. Dropped here rather than answered around,
+    // because this is the one place that knows the answer bears no validator.
+    delete req.headers['if-none-match']
+    delete req.headers['if-modified-since']
+    return { notModified: false }
+  }
+
   const etag = `W/"${contentHash}"`
   res.setHeader('ETag', etag)
-  res.setHeader('Vary', 'Authorization')
-  res.setHeader('Cache-Control', at ? PINNED : LIVE)
+  res.setHeader('Cache-Control', mode === 'pinned' ? PINNED : LIVE)
 
   const header = req.headers['if-none-match']
   if (!ifNoneMatches(typeof header === 'string' ? header : undefined, etag)) {

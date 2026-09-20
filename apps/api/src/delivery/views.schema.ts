@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { DOCUMENT_TYPES } from '../documents/folder-settings'
-import { content, isoDateTime } from '../openapi/wire'
+import { content, nullableIsoDateTime } from '../openapi/wire'
 
 /**
  * `ResolvedReference`: one reference that was inlined, and what happened to it.
@@ -55,7 +55,8 @@ export const resolvedMetaSchema = z
     /** Dotted field paths, or the single entry `*` for the whole document. */
     fallbacks: z.array(z.string()),
     version: z.number(),
-    publishedAt: isoDateTime,
+    /** Null in a preview of a version that has not gone live — a document never published. */
+    publishedAt: nullableIsoDateTime,
     /** The hash of *this* answer, which is what the ETag is built from. */
     contentHash: z.string(),
     /**
@@ -70,6 +71,12 @@ export const resolvedMetaSchema = z
      * and are not in `refs`.
      */
     refsTruncated: z.literal(true).optional(),
+    /**
+     * Present, and `true`, exactly when this answer came from a `preview=`
+     * token: the body is the draft rather than what a reader is served.
+     * Absent on every published read.
+     */
+    preview: z.literal(true).optional(),
     /**
      * Every asset pointer in the body, in the order a walk of it meets them —
      * at every depth and whatever `refs=` said, because an asset is a leaf.
@@ -140,7 +147,8 @@ export const deliveryItemSchema = z
      */
     schema: z.string().nullable(),
     version: z.number(),
-    publishedAt: isoDateTime,
+    /** Null in a preview listing of a version that has not gone live. */
+    publishedAt: nullableIsoDateTime,
     contentHash: z.string(),
   })
   .meta({

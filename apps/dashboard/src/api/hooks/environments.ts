@@ -7,6 +7,7 @@ type EnvironmentView = components['schemas']['EnvironmentView']
 type EnvironmentDetailView = components['schemas']['EnvironmentDetailView']
 type EnvironmentDeletion = components['schemas']['EnvironmentDeletion']
 type CreateBody = operations['environments.create']['requestBody']['content']['application/json']
+type UpdateBody = operations['environments.update']['requestBody']['content']['application/json']
 
 const ENVIRONMENTS = '/api/v1/projects/{project}/environments'
 const ENVIRONMENT = '/api/v1/projects/{project}/environments/{env}'
@@ -47,6 +48,38 @@ export function useCreateEnvironment(slug: string) {
     mutationFn: async (body: CreateBody) =>
       (await api.POST(ENVIRONMENTS, { params: { path: { project: slug } }, body })).data!,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.environments(slug) }),
+  })
+}
+
+/**
+ * Renames an environment, or points it at a preview URL.
+ *
+ * The answer is written straight into the detail query and the list is
+ * invalidated: the list is what the switcher and the settings table draw, and
+ * the detail is what the dialog reopens on. Neither is refetched eagerly —
+ * nothing reads the environment list through a loader between a save and the
+ * next render, which is the case `useDeleteEnvironment` has and this does not.
+ */
+export function useUpdateEnvironment(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      env,
+      body,
+    }: {
+      env: string
+      body: UpdateBody
+    }): Promise<EnvironmentView> =>
+      (await api.PATCH(ENVIRONMENT, { params: { path: { project: slug, env } }, body })).data!,
+    onSuccess: (environment) => {
+      // Merged rather than replaced: the detail query holds the counts as well,
+      // and a `PATCH` answers the plain view. Writing the answer whole would
+      // leave the delete confirmation reopening on a row with no counts at all.
+      queryClient.setQueryData(qk.environment(slug, environment.key), (previous: unknown) =>
+        previous && typeof previous === 'object' ? { ...previous, ...environment } : previous,
+      )
+      return queryClient.invalidateQueries({ queryKey: qk.environments(slug) })
+    },
   })
 }
 

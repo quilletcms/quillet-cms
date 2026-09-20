@@ -52,6 +52,18 @@ export type ResolveContext = ContentScope & {
   signPrivateAssets: boolean
 }
 
+/**
+ * Which version of a document a resolution reads.
+ *
+ * `published` is the public API's answer and the only one a reader can reach.
+ * `draft` is the preview token's, and it changes exactly one thing — which
+ * version each locale contributes. The merge, the reference inlining, the
+ * asset inlining and the schema binding are the same code, which is the whole
+ * point: a preview that resolved differently would be a preview of a page
+ * nobody is going to get.
+ */
+export type ReadSource = 'published' | 'draft'
+
 /** Whole-document fallback: every field came from the other locale. */
 const WHOLE_DOCUMENT = '*'
 
@@ -87,6 +99,7 @@ type InlineSession = {
   ctx: ResolveContext
   locale: string
   at: Date | null
+  source: ReadSource
   memo: Map<string, Promise<ResolvedDocument | null>>
   budget: { left: number; truncated: boolean }
   /**
@@ -175,6 +188,11 @@ export class ResolverService {
    * object exactly as the body holds it, which is also what stops the
    * recursion: a reference that points back at its own referrer is cut by the
    * depth running out and by nothing else.
+   *
+   * `source` is which version each locale contributes — the published one, or
+   * the draft a preview token opened (§6) — and is required for the reason
+   * `depth` is: every caller of this is answering a request that said which it
+   * wanted, and a default here would let one of them quietly serve a draft.
    */
   async resolve(
     ctx: ResolveContext,
@@ -182,11 +200,13 @@ export class ResolverService {
     locale: string,
     at: Date | null,
     depth: number,
+    source: ReadSource,
   ): Promise<ResolvedDocument | null> {
     const session: InlineSession = {
       ctx,
       locale,
       at,
+      source,
       memo: new Map(),
       budget: { left: MAX_INLINED_REFS, truncated: false },
       cache: newSchemaBatchCache(),
@@ -198,11 +218,18 @@ export class ResolverService {
     // After the references and on the root only, which is what makes one pass
     // over one body answer for every depth at once.
     const withAssets = await this.inlineAssets(ctx, resolved)
-    if (!session.budget.truncated) return withAssets
+    // On the root only, for the reason `refsTruncated` is: an inlined
+    // document's `_meta` is thrown away, and a reader holding this body needs
+    // one flag saying the whole answer is a draft.
+    const flagged =
+      source === 'draft'
+        ? { ...withAssets, _meta: { ...withAssets._meta, preview: true as const } }
+        : withAssets
+    if (!session.budget.truncated) return flagged
     // On the root only: a nested document is served as a body inside this one
     // and its `_meta` is thrown away, so the caller would never see the flag
     // if it were set where the budget actually ran out.
-    return { ...withAssets, _meta: { ...withAssets._meta, refsTruncated: true } }
+    return { ...flagged, _meta: { ...flagged._meta, refsTruncated: true } }
   }
 
   /**
@@ -332,11 +359,16 @@ export class ResolverService {
     // there is nothing behind it to fall back to, and the lookup would be the
     // same one twice.
     const wantsDefault = locale === ctx.defaultLocale
+    // Both locales through the same lookup, so a preview is one consistent
+    // moment: a German draft falls back to the English *draft* rather than to
+    // what happens to be published behind it.
+    const lookup = (wanted: string) =>
+      session.source === 'draft'
+        ? this.publishing.currentVersionByKey(ctx.projectId, ctx.envId, key, wanted)
+        : this.publishing.versionAtByKey(ctx.projectId, ctx.envId, key, wanted, at)
     const [requestedVersion, fallbackVersion] = await Promise.all([
-      this.publishing.versionAtByKey(ctx.projectId, ctx.envId, key, locale, at),
-      wantsDefault
-        ? null
-        : this.publishing.versionAtByKey(ctx.projectId, ctx.envId, key, ctx.defaultLocale, at),
+      lookup(locale),
+      wantsDefault ? null : lookup(ctx.defaultLocale),
     ])
     if (!requestedVersion && !fallbackVersion) return null
 
@@ -375,13 +407,21 @@ export class ResolverService {
         // these are what a client revalidates against, and reporting the German
         // version of a page being served in English would make a change to the
         // content actually on screen invisible.
+        //
+        // In a preview this is the current version's number, which is what the
+        // editor is looking at.
         version: resolution.source.version.number,
-        // `versionAtByKey` only ever answers with a published version, so the
-        // right-hand side is unreachable; it is here so the type is honest
-        // without an assertion that would outlive the reason for it.
-        publishedAt: (
-          resolution.source.version.publishedAt ?? resolution.source.version.createdAt
-        ).toISOString(),
+        // Null where that version has not gone live (§6), which only a preview
+        // can reach. On a published read `versionAtByKey` only ever answers
+        // with a published version, so the fallback to `createdAt` is
+        // unreachable there and kept only so the type is honest without an
+        // assertion.
+        publishedAt:
+          session.source === 'draft'
+            ? (resolution.source.version.publishedAt?.toISOString() ?? null)
+            : (
+                resolution.source.version.publishedAt ?? resolution.source.version.createdAt
+              ).toISOString(),
         // The hash of the *resolved* payload, which is a third thing neither
         // locale stores: an ETag taken from the requested locale's version
         // would not move when the fallback content showing through it did.
