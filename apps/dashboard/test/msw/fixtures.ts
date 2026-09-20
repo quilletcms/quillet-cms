@@ -161,8 +161,23 @@ export function resetWebhookCounters(): void {
  * `apps/api/src/webhooks/verify-snippet.ts` and reaches the dashboard only on
  * the wire, which is the whole point of the arrangement (§4.3) — the screen
  * shows the one the server tested. This copy exists so a test can assert that
- * what the screen shows *is the view's*, and it is deliberately the only other
- * copy in this repository.
+ * what the screen shows *is the view's*.
+ *
+ * Three files in this repository hold this code, and each has a reason to:
+ *
+ * - `apps/api/src/webhooks/verify-snippet.ts` — the original, the string the
+ *   API serves and the function `apps/api/test/signature.spec.ts` runs against
+ *   a real signature.
+ * - this fixture — what the double answers with, so a dashboard test can say
+ *   the `<pre>` holds the *view's* string rather than one of its own.
+ * - `apps/dashboard/e2e/helpers.ts` — the same algorithm written out as a
+ *   consumer would, which the browser suite runs against a header the real API
+ *   sent (§16.1).
+ *
+ * Changing the snippet means changing all three, and the browser suite is what
+ * notices if they drift: it verifies a live delivery with the third while
+ * asserting the dashboard shows the first. (`README.md` §12 and the design
+ * spec §4.3 quote it as well; those two are prose and nothing executes them.)
  */
 export const verifySnippet = `import { createHmac, timingSafeEqual } from 'node:crypto'
 

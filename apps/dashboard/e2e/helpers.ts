@@ -363,7 +363,7 @@ export function verifyQuilletSignature(rawBody: string, header: string, secret: 
 export async function createWebhook(
   request: APIRequestContext,
   slug: string,
-  body: { name: string; url: string; events: string[]; envs?: string[] | null },
+  body: { name: string; url: string; events: string[]; envs?: string[] | null; active?: boolean },
 ): Promise<{ id: string; secret: string }> {
   const response = await request.post(`/api/v1/projects/${slug}/webhooks`, { data: body })
   expect(response.ok(), await detail('create webhook', response)).toBe(true)
@@ -868,11 +868,21 @@ export const test = base.extend<object, { seed: Seed }>({
       // listening on. A loopback literal rather than a hostname because the
       // API resolves a *name* before it saves one (§7.2) and no test in this
       // suite may depend on DNS.
+      //
+      // `active: false` for the same reason, one step further: "created after
+      // the publishes" is a fact about the order of this seed, not a rule, and
+      // any test that later publishes into this project would hand the worker
+      // a delivery to a dead port — six failures, a minute apart, and on a
+      // long enough suite the twenty that pause the subscription (§6.5) and
+      // change the row every screen here photographs. An inactive
+      // subscription has nothing written for it at all, so the tab is the
+      // populated one it was seeded to be and stays that way.
       await createWebhook(request, full, {
         name: 'Marketing site',
         url: 'http://127.0.0.1:4321/api/quillet/webhooks/incoming',
         events: ['content.published', 'content.unpublished'],
         envs: ['prod'],
+        active: false,
       })
 
       await use({ owner, editor, full, empty })

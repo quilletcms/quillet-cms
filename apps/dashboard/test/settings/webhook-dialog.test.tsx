@@ -82,6 +82,29 @@ describe('the webhook dialog', () => {
     )
   })
 
+  it('folds a refusal about one environment onto the Environments group', async () => {
+    // The API names the *member* it refused — `envs.0` — and there is no
+    // control for an index: the checkbox list is the whole field, so the fold
+    // in `webhook-form.tsx` is what puts the sentence somewhere a person can
+    // see it. This is the state that produces one: a subscription filtered to
+    // an environment the project no longer has, saved again.
+    state.webhooks[0].envs = ['ghost']
+    await renderRoute('/p/acme/settings/webhooks')
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Marketing site' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Name'), ' (renamed)')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+
+    const environments = within(dialog).getByRole('group', { name: 'Environments' })
+    await waitFor(() =>
+      expect(environments).toHaveAccessibleDescription(
+        /This project has no environment with that key\./,
+      ),
+    )
+    expect(environments).toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('shows a refusal about the body as a whole inside the dialog', async () => {
     state.webhooks = Array.from({ length: 20 }, (_, index) => ({
       ...state.webhooks[0],
