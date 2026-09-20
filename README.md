@@ -1846,8 +1846,9 @@ fields of the envelope.
   that wants the content reads it through delivery, which is cached and
   authorised.
 - **Delivery to anything but HTTP(S)** — no queues, no email.
-- **An SDK helper for verification.** The SDK is deferred; the snippet above is
-  plain `fetch` and `node:crypto`, and the SDK will wrap exactly it.
+- **An SDK helper for verification.** `@quillet/sdk` has no verification helper
+  yet; the snippet above is plain `fetch` and `node:crypto`, and the SDK will
+  wrap exactly it.
 - **The CLI's `quillet push --webhooks`.** Deferred with the rest of the CLI;
   `PATCH` already accepts the whole shape, so nothing here forecloses it.
 

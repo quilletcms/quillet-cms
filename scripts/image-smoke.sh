@@ -37,10 +37,12 @@ docker run -d --name "$NAME" -p "$PORT:3000" \
   "$TAG" >/dev/null
 # Always remove the container; show what it logged only when something failed,
 # so a green run says one line and a red one says why.
+WEBHOOK_BODY=$(mktemp)
 cleanup() {
   local status=$?
   [ "$status" -eq 0 ] || docker logs "$NAME" 2>&1 | tail -20
   docker rm -f "$NAME" >/dev/null 2>&1 || true
+  rm -f "$WEBHOOK_BODY"
 }
 trap cleanup EXIT
 
@@ -82,7 +84,7 @@ curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/prod/content/la
 curl -s -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/webhooks" -H "cookie: $COOKIE" \
   -H 'content-type: application/json' \
   -d '{"name":"smoke","url":"https://10.0.0.1/hook","events":["content.published"]}' \
-  -o /tmp/wh.json -w '%{http_code}' | grep -q 422 && grep -q 'private address' /tmp/wh.json || { echo "webhook egress guard missing"; exit 1; }; ok
+  -o "$WEBHOOK_BODY" -w '%{http_code}' | grep -q 422 && grep -q 'private address' "$WEBHOOK_BODY" || { echo "webhook egress guard missing"; exit 1; }; ok
 # sharp's musl prebuilt loads: upload a PNG and ask for a variant of it. The
 # variant is the whole point — a decode and a re-encode is what actually runs
 # libvips, where an upload alone only sniffs and hashes bytes.
