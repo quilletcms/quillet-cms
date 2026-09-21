@@ -384,6 +384,11 @@ describe('resolving a conflicting save', () => {
   it('compares a Markdown document in its own editor', async () => {
     const { container } = await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
+    // Typed in Source, because `retype` speaks CodeMirror — and because what
+    // is being tested is the conflict panel, not which of a Markdown
+    // document's two editors the change was made in.
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    await screen.findByRole('textbox', { name: 'Document content' })
 
     const id = documentId('docs/intro', 'en-US')
     const row = state.documents.get(id)!

@@ -74,4 +74,7 @@ export const copy = {
   setPreviewUrlFirst: 'Set a website preview URL in Settings › Environments.',
   /** The built-in pane, named apart from the website preview (spec §7). */
   contentPreview: 'Content preview',
+  /** What a body whose Markdown the Visual editor will renormalise is told (§3.1). */
+  markdownRespelling:
+    'Opening this in Visual will rewrite some Markdown spelling — list markers, emphasis, table padding — the first time you edit.',
 } as const

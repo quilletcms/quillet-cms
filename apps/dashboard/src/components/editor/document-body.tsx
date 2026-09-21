@@ -18,6 +18,9 @@ const JsonEditor = lazy(async () => ({
 const MarkdownEditor = lazy(async () => ({
   default: (await import('./markdown-editor')).MarkdownEditor,
 }))
+const MarkdownDocumentEditor = lazy(async () => ({
+  default: (await import('./markdown-document-editor')).MarkdownDocumentEditor,
+}))
 
 /** What a read-only body does with the callbacks it will never call. */
 const IGNORE = () => {}
@@ -44,6 +47,16 @@ interface DocumentBodyProps {
    * plain-text body.
    */
   tools?: ReactNode
+  /** Markdown only: the project, which the visual editor picks images from. */
+  slug?: string
+  /** Markdown only: the document's key — the mode is remembered per document. */
+  documentKey?: string
+  /** Markdown only: and per locale, because one key in two locales is two bodies. */
+  locale?: string
+  /** Markdown only: whether the content column has taken the whole width (§3.3). */
+  expanded?: boolean
+  /** Markdown only: the toggle that takes it, and gives it back. */
+  onExpandedChange?: (expanded: boolean) => void
 }
 
 /**
@@ -65,6 +78,11 @@ export function DocumentBody({
   diagnostics,
   onEditorReady,
   tools,
+  slug,
+  documentKey,
+  locale,
+  expanded = false,
+  onExpandedChange = IGNORE,
 }: DocumentBodyProps) {
   return (
     <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
@@ -79,7 +97,26 @@ export function DocumentBody({
           onReady={onEditorReady}
           tools={tools}
         />
+      ) : type === 'md' &&
+        slug !== undefined &&
+        documentKey !== undefined &&
+        locale !== undefined ? (
+        <MarkdownDocumentEditor
+          slug={slug}
+          documentKey={documentKey}
+          locale={locale}
+          value={value}
+          onChange={onChange}
+          readOnly={readOnly}
+          label={label}
+          expanded={expanded}
+          onExpandedChange={onExpandedChange}
+        />
       ) : type === 'md' ? (
+        // A body with no document behind it — a version being read, a conflict
+        // being merged, a schema being diffed. The visual editor is remembered
+        // per document and per locale and has neither, and it would renormalise
+        // the very bytes those screens exist to compare, so they get the text.
         <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />
       ) : (
         <TextEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />

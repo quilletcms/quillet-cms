@@ -75,8 +75,11 @@ export default [
     // `markdown-visual.tsx` plus the round-trip library it is built on —
     // `src/lib/markdown/` derives its ProseMirror schema from the same
     // extension list the editor mounts, so the two can never describe
-    // different documents. `document-body.tsx` reaches all of it through one
-    // `lazy()`, so it is already a chunk of its own. Every other module under
+    // different documents. `markdown-toolbar.tsx` and `link-dialog.tsx` are
+    // on the same side of the boundary: both take an `Editor` and neither is
+    // reachable except from a surface that was itself fetched on demand.
+    // `document-body.tsx` reaches all of it through one `lazy()`, so it is
+    // already a chunk of its own. Every other module under
     // `src/` is still an error. The same arrangement the two CodeMirror
     // grammars are in, spelled here by file because a package exemption would
     // exempt every importer.
@@ -84,6 +87,8 @@ export default [
       'src/components/schema-form/tiptap-surface.tsx',
       'src/components/editor/markdown-visual.tsx',
       'src/components/editor/markdown-io.ts',
+      'src/components/editor/markdown-toolbar.tsx',
+      'src/components/editor/link-dialog.tsx',
       'src/lib/markdown/**/*.ts',
     ],
     rules: { 'no-restricted-imports': 'off' },

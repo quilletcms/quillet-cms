@@ -11,7 +11,7 @@ import { useIsDark } from '@/lib/theme'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
 
-interface MarkdownEditorProps {
+export interface MarkdownEditorProps {
   value: string
   onChange: (value: string) => void
   /** Shown rather than edited — the default locale beside an untranslated one. */
@@ -31,7 +31,21 @@ interface MarkdownEditorProps {
   contentAttributes?: Record<string, string>
 }
 
-function Source({ value, onChange, readOnly, label, contentAttributes }: MarkdownEditorProps) {
+/**
+ * The Markdown of a document, as the text it is.
+ *
+ * Exported under its own name because it is now one of two ways to write the
+ * same body (§3.1): the visual editor's Source tab is this component and
+ * nothing else, so the escape hatch is the editor people already know rather
+ * than a second, thinner one written for the occasion.
+ */
+export function MarkdownSource({
+  value,
+  onChange,
+  readOnly,
+  label,
+  contentAttributes,
+}: MarkdownEditorProps) {
   const isDark = useIsDark()
   return (
     <CodeMirror
@@ -111,7 +125,7 @@ export function MarkdownEditor({
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
         <TabsContent value="write" className="min-h-0">
-          <Source
+          <MarkdownSource
             value={value}
             onChange={onChange}
             readOnly={readOnly}
@@ -128,7 +142,7 @@ export function MarkdownEditor({
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
-      <Source
+      <MarkdownSource
         value={value}
         onChange={onChange}
         readOnly={readOnly}
