@@ -68,12 +68,21 @@ export interface MarkdownModeChoice {
  * hook's lifetime: `markdown-document-editor.tsx` remounts on every opening,
  * so a restored body the editor cannot represent is asked about afresh rather
  * than poured into the editor its predecessor was being read in.
+ *
+ * `carried` is what the *previous* opening had on screen, where there was one
+ * — a body replacing another moves nobody between editors unless it must. It
+ * sits ahead of `remembered` because it is the more recent answer to the same
+ * question, and behind `representable` because the whole point of the reset is
+ * that the fact gets asked again: a writer reading a refused body in Source
+ * stays in Source when a clean one arrives, and a writer in Visual is taken to
+ * Source when the arriving body is one Visual cannot hold.
  */
 export function useMarkdownMode(
   slug: string,
   documentKey: string,
   locale: string,
   representable: boolean,
+  carried: MarkdownMode | null = null,
 ): MarkdownModeChoice {
   const storageKey = keyFor(slug, documentKey, locale)
   // Read once. The editor is keyed by the document it is open on, so opening
@@ -97,7 +106,7 @@ export function useMarkdownMode(
   )
 
   return {
-    mode: chosen ?? (representable ? (remembered ?? 'visual') : 'source'),
+    mode: chosen ?? (representable ? (carried ?? remembered ?? 'visual') : 'source'),
     setMode,
     remembered,
   }
