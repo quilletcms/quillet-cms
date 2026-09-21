@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
+import {
+  representabilityOf,
+  unrepresentableNotice,
+  WOULD_CHANGE,
+} from '@/lib/markdown/representable'
 import { CANONICAL, REARRANGED, REFUSED } from './corpus'
 
 describe('representability', () => {
@@ -16,9 +20,15 @@ describe('representability', () => {
       '- a\n- [x] b\n',
       'a list that mixes tasks and plain items',
     ],
-    ['single-tilde strikethrough', '~x~\n', 'single-tilde strikethrough'],
-    ['a run of three or more tildes', '~~a~~~\n', 'a run of three or more tildes'],
-    ['a pair over a soft wrap', 'a ~b\nc~ d\n', 'single-tilde strikethrough'],
+    // No rule here knows what a tilde is. These are refused because the check
+    // rendered the body, rendered what the round trip would write, and got two
+    // different pages — which is the definition §2 gives, asked literally.
+    ['a lone tilde pair GFM strikes', '~x~\n', WOULD_CHANGE],
+    ['a struck phrase', 'a ~b c~ d\n', WOULD_CHANGE],
+    ['a pair over a soft wrap', 'a ~b\nc~ d\n', WOULD_CHANGE],
+    ['two file paths GFM strikes between', 'path~1 and path~2\n', WOULD_CHANGE],
+    ['a live pair behind an escaped tilde', '\\~~b c~\n', WOULD_CHANGE],
+    ['a run of three or more tildes', '~~a~~~\n', WOULD_CHANGE],
   ])('refuses %s', (_name, markdown, what) => {
     const answer = representabilityOf(markdown)
     expect(answer.representable).toBe(false)
@@ -107,6 +117,7 @@ describe('representability', () => {
     ['a tilde in a code span', 'Type `~x~` please.\n'],
     ['a doubled tilde inside a word', 'x~~y~~z\n'],
     ['a tilde the writer escaped', '~~x~~\\~y\n'],
+    ['two tildes against one word inside a destination', '[a](https://e.com/~bob~alice)\n'],
     ['an item opening with a nested list', '- - a\n- b\n'],
   ])('leaves %s exactly as it found it', (_name, markdown) => {
     expect(representabilityOf(markdown)).toEqual({ representable: true, canonical: true })
@@ -123,9 +134,16 @@ describe('representability', () => {
     ['a pair split over two table cells', '| A | B |\n| --- | --- |\n| ~x | y~ |\n'],
     ['a pair split over two list items', '- a ~b\n- c~ d\n'],
     ['a live tilde behind one the writer escaped', 'a \\~x~ b\n'],
+    // The shapes the four earlier rounds of guessing refused by mistake: a run
+    // the writer spelled out, and tildes a block boundary keeps from meeting.
+    ['a run of tildes the writer escaped', 'a \\~~~b\n'],
+    ['a tilde in a heading and another below it', '# ~x\ny~\n'],
+    ['a tilde in a paragraph and another in the quote below', 'a ~b\n> c~ d\n'],
+    ['a tilde fence inside a nested item', '- a\n  - b\n\n    ~~~js\n    const a = 1\n    ~~~\n'],
+    ['a tilde fence inside an indented code block', 'Text.\n\n    ~~~\n    x\n    ~~~\n'],
   ])('accepts %s, and only moves its spelling', (_name, markdown) => {
-    // Nothing here pairs, so nothing is markup; the serialiser escapes the
-    // tildes all the same, which the render-equality corpus holds it to.
+    // The round trip respells these — every `~` comes back escaped — and the
+    // two renders are the same page, which is the whole of the question.
     expect(representabilityOf(markdown)).toEqual({ representable: true, canonical: false })
   })
 

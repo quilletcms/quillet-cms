@@ -1,3 +1,5 @@
+import { WOULD_CHANGE } from '@/lib/markdown/representable'
+
 /**
  * The canonical corpus: Markdown written exactly as the serialiser writes it.
  *
@@ -55,6 +57,7 @@ export const CANONICAL: Record<string, string> = {
   // A tilde the parser never reads as a delimiter: inside a link destination,
   // inside a code span, doubled intraword, or already spelled out by the writer.
   tildeInHref: '[a](https://e.com/~bob/~alice)\n',
+  tildeInHrefAdjacent: '[a](https://e.com/~bob~alice)\n',
   tildeInCodeSpan: 'Type `~x~` please.\n',
   tildeIntraword: 'x~~y~~z\n',
   tildeAfterStrike: '~~x~~\\~y\n',
@@ -108,6 +111,17 @@ export const ADVERSARIAL: Record<string, string> = {
   tildeWriterEscaped: 'a \\~x~ b\n',
   // Two items are two stretches of text: the tildes in them never meet.
   tildeSeparateItems: '- a ~b\n- c~ d\n',
+  // A tilde run the writer spelled out, and two tildes a block boundary keeps
+  // apart — a heading from the paragraph under it, a paragraph from the quote
+  // under it. Every one of these was refused by the shapes this check used to
+  // guess with, and every one of them renders the same after the round trip.
+  tildeEscapedRun: 'a \\~~~b\n',
+  tildeAcrossHeading: '# ~x\ny~\n',
+  tildeAcrossQuote: 'a ~b\n> c~ d\n',
+  // A `~~~` fence four spaces into a nested item is a fence, and four spaces
+  // under a paragraph is an indented code block: neither is a run of tildes.
+  tildeFenceInNestedItem: '- a\n  - b\n\n    ~~~js\n    const a = 1\n    ~~~\n',
+  tildeFenceIndentedCode: 'Text.\n\n    ~~~\n    x\n    ~~~\n',
   // A paragraph opening with a code span wide enough to look like a fence,
   // beside a fence whose whitespace is content and a list item with none.
   wideSpanBesideFence: '```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n',
@@ -119,42 +133,43 @@ export const ADVERSARIAL: Record<string, string> = {
 /**
  * Documents the editor declines, and the word its notice uses.
  *
- * Declined because the round trip would change the page: there is no node for
- * half a task list, a numbered list of checkboxes or a lone tilde pair, so
- * every one of these comes back as something a reader would see is different.
+ * Declined because the round trip would change the page — which for the tilde
+ * shapes is not a claim about tildes but the answer the check actually got:
+ * it rendered both and they differed. There is no node for half a task list or
+ * for a numbered list of checkboxes either, and those two name themselves.
  */
 export const REFUSED: Record<string, { markdown: string; what: string }> = {
   mixedTasks: { markdown: '- [ ] a\n- b\n', what: 'a list that mixes tasks and plain items' },
   numberedTasks: { markdown: '1. [ ] a\n2. [x] b\n', what: 'a numbered task list' },
-  tildePair: { markdown: '~x~\n', what: 'single-tilde strikethrough' },
-  tildePhrase: { markdown: 'a ~b c~ d\n', what: 'single-tilde strikethrough' },
-  tildeSentence: { markdown: 'A ~struck~ word.\n', what: 'single-tilde strikethrough' },
-  tildeMixedRuns: { markdown: '~a~ and ~~b~~ together\n', what: 'single-tilde strikethrough' },
+  tildePair: { markdown: '~x~\n', what: WOULD_CHANGE },
+  tildePhrase: { markdown: 'a ~b c~ d\n', what: WOULD_CHANGE },
+  tildeSentence: { markdown: 'A ~struck~ word.\n', what: WOULD_CHANGE },
+  tildeMixedRuns: { markdown: '~a~ and ~~b~~ together\n', what: WOULD_CHANGE },
   tildeCell: {
     markdown: '| A |\n| --- |\n| ~x~ |\n',
-    what: 'single-tilde strikethrough',
+    what: WOULD_CHANGE,
   },
   // A pair crosses a soft line break: the paragraph is one stretch of text to
   // GFM, whichever block it sits in.
-  tildeWrapped: { markdown: '~b\nc~\n', what: 'single-tilde strikethrough' },
-  tildeWrappedPhrase: { markdown: 'a ~b\nc~ d\n', what: 'single-tilde strikethrough' },
-  tildeWrappedQuote: { markdown: '> a ~b\n> c~ d\n', what: 'single-tilde strikethrough' },
-  tildeWrappedItem: { markdown: '- a ~b\n  c~ d\n', what: 'single-tilde strikethrough' },
+  tildeWrapped: { markdown: '~b\nc~\n', what: WOULD_CHANGE },
+  tildeWrappedPhrase: { markdown: 'a ~b\nc~ d\n', what: WOULD_CHANGE },
+  tildeWrappedQuote: { markdown: '> a ~b\n> c~ d\n', what: WOULD_CHANGE },
+  tildeWrappedItem: { markdown: '- a ~b\n  c~ d\n', what: WOULD_CHANGE },
   // Both ends sit against a word, which is all GFM's flanking rule asks of
   // them — a file path and an approximation struck through by accident.
-  tildePaths: { markdown: 'path~1 and path~2\n', what: 'single-tilde strikethrough' },
-  tildeApproximations: { markdown: 'approx~5 to~10\n', what: 'single-tilde strikethrough' },
-  tildeIntrawordPair: { markdown: 'a~b c~d\n', what: 'single-tilde strikethrough' },
+  tildePaths: { markdown: 'path~1 and path~2\n', what: WOULD_CHANGE },
+  tildeApproximations: { markdown: 'approx~5 to~10\n', what: WOULD_CHANGE },
+  tildeIntrawordPair: { markdown: 'a~b c~d\n', what: WOULD_CHANGE },
   // The backslash escapes the backslash, so the tilde behind it is live.
-  tildeAfterEscapedSlash: { markdown: 'a \\\\~x~ b\n', what: 'single-tilde strikethrough' },
+  tildeAfterEscapedSlash: { markdown: 'a \\\\~x~ b\n', what: WOULD_CHANGE },
   // A run of three or more is text to GFM and half a strike to markdown-it, so
-  // the round trip would put a `<del>` on a page that never had one.
-  tildeRunAfterPair: { markdown: '~~a~~~\n', what: 'a run of three or more tildes' },
-  tildeRunBeforeWord: { markdown: '~~a~~~a\n', what: 'a run of three or more tildes' },
-  tildeRunAfterWord: { markdown: 'a~~a~~~\n', what: 'a run of three or more tildes' },
-  tildeRunClosing: { markdown: '~~aa~~~\n', what: 'a run of three or more tildes' },
-  tildeRunOfFour: { markdown: '~~a~~~~\n', what: 'a run of three or more tildes' },
-  tildeRunOpening: { markdown: 'a~~~a~~\n', what: 'a run of three or more tildes' },
+  // the round trip puts a `<del>` on a page that never had one.
+  tildeRunAfterPair: { markdown: '~~a~~~\n', what: WOULD_CHANGE },
+  tildeRunBeforeWord: { markdown: '~~a~~~a\n', what: WOULD_CHANGE },
+  tildeRunAfterWord: { markdown: 'a~~a~~~\n', what: WOULD_CHANGE },
+  tildeRunClosing: { markdown: '~~aa~~~\n', what: WOULD_CHANGE },
+  tildeRunOfFour: { markdown: '~~a~~~~\n', what: WOULD_CHANGE },
+  tildeRunOpening: { markdown: 'a~~~a~~\n', what: WOULD_CHANGE },
 }
 
 /**
