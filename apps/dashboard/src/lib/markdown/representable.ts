@@ -90,6 +90,7 @@ export function representabilityOf(markdown: string): Representability {
     return { representable: false, what: 'math' }
   }
   if (DEFINITION.test(masked)) return { representable: false, what: 'a definition list' }
+  if (singleTildeStrike(masked)) return { representable: false, what: 'single-tilde strikethrough' }
 
   try {
     return { representable: true, canonical: roundTrip(markdown) === markdown }
@@ -98,6 +99,45 @@ export function representabilityOf(markdown: string): Representability {
     // parser could not hold it, so the editor must not be offered.
     return { representable: false, what: 'Markdown this editor does not know' }
   }
+}
+
+/**
+ * `~one~`, which GFM strikes through and this dialect cannot write.
+ *
+ * markdown-it reads only `~~two~~`, so a lone pair arrives as text and is
+ * written back escaped — a struck-through phrase turned into literal tildes on
+ * the page. Teaching the parser the single form was tried and withdrawn: it
+ * has to be a *pairing* decision, and every cheap approximation of one turned
+ * a home directory or an approximate price into markup. So the editor declines
+ * the document instead, and nothing else about a tilde changes.
+ *
+ * Flanking as GFM defines it, per line, over the code-masked source: a `~` may
+ * open only when what follows is not whitespace (and not punctuation, unless
+ * what precedes it is whitespace or punctuation), and may close only under the
+ * mirror of that rule. `~~` runs are the native parser's and are skipped whole,
+ * and a backslash-escaped tilde is text the writer already spelled out.
+ */
+const PUNCTUATION = /[!-/:-@[-`{-~]/
+
+function singleTildeStrike(masked: string): boolean {
+  for (const line of masked.split('\n')) {
+    const lone = [...line.matchAll(/~+/g)]
+      .filter((run) => run[0].length === 1 && line[run.index - 1] !== '\\')
+      .map((run) => run.index)
+    for (const open of lone) {
+      if (!flanking(line, open, 1)) continue
+      if (lone.some((close) => close > open && flanking(line, close, -1))) return true
+    }
+  }
+  return false
+}
+
+/** Left-flanking (`side` 1) or right-flanking (`side` -1), CommonMark's rule. */
+function flanking(line: string, at: number, side: number): boolean {
+  const [near, far] = side > 0 ? [line[at + 1], line[at - 1]] : [line[at - 1], line[at + 1]]
+  const blank = (char: string | undefined) => char === undefined || /\s/.test(char)
+  const mark = (char: string | undefined) => char !== undefined && PUNCTUATION.test(char)
+  return !blank(near) && (!mark(near) || blank(far) || mark(far))
 }
 
 /**
@@ -136,4 +176,10 @@ function firstUnrepresentable(tokens: Token[]): string | null {
  * cannot, so the document is declined instead of rearranged.
  */
 const ITEM_OPENS = new Set(['list_item_open', 'task_item_open'])
-const BLOCK_FIRST = new Set(['fence', 'code_block', 'blockquote_open'])
+const BLOCK_FIRST = new Set([
+  'fence',
+  'code_block',
+  'blockquote_open',
+  'heading_open',
+  'table_open',
+])

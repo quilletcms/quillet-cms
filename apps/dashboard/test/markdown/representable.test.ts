@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
-import { CANONICAL } from './corpus'
+import { CANONICAL, REARRANGED, REFUSED } from './corpus'
 
 describe('representability', () => {
   it.each([
@@ -11,23 +11,12 @@ describe('representability', () => {
     ['math', 'Let $x = 1$ be.\n', 'math'],
     ['display math', '$$\nx = 1\n$$\n', 'math'],
     ['a definition list', 'Term\n: The definition.\n', 'a definition list'],
-    ['a mixed task list', '- [ ] a\n- b\n', 'a list that mixes tasks and plain items'],
     [
       'a mixed task list the other way round',
       '- a\n- [x] b\n',
       'a list that mixes tasks and plain items',
     ],
-    ['a numbered task list', '1. [ ] a\n2. [x] b\n', 'a numbered task list'],
-    [
-      'an item opening with a fence',
-      '- ```\n  x\n  ```\n- b\n',
-      'a list item that starts with a code block or quote',
-    ],
-    [
-      'an item opening with a quote',
-      '- > q\n- b\n',
-      'a list item that starts with a code block or quote',
-    ],
+    ['single-tilde strikethrough', '~x~\n', 'single-tilde strikethrough'],
   ])('refuses %s', (_name, markdown, what) => {
     const answer = representabilityOf(markdown)
     expect(answer.representable).toBe(false)
@@ -104,22 +93,32 @@ describe('representability', () => {
     expect(representabilityOf('A paragraph.\n\n: not under a term\n').representable).toBe(true)
   })
 
-  it('accepts single-tilde strikethrough, and says it is not canonical', () => {
-    // remark-gfm reads `~x~` as `<del>`; the serialiser writes `~~x~~`, so the
-    // page is unchanged and the spelling moves on the first edit.
-    expect(representabilityOf('A ~struck~ word.\n')).toEqual({
-      representable: true,
-      canonical: false,
-    })
-  })
+  it.each(Object.entries({ ...REFUSED, ...REARRANGED }))(
+    'refuses the corpus entry %s',
+    (_name, { markdown, what }) => {
+      expect(representabilityOf(markdown)).toEqual({ representable: false, what })
+    },
+  )
 
   it.each([
-    ['a home directory', 'Look in ~/dir and ~/other\n'],
-    ['an approximation', 'approx ~5 and ~10\n'],
     ['a tilde in a link destination', '[a](https://e.com/~bob/~alice)\n'],
+    ['a tilde in a code span', 'Type `~x~` please.\n'],
+    ['a doubled tilde inside a word', 'x~~y~~z\n'],
+    ['a tilde the writer escaped', '~~x~~\\~y\n'],
     ['an item opening with a nested list', '- - a\n- b\n'],
   ])('leaves %s exactly as it found it', (_name, markdown) => {
     expect(representabilityOf(markdown)).toEqual({ representable: true, canonical: true })
+  })
+
+  it.each([
+    ['a home directory', 'Look in ~/dir and ~/other today.\n'],
+    ['an approximation', 'It costs approx ~5 and ~10 dollars.\n'],
+    ['tildes with room around them', 'a ~ b ~ c\n'],
+    ['a lone tilde inside a real strike', '~~a~ b~~\n'],
+  ])('accepts %s, and only moves its spelling', (_name, markdown) => {
+    // Nothing here pairs, so nothing is markup; the serialiser escapes the
+    // tildes all the same, which the render-equality corpus holds it to.
+    expect(representabilityOf(markdown)).toEqual({ representable: true, canonical: false })
   })
 
   it('accepts a loose list, canonically', () => {

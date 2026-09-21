@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { roundTrip } from '@/lib/markdown/round-trip'
-import { ADVERSARIAL, CANONICAL } from './corpus'
+import { ADVERSARIAL, CANONICAL, REARRANGED, REFUSED } from './corpus'
 
 describe('the Markdown round trip', () => {
   for (const [name, markdown] of Object.entries(CANONICAL)) {
@@ -49,7 +49,10 @@ describe('the round trip settles in one pass', () => {
   // The property the whole feature rests on: a body is rewritten once, on the
   // first edit, and never again. A spelling that oscillated between two forms
   // would invent a version on every save.
-  for (const [name, markdown] of Object.entries({ ...CANONICAL, ...ADVERSARIAL })) {
+  const declined = Object.fromEntries(
+    Object.entries({ ...REFUSED, ...REARRANGED }).map(([name, { markdown }]) => [name, markdown]),
+  )
+  for (const [name, markdown] of Object.entries({ ...CANONICAL, ...ADVERSARIAL, ...declined })) {
     it(`is idempotent for ${name}`, () => {
       const once = roundTrip(markdown)
       expect(roundTrip(once)).toBe(once)

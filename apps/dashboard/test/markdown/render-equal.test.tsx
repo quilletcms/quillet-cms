@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { representabilityOf } from '@/lib/markdown/representable'
 import { roundTrip } from '@/lib/markdown/round-trip'
-import { ADVERSARIAL, CANONICAL } from './corpus'
+import { ADVERSARIAL, CANONICAL, REARRANGED, REFUSED } from './corpus'
 
 /** The SDK's pipeline, which is also the preview's (§2, §3.3). */
 const html = (markdown: string) =>
@@ -60,10 +60,13 @@ const WIDER = [
   '- One\n\n  - One a\n\n- Two\n',
   // A soft wrap is a space on the page, and the serialiser writes one line.
   'One sentence\nwrapped over two lines.\n',
-  // remark-gfm reads a single tilde pair as `<del>`; markdown-it needs two, so
-  // the parser doubles them and the page is unchanged.
-  'A ~struck~ word.\n',
-  '~a~ and ~~b~~ together\n',
+  // Tildes that pair with nothing: the serialiser escapes them and the page is
+  // the same prose it was. The pairs that *would* strike are in `REFUSED`.
+  'Look in ~/dir and ~/other today.\n',
+  'It costs approx ~5 and ~10 dollars.\n',
+  '~ x ~\n',
+  'x~~y~~z\n',
+  '~~a~ b~~\n',
 ]
 
 /**
@@ -71,23 +74,6 @@ const WIDER = [
  * are not in `WIDER` because there is no round trip to compare — the schema has
  * no node for them, and a normalised body would be a *different* page.
  */
-const REFUSED: [string, string][] = [
-  ['- [ ] a\n- b\n', 'a list that mixes tasks and plain items'],
-  ['1. [ ] a\n2. [x] b\n', 'a numbered task list'],
-]
-
-/**
- * The items the schema rearranges rather than holds.
- *
- * These *do* round-trip byte-for-byte — the empty paragraph ProseMirror fills
- * in is never written — but the editor would show it and one keystroke would
- * make it real, so the document is declined rather than opened.
- */
-const REARRANGED: [string, string][] = [
-  ['- ```\n  x\n  ```\n- b\n', 'a list item that starts with a code block or quote'],
-  ['- > q\n- b\n', 'a list item that starts with a code block or quote'],
-]
-
 describe('a normalised body renders the same as the body it came from', () => {
   for (const markdown of WIDER) {
     it(JSON.stringify(markdown), () => {
@@ -103,14 +89,17 @@ describe('a normalised body renders the same as the body it came from', () => {
     })
   }
 
-  it.each(REFUSED)('never round-trips %j, which it refuses as %s', (markdown, what) => {
+  it.each(Object.entries(REFUSED))('never round-trips %s', (_name, { markdown, what }) => {
     expect(representabilityOf(markdown)).toEqual({ representable: false, what })
-    // And the refusal earns itself: the round trip really would change the page.
+    // The refusal earns itself: the round trip really would change the page.
     expect(html(roundTrip(markdown))).not.toBe(html(markdown))
   })
 
-  it.each(REARRANGED)('refuses %j as %s although the bytes survive', (markdown, what) => {
-    expect(representabilityOf(markdown)).toEqual({ representable: false, what })
-    expect(html(roundTrip(markdown))).toBe(html(markdown))
-  })
+  it.each(Object.entries(REARRANGED))(
+    'refuses %s although the page survives',
+    (_name, { markdown, what }) => {
+      expect(representabilityOf(markdown)).toEqual({ representable: false, what })
+      expect(html(roundTrip(markdown))).toBe(html(markdown))
+    },
+  )
 })
