@@ -177,6 +177,10 @@ export async function uploadAsset(
   request: APIRequestContext,
   slug: string,
   name: string,
+  // The two text parts a seeded file ever needs to differ in: a Markdown body
+  // writes the file's own `alt` into the `![…]` it inserts, and a private file
+  // is the one the picker has to list and refuse.
+  options: { alt?: string; visibility?: 'public' | 'private' } = {},
 ): Promise<string> {
   const response = await request.post(`/api/v1/projects/${slug}/assets`, {
     multipart: {
@@ -187,6 +191,8 @@ export async function uploadAsset(
         mimeType: 'application/octet-stream',
         buffer: await readFile(path.resolve(import.meta.dirname, 'fixtures', name)),
       },
+      ...(options.alt === undefined ? {} : { alt: options.alt }),
+      ...(options.visibility === undefined ? {} : { visibility: options.visibility }),
     },
   })
   expect(response.ok(), await detail(`upload ${name}`, response)).toBe(true)
