@@ -9,10 +9,28 @@
  * into the source and a line-anchored pattern still sees the same lines.
  */
 
-/** Fenced blocks and code spans, replaced by spaces. */
+/** A line that is only whitespace — the end of a paragraph, and of an indented block. */
+const BLANK = /^[ \t]*$/
+/** Four spaces or a tab at the start of a line, which is CommonMark's indented code. */
+const INDENTED = /^(?: {4}|\t)/
+
+/** Fenced blocks, indented blocks and code spans, replaced by spaces. */
 export function maskCode(source: string): string {
   const out: string[] = []
   let fence: string | null = null
+  /**
+   * Whether an indented line here opens or continues a code block.
+   *
+   * CommonMark's rule, and the whole of it: four spaces make a code block only
+   * where a paragraph is not already running, because inside one they are a
+   * continuation line. So the flag is set by a blank line and by an indented
+   * line, and cleared by any other line of text — which means `    x[^1]y`
+   * under a blank line is code and is masked, while the same line under
+   * `Some prose.` is the second line of that paragraph and is scanned.
+   *
+   * It starts true: the first line of a document has no paragraph above it.
+   */
+  let indentable = true
   for (const line of source.split('\n')) {
     // A fence inside a quote is still a fence: the `>` markers and the
     // indentation come off before the line is read as one, or a `$` in a quoted
@@ -21,13 +39,28 @@ export function maskCode(source: string): string {
     if (fence === null) {
       const opened = /^(`{3,}|~{3,})/.exec(body)
       if (opened === null) {
+        // An indented code block: masked where one can start, and its blank
+        // lines keep it open, exactly as a reader reads it. A quoted or listed
+        // line is left alone — indentation there is the marker's, not code's,
+        // and `body` having had it stripped is what tells the two apart.
+        if (BLANK.test(line)) {
+          out.push(line)
+          indentable = true
+          continue
+        }
+        if (indentable && INDENTED.test(line) && line === body.padStart(line.length)) {
+          out.push(' '.repeat(line.length))
+          continue
+        }
         out.push(line)
+        indentable = false
         continue
       }
       fence = opened[1]
     } else if (body.startsWith(fence) && /^(`+|~+)\s*$/.test(body)) {
       fence = null
     }
+    indentable = false
     // A fence that is never closed masks the rest of the document, which is
     // what a reader does with it too.
     out.push(' '.repeat(line.length))

@@ -29,6 +29,11 @@ describe('representability', () => {
     ['two file paths GFM strikes between', 'path~1 and path~2\n', WOULD_CHANGE],
     ['a live pair behind an escaped tilde', '\\~~b c~\n', WOULD_CHANGE],
     ['a run of three or more tildes', '~~a~~~\n', WOULD_CHANGE],
+    // Indented four spaces, but on the line *after* a paragraph opens — which
+    // makes it that paragraph's second line rather than a code block, so it is
+    // read as markup and refused exactly as it would be on one line.
+    ['a footnote on a paragraph continuation line', 'Some prose.\n    x[^1]y\n', 'a footnote'],
+    ['math on a paragraph continuation line', 'Some prose.\n    a $x = 1$ b\n', 'math'],
   ])('refuses %s', (_name, markdown, what) => {
     const answer = representabilityOf(markdown)
     expect(answer.representable).toBe(false)
@@ -48,6 +53,21 @@ describe('representability', () => {
         canonical: true,
       })
     }
+  })
+
+  it('reads four spaces under a blank line as code, and does not look for markup in it', () => {
+    // The shapes this used to refuse: a shell snippet is not arithmetic and a
+    // `[^1]` in a code block is not a footnote. Accepted, and not canonical —
+    // an indented block comes back out as a fence, which is a spelling change
+    // and not a change to the page.
+    expect(representabilityOf('Run it:\n\n    export A=$X B=$Y\n')).toEqual({
+      representable: true,
+      canonical: false,
+    })
+    expect(representabilityOf('Look:\n\n    x[^1]y\n')).toEqual({
+      representable: true,
+      canonical: false,
+    })
   })
 
   it('accepts another spelling of the same document, and says it is not canonical', () => {
