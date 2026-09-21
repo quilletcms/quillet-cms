@@ -23,8 +23,7 @@ type MdastNode = { type: string; depth?: number; children?: MdastNode[] }
  * renders, and two parsers in one system are two dialects. `unified()` freezes
  * on its first use, so one processor is safe to share — `parse` runs no
  * transformers and holds no per-document state.
- */
-/**
+ *
  * `MarkdownParser` is inferred from the chain rather than named as the bare
  * `Processor` type: `.use(remarkParse).use(remarkGfm)` narrows unified's
  * parse-tree type parameter to `Root`, and a bare `Processor` (every type
