@@ -75,10 +75,11 @@ export default [
     // `markdown-visual.tsx` plus the round-trip library it is built on —
     // `src/lib/markdown/` derives its ProseMirror schema from the same
     // extension list the editor mounts, so the two can never describe
-    // different documents. `markdown-toolbar.tsx`, `link-dialog.tsx` and
-    // `image-attributes-popover.tsx` are on the same side of the boundary:
-    // each takes an `Editor` and none is reachable except from a surface that
-    // was itself fetched on demand.
+    // different documents. `markdown-toolbar.tsx`, `link-dialog.tsx`,
+    // `image-attributes-popover.tsx`, `insert-picture.ts` and
+    // `use-image-paste.ts` are on the same side of the boundary: each takes an
+    // `Editor` or a ProseMirror view, and none is reachable except from a
+    // surface that was itself fetched on demand.
     // `document-body.tsx` reaches all of it through one `lazy()`, so it is
     // already a chunk of its own. Every other module under
     // `src/` is still an error. The same arrangement the two CodeMirror

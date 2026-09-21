@@ -16,9 +16,15 @@ export interface RovingItem {
  * itself, the image picker's button and the image description's — and a fourth
  * copy of the string is how one of them comes to look slightly different from
  * the two beside it.
+ *
+ * Both forms of unavailable are dimmed. A control that refuses with
+ * `aria-disabled` — the form this toolbar uses wherever the refusal has a
+ * reason worth reaching — would otherwise look exactly like one that works,
+ * and nobody looking at the strip would know which press was going to do
+ * nothing.
  */
 export const TOOLBAR_BUTTON =
-  'rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
+  'rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50'
 
 export interface RovingToolbar {
   /** Goes on the element carrying `role="toolbar"`. */

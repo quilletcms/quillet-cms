@@ -226,6 +226,12 @@ describe('an image in a Markdown document', () => {
     expect(description).toHaveFocus()
     expect(description).toHaveAttribute('tabindex', '0')
     expect(description).toHaveAttribute('aria-disabled', 'true')
+    // Reaching it is only half of it: it has to say what would make it work,
+    // and it has to look unavailable. `aria-disabled` announces the state and
+    // carries none of the dimming a `disabled` attribute gets for free, so the
+    // class is the other half of the same sentence.
+    expect(description).toHaveAccessibleDescription(copy.selectAPictureFirst)
+    expect(description.className).toContain('aria-disabled:opacity-50')
 
     // And it still does nothing: no picture is selected, so there is nothing
     // to describe.
@@ -264,7 +270,12 @@ describe('a private twin of a picture being uploaded into a body', () => {
     )
     await userEvent.click(within(upload).getByRole('button', { name: /^Upload/ }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(copy.privateNotInMarkdown)
+    // Both halves of the refusal: the API's own sentence, which names the file
+    // the project already holds and its visibility, and the rule that says why
+    // that stops it being used here.
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This file already exists as Private.')
+    expect(alert).toHaveTextContent(copy.privateNotInMarkdown)
     expect(screen.queryByRole('button', { name: /Use existing/ })).toBeNull()
     // The dialog stays open over the sentence rather than closing on a file it
     // never took.

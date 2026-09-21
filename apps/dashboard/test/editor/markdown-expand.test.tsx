@@ -60,6 +60,17 @@ describe('the width of a Markdown document', () => {
     expect(title).not.toBeVisible()
     expect(screen.queryByRole('complementary', { name: 'About this document' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+
+    // And the same fact asked the way somebody with a keyboard asks it: tab
+    // all the way round the screen and the hidden column is never a stop. Not
+    // reachable by role is what a screen reader sees; not reachable by Tab is
+    // what everybody else does, and `hidden` is what makes both true at once.
+    const aside = title.closest('aside')!
+    document.body.focus()
+    for (let step = 0; step < 40; step += 1) {
+      await userEvent.tab()
+      expect(aside.contains(document.activeElement)).toBe(false)
+    }
   })
 
   it('keeps an unsaved title through Expand and back', async () => {

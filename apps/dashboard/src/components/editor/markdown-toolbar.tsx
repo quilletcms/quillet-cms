@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import {
@@ -236,6 +236,33 @@ export function MarkdownToolbar({
   /** The style select, the link, and the two image controls. */
   const count = BEFORE_LINK.length + AFTER_IMAGE.length + 4
   const { onKeyDown, item } = useRovingToolbar(count)
+  const linkRoving = item(BEFORE_LINK.length + 1)
+  const linkButton = useRef<HTMLButtonElement | null>(null)
+  /** Whether the dialog has been open, so a first render restores nothing. */
+  const wasLinking = useRef(false)
+
+  /**
+   * The keyboard back where the dialog was opened from.
+   *
+   * Closing the dialog is unmounting it, so Radix's focus scope never runs its
+   * restore and the keyboard is left on `<body>` — no place in the document at
+   * all for anybody not using a mouse. Done in an effect rather than in
+   * `onClose`, because at the moment the press is handled the caret is still
+   * inside the dialog; `<body>` is where it has landed by the time the tree
+   * has gone. Apply and Remove put the caret back in the body themselves, and
+   * the test for `<body>` is what leaves that alone.
+   */
+  useEffect(() => {
+    if (linking) {
+      wasLinking.current = true
+      return
+    }
+    if (!wasLinking.current) return
+    wasLinking.current = false
+    const active = document.activeElement
+    if (active !== null && active !== document.body) return
+    linkButton.current?.focus()
+  }, [linking])
 
   const level = LEVELS.find((each) => editor?.isActive('heading', { level: each }) === true)
 
@@ -281,7 +308,14 @@ export function MarkdownToolbar({
           disabled={editor === null}
           onClick={() => setLinking(true)}
           className={TOOLBAR_BUTTON}
-          {...item(BEFORE_LINK.length + 1)}
+          {...linkRoving}
+          // After the spread, and calling through to the strip's own ref: this
+          // button is both a member of the roving toolbar and the place the
+          // dialog's focus goes home to.
+          ref={(element) => {
+            linkButton.current = element
+            linkRoving.ref(element)
+          }}
         >
           <LinkIcon aria-hidden="true" className="size-4" />
         </button>
