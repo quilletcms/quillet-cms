@@ -300,6 +300,79 @@ describe('a Markdown document', () => {
     expect(screen.getByRole('textbox', { name: 'Document content' })).toBe(before)
   })
 
+  it('reopens on a body Visual cannot hold even when this editor wrote it', async () => {
+    // `report` is the `onChange` of both surfaces, so raw HTML typed in Source
+    // is in the list of what this editor has said. A restore handing that body
+    // back after the writer has moved on to Visual is still a body Visual
+    // cannot hold, and recognising the bytes must not be what lets it in.
+    function Restorable() {
+      const [value, setValue] = useState('# Title\n')
+      return (
+        <>
+          <button type="button" onClick={() => setValue(RAW)}>
+            Restore the draft
+          </button>
+          {editor(value, setValue)}
+        </>
+      )
+    }
+    const { container } = render(<Restorable />)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+
+    // Typed in Source and then taken back out: both bodies are this editor's
+    // own emissions now, the refused one included.
+    retype(container, RAW)
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true'),
+    )
+    retype(container, '# Title\n')
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled'),
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }))
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore the draft' }))
+
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent("can't represent (raw HTML)")
+    // The whole point of the reopening: the raw HTML is text in the Source
+    // editor rather than literal text inside TipTap.
+    expect(screen.getByRole('textbox', { name: 'Document content' }).textContent).toContain(
+      '<div>raw</div>',
+    )
+  })
+
+  it('leaves the Source editor standing while the raw HTML is being typed', async () => {
+    // The other side of the same rule. A body Visual cannot hold is the
+    // writer's own typing while Source is the surface it is being typed into,
+    // and rebuilding that surface would cost a caret per letter. The live
+    // check has already disabled the tab; nothing else has to happen.
+    const { container } = render(<Editing initial={'# Title\n'} />)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    const before = await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, RAW)
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true'),
+    )
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toBe(before)
+
+    retype(container, '# Title\n\n<div>raw</div>\n\n<p>more</p>\n')
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Document content' }).textContent).toContain(
+        '<p>more</p>',
+      ),
+    )
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toBe(before)
+  })
+
   it('leaves somebody in Visual when a body Visual can hold arrives', async () => {
     const onChange = vi.fn()
     const { rerender } = render(editor(DOC, onChange))
