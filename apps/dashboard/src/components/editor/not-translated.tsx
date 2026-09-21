@@ -120,11 +120,20 @@ export function NotTranslated({
         </div>
       )}
 
+      {/* The default locale's own document, under its own key: what is being
+          read here is that body, so that is the document whose mode is
+          remembered. Never expanded — a read-only body has no toolbar to
+          expand from. */}
       <DocumentBody
         type={source.type}
         value={serialise(source)}
         readOnly
         label={readOnlyLabel(defaultLocale)}
+        slug={slug}
+        documentKey={source.key}
+        locale={defaultLocale}
+        expanded={false}
+        onExpandedChange={() => {}}
       />
     </div>
   )

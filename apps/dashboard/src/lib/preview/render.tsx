@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeSanitize from 'rehype-sanitize'
 import { useAsset } from '@/api/hooks/assets'
 import { ASSET, assetUseOf, type AssetUseValue } from '@/lib/asset-use'
 import { isObject } from '@/lib/json-schema-problems'
@@ -216,8 +217,14 @@ function roleText(
       // Markdown is the one widget whose body is not the text it stores.
       if (field.kind === 'string' && field.widget === 'markdown') {
         return (
+          // Sanitised with the default schema, which is the SDK's
+          // `renderMarkdown` pipeline and not a precaution: the pane whose job
+          // is to say what a reader will see must not be the one place a
+          // `javascript:` link works or a `<script>` survives.
           <div className="qp-prose">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+              {text}
+            </ReactMarkdown>
           </div>
         )
       }

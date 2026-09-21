@@ -16,18 +16,9 @@ import {
   Strikethrough,
   Underline,
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { FieldDescription, FieldError } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { BAD_SCHEME, SCHEMES, schemeProblem } from '@/lib/link-address'
+import { LinkDialog } from '@/components/editor/link-dialog'
+import { useRovingToolbar } from '@/components/editor/use-roving-toolbar'
+import { SCHEMES } from '@/lib/link-address'
 import type { FieldWiring } from '@/components/form/field'
 
 /**
@@ -200,7 +191,8 @@ export function TipTapSurface({ value, onChange, label, wiring, required }: Prop
         // A floor, for the reason the code field has one: a rich text field
         // holding one line would be a one-line box, and a paragraph is the
         // smallest thing anybody writes in one.
-        class: 'prose prose-sm dark:prose-invert min-h-32 max-w-none p-3 focus:outline-none',
+        class:
+          'prose prose-sm prose-quillet dark:prose-invert min-h-32 max-w-none p-3 focus:outline-none',
       },
     },
     // An emptied editor is a property the document does not have, the same as
@@ -245,34 +237,30 @@ export function TipTapSurface({ value, onChange, label, wiring, required }: Prop
  * reader announces it as one.
  */
 function Toolbar({ editor }: { editor: Editor | null }) {
-  const [at, setAt] = useState(0)
-  /** The address the link dialog opened on, or `null` while it is closed. */
-  const [linking, setLinking] = useState<string | null>(null)
-  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  /** Whether the link dialog is open. */
+  const [linking, setLinking] = useState(false)
   /** Thirteen: the twelve marks and the link, which opens a dialog. */
-  const count = MARKS.length + 1
+  const { onKeyDown, item } = useRovingToolbar(MARKS.length + 1)
+  const linkRoving = item(MARKS.length)
+  const linkButton = useRef<HTMLButtonElement | null>(null)
+  /** Whether the dialog that just closed was dismissed rather than applied. */
+  const restoreFocus = useRef(false)
 
-  function moveFocus(to: number) {
-    const next = (to + count) % count
-    setAt(next)
-    buttons.current[next]?.focus()
-  }
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      moveFocus(at + 1)
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      moveFocus(at - 1)
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      moveFocus(0)
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      moveFocus(count - 1)
-    }
-  }
+  /**
+   * The keyboard back on the button the dialog was opened from.
+   *
+   * The same arrangement `markdown-toolbar.tsx` keeps, for the same reason and
+   * in the same words: the dialog is unmounted by its own closing, so Radix's
+   * focus scope never restores and a dismissal leaves the keyboard on `<body>`
+   * — nowhere at all for anybody working without a pointer. Only on a
+   * dismissal, which the dialog reports, because Apply and Remove put the
+   * caret back in the text and TipTap does that a frame later.
+   */
+  useEffect(() => {
+    if (linking || !restoreFocus.current) return
+    restoreFocus.current = false
+    linkButton.current?.focus()
+  }, [linking])
 
   return (
     <>
@@ -290,16 +278,12 @@ function Toolbar({ editor }: { editor: Editor | null }) {
             <button
               key={mark.label}
               type="button"
-              ref={(element) => {
-                buttons.current[index] = element
-              }}
-              tabIndex={index === at ? 0 : -1}
               aria-label={mark.label}
               aria-pressed={active}
               disabled={editor === null}
-              onFocus={() => setAt(index)}
               onClick={() => editor !== null && mark.run(editor)}
               className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              {...item(index)}
             >
               <Icon aria-hidden="true" className="size-4" />
             </button>
@@ -307,138 +291,34 @@ function Toolbar({ editor }: { editor: Editor | null }) {
         })}
         <button
           type="button"
-          ref={(element) => {
-            buttons.current[MARKS.length] = element
-          }}
-          tabIndex={MARKS.length === at ? 0 : -1}
           aria-label="Link"
           aria-pressed={editor !== null && editor.isActive('link')}
           disabled={editor === null}
-          onFocus={() => setAt(MARKS.length)}
-          // Opened on whatever the selection already links to, so changing an
-          // address is an edit rather than a retype. Read here rather than in
-          // an effect inside the dialog, because "what was linked when the
-          // button was pressed" is a fact about the press.
-          onClick={() => setLinking(editor === null ? '' : hrefOf(editor))}
+          onClick={() => setLinking(true)}
           className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          {...linkRoving}
+          // After the spread, and calling through to the strip's own ref: this
+          // button is both a member of the roving toolbar and the place the
+          // dialog's focus goes home to.
+          ref={(element) => {
+            linkButton.current = element
+            linkRoving.ref(element)
+          }}
         >
           <LinkIcon aria-hidden="true" className="size-4" />
         </button>
       </div>
       {/* Mounted only while it is open, so its box starts on the address the
           selection had and nothing has to be pushed into it afterwards. */}
-      {linking === null ? null : (
-        <LinkDialog editor={editor} initial={linking} onClose={() => setLinking(null)} />
-      )}
+      {linking ? (
+        <LinkDialog
+          editor={editor}
+          onClose={(reason) => {
+            restoreFocus.current = reason === 'dismissed'
+            setLinking(false)
+          }}
+        />
+      ) : null}
     </>
   )
-}
-
-/**
- * Where a link's address is typed.
- *
- * A dialog rather than a prompt, because an address is a field: it has a label,
- * it has a rule about what it may be, and the refusal belongs under the box
- * rather than in an alert somebody has to dismiss to fix it.
- */
-/**
- * Where a link's address is typed.
- *
- * A dialog rather than a prompt, because an address is a field: it has a label,
- * it has a rule about what it may be, and the refusal belongs under the box
- * rather than in an alert somebody has to dismiss to fix it.
- */
-function LinkDialog({
-  editor,
-  initial,
-  onClose,
-}: {
-  editor: Editor | null
-  initial: string
-  onClose: () => void
-}) {
-  const [address, setAddress] = useState(initial)
-
-  const problem = schemeProblem(address)
-  const empty = address.trim() === ''
-  // Refused before the API sees it, and for the same reason: an address the
-  // API will not store is one this editor should not have offered.
-  const blocked = empty || problem !== null || !parses(address)
-
-  function apply() {
-    if (editor === null || blocked) return
-    editor.chain().focus().extendMarkRange('link').setLink({ href: address }).run()
-    onClose()
-  }
-
-  function clear() {
-    if (editor === null) return
-    editor.chain().focus().extendMarkRange('link').unsetLink().run()
-    onClose()
-  }
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Link</DialogTitle>
-        </DialogHeader>
-        <div className="grid gap-1.5">
-          <label htmlFor="richtext-link-address" className="text-sm font-medium">
-            Address
-          </label>
-          <Input
-            id="richtext-link-address"
-            value={address}
-            autoComplete="off"
-            aria-invalid={problem === null ? undefined : true}
-            aria-describedby={problem === null ? 'richtext-link-help' : 'richtext-link-error'}
-            onChange={(event) => setAddress(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              apply()
-            }}
-          />
-          {problem === null ? (
-            <FieldDescription id="richtext-link-help">{BAD_SCHEME}</FieldDescription>
-          ) : (
-            <FieldError id="richtext-link-error">{problem}</FieldError>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={clear}>
-            Remove link
-          </Button>
-          <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
-          </DialogClose>
-          <Button onClick={apply} disabled={blocked}>
-            Apply
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** What the selection is linked to now, or nothing at all. */
-function hrefOf(editor: Editor): string {
-  const href: unknown = editor.getAttributes('link').href
-  return typeof href === 'string' ? href : ''
-}
-
-/** Whether this is an absolute address at all, which is what `setLink` needs. */
-function parses(address: string): boolean {
-  try {
-    new URL(address)
-    return true
-  } catch {
-    return false
-  }
 }

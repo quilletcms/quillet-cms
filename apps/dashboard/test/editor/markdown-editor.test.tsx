@@ -50,4 +50,23 @@ describe('MarkdownEditor', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Preview' }))
     expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument()
   })
+
+  it('previews what the site will render, not what the body says', () => {
+    // The dashboard's preview and the SDK's renderMarkdown must agree, or a
+    // `<script>` previews here and vanishes there — which is the worst way to
+    // find out that the two pipelines were never the same one.
+    render(
+      <MarkdownEditor
+        value={'# Title\n\n<script>alert(1)</script>\n\n*kept*\n'}
+        onChange={() => {}}
+      />,
+    )
+    const preview = screen.getByRole('region', { name: 'Preview' })
+
+    expect(preview.querySelector('script')).toBeNull()
+    expect(preview.textContent).not.toContain('alert(1)')
+    // The default schema keeps ordinary Markdown: sanitising drops the raw
+    // `<script>` tag, not the emphasis two lines below it.
+    expect(preview.querySelector('em')).not.toBeNull()
+  })
 })

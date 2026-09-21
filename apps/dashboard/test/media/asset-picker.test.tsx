@@ -636,6 +636,36 @@ describe('the asset picker', () => {
     expect(publicOption).toHaveAccessibleName('note.pdf')
   })
 
+  it('lists a file the caller will not take, says why, and refuses to take it', async () => {
+    // The general shape of `refusal`, asserted where the picker is tested:
+    // the tile is *there*, it is announced as unavailable, it carries the
+    // caller's sentence, and neither Choose nor Enter will take it. The
+    // Markdown image picker is today's only caller, and its own sentence is
+    // pinned in `editor/markdown-images.test.tsx`.
+    const { chosen } = renderPicker({
+      refusal: (asset: AssetView) => (asset.name === 'dot.png' ? 'Not that one.' : null),
+    })
+    const dialog = await screen.findByRole('dialog')
+    const refused = await within(dialog).findByRole('option', { name: 'dot.png' })
+    expect(refused).toHaveAttribute('aria-disabled', 'true')
+    expect(refused).toHaveAccessibleDescription('Not that one.')
+    // Its neighbour is untouched: the prop refuses a file, not the listing.
+    expect(within(dialog).getByRole('option', { name: 'note.pdf' })).not.toHaveAttribute(
+      'aria-disabled',
+    )
+
+    await userEvent.click(refused)
+    expect(within(dialog).getByRole('button', { name: 'Choose' })).toBeDisabled()
+    // Reachable by keyboard, so it can explain itself — and still not taken.
+    await userEvent.keyboard('{Enter}')
+    expect(chosen).toEqual([])
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('option', { name: 'note.pdf' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    expect(chosen.map((asset) => asset.name)).toEqual(['note.pdf'])
+  })
+
   /**
    * `manageable={false}` turns off delete, an internal move, and being
    * dragged — but an OS file dropped on a folder tile is an upload, which

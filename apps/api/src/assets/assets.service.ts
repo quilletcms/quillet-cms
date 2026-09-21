@@ -30,6 +30,7 @@ import { ASSET_CHANGED, type AssetChangedEvent } from './assets.events'
 import { AssetFoldersService } from './folders/asset-folders.service'
 import { NO_SUCH_FOLDER } from './folders/inputs'
 import { isProbed, isStrippable, probeImage, stripRaster } from './image-probe'
+import { collectMarkdownAssetReferences, MARKDOWN_TYPES } from './markdown-asset-references'
 import {
   BAD_VISIBILITY,
   COULD_NOT_LIST,
@@ -652,13 +653,14 @@ export class AssetsService {
     await this.rowOf(ctx, id)
     const rows = await this.documents
       .find({ projectId: ctx.project._id, assets: id, deletedAt: null })
-      .select({ envId: 1, key: 1, locale: 1, currentVersionId: 1 })
+      .select({ envId: 1, key: 1, locale: 1, type: 1, currentVersionId: 1 })
       .limit(MAX_REFERENCES)
       .lean<
         {
           envId: Types.ObjectId
           key: string
           locale: string
+          type: string
           currentVersionId?: Types.ObjectId | null
         }[]
       >()
@@ -676,10 +678,17 @@ export class AssetsService {
           .exec()
       : []
     const contentOf = new Map(versions.map((v) => [String(v._id), v.content]))
+    const matcher = this.urls.matcherFor(ctx.project.slug)
     const usedBy: AssetReferencesView['usedBy'] = []
     for (const row of rows) {
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
-      for (const reference of collectAssetReferences(content)) {
+      // The row is already known to name this asset — `documents.assets` is
+      // what the `find` matched — so this walk only re-derives *where*, and a
+      // string body's answer is the body itself.
+      const found = MARKDOWN_TYPES.has(row.type)
+        ? collectMarkdownAssetReferences(content, matcher)
+        : collectAssetReferences(content)
+      for (const reference of found) {
         if (reference.id !== id) continue
         usedBy.push({
           env: envs.get(String(row.envId)) ?? String(row.envId),
