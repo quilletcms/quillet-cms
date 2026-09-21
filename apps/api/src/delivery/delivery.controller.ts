@@ -18,6 +18,8 @@ import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH } from '../openapi/security'
 import { PreviewTokenSigner } from '../preview/preview-token'
+import { searchEnabled } from '../projects/search-setting'
+import { SearchQueryService } from '../search/search-query.service'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DELIVERY_BASE } from './delivery.path'
 import { DeliveryQueryService } from './delivery-query.service'
@@ -32,8 +34,10 @@ import {
   parseContentQuery,
   parseDeliveryKey,
   parseListQuery,
+  parseSearchQuery,
+  searchQuerySchema,
 } from './inputs'
-import type { DeliveryListView } from './views'
+import type { DeliveryListView, SearchResultView } from './views'
 
 /** The 401 a preview read gets, whatever is wrong with the token (§6). */
 export const PREVIEW_NOT_VALID = 'The preview token is not valid for this request.'
@@ -89,6 +93,9 @@ export class DeliveryController {
     private readonly queries: DeliveryQueryService,
     private readonly cache: DeliveryCacheService,
     private readonly preview: PreviewTokenSigner,
+    // Named `searches` rather than `search`: a property and the `search()`
+    // handler below cannot share a name on one class.
+    private readonly searches: SearchQueryService,
   ) {}
 
   /**
@@ -328,10 +335,100 @@ export class DeliveryController {
     )
     return notModified ? undefined : listing
   }
+
+  /** Which published pages answer a question, and where in each page. */
+  @Get('search')
+  @ApiRoute({
+    id: 'delivery.search',
+    summary: 'Search published content',
+    description:
+      'The published pages that answer `q`, best first, each naming the document, the ' +
+      'heading the answer was found under and that heading’s `anchor` — so a site can ' +
+      'link straight to the place rather than to the page. `snippet` is plain text: the ' +
+      'site marks the terms itself. ' +
+      'Only **published** content is ever searched, in one environment. A locale with ' +
+      'nothing published for a key is answered from the project’s default locale, and ' +
+      'that hit carries `fallbackLocale` — but only where the key has *nothing* in the ' +
+      'requested locale, because a hit whose snippet is in a language the reader will ' +
+      'not be served is a lie. ' +
+      '`prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own ' +
+      'grammar (`"a phrase"`, `-excluded`); there is no fuzzy matching and no prefix ' +
+      'matching. ' +
+      'Paging reaches the first 200 results and no further: `total` is the size of that ' +
+      'window and is exact for everything reachable. `score` is comparable within one ' +
+      'answer and meaningless across two. ' +
+      '`preview` and `at` are refused with a 422 — there is no draft in this index and ' +
+      'it stores one state, the present. A project that has turned search off answers ' +
+      '**404**: the route does not exist for it.',
+    auth: [KEY_AUTH],
+    params: ['project', 'env'],
+    query: searchQuerySchema,
+    headers: [
+      {
+        name: 'If-None-Match',
+        description: 'One or more ETags this client already holds, or `*`.',
+      },
+    ],
+    status: 200,
+    response: view('SearchResult'),
+    responseDescription: 'The pages that answer the question, and where in each.',
+    responseHeaders: CACHE_HEADERS,
+    extraResponses: [
+      {
+        status: 304,
+        description:
+          'The copy the caller already holds is current. The `ETag` is the one to send ' +
+          'back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a ' +
+          '304 that dropped them would have a shared cache forget how long to hold the ' +
+          'copy it is revalidating.',
+        headers: CACHE_HEADERS,
+      },
+    ],
+    errors: ['unauthorized', 'forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+  })
+  async search(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Query() query: unknown,
+  ): Promise<SearchResultView | undefined> {
+    const { project } = deliveryOf(req)
+    // Before the query is even parsed, and read off the project the key guard
+    // already loaded, so this costs no extra round trip. A 404 rather than a
+    // 422 or an empty list: a project that turned search off has not asked a
+    // question badly, and an empty `hits` array would have a site render "No
+    // results" for every query for ever.
+    if (!searchEnabled(project)) throw new NotFoundException(NOT_FOUND)
+
+    const parsed = parseSearchQuery(project, query)
+    const ctx = contextOf(req)
+
+    const produce = () => this.searches.search(ctx, parsed)
+    const result = await this.cache.remember(
+      ctx.envId,
+      await this.cache.searchKey(
+        ctx.projectId,
+        ctx.envId,
+        parsed.locale,
+        parsed.prefix,
+        parsed.tags,
+        parsed.limit,
+        parsed.offset,
+        parsed.q,
+      ),
+      produce,
+    )
+
+    // `live`, like a listing: a search answer is public, changes when a publish
+    // changes it, and a 304 on a repeated query is the cheapest possible
+    // answer. Hashed rather than carried, for the reason a listing's is —
+    // there is no stored hash of an assembled answer.
+    const { notModified } = withCacheHeaders(req, res, contentHash(result), 'live')
+    return notModified ? undefined : result
+  }
 }
 
 /**
- * The context both handlers work in.
+ * The context every handler works in.
  *
  * Named apart from `DeliveryKeyGuard`'s `DeliveryContext`, which is the
  * authenticated *key*'s project, environment and keyId. This is what the

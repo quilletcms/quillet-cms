@@ -30,6 +30,8 @@ import {
   resolvedDocumentSchema,
   resolvedMetaSchema,
   resolvedReferenceSchema,
+  searchHitSchema,
+  searchResultSchema,
 } from '../delivery/views.schema'
 import {
   documentPageSchema,
@@ -71,6 +73,7 @@ import {
   validateResponseSchema,
   validateResultSchema,
 } from '../schemas/views.schema'
+import { searchReindexViewSchema } from '../search/views.schema'
 import {
   bulkResponseSchema,
   bulkResultSchema,
@@ -166,6 +169,9 @@ export const RESPONSE_VIEWS = {
   ReviewStatus: reviewStatusSchema,
   SchemaSummary: schemaSummarySchema,
   SchemasView: schemasViewSchema,
+  SearchHit: searchHitSchema,
+  SearchReindexView: searchReindexViewSchema,
+  SearchResult: searchResultSchema,
   TranslationStatus: translationStatusSchema,
   TranslationsView: translationsViewSchema,
   UserView: userViewSchema,

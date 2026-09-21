@@ -159,3 +159,29 @@ export function byOrderThen<T>(
     return nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0
   }
 }
+
+/** One hit: a place in a published page that answers the question (spec §6.6). */
+export type SearchHitView = {
+  key: string
+  title: string
+  /** `null` on a document-level hit — and `anchor` is null with it, always. */
+  heading: string | null
+  /** The fragment to scroll to: the heading's slug, or `null`. */
+  anchor: string | null
+  /** Plain text. The site marks the terms itself. */
+  snippet: string
+  /** Mongo's `textScore`: comparable within one answer and meaningless across two. */
+  score: number
+  /** The locale the text was written in, which is `_meta.locale` only when they agree. */
+  locale: string
+  /** Present only on a hit served from the project's default locale instead (§6.4). */
+  fallbackLocale?: string
+}
+
+/** What `GET /search` answers. */
+export type SearchResultView = {
+  hits: SearchHitView[]
+  /** The size of the merged window — 200 entries per locale — and exact for everything reachable. */
+  total: number
+  _meta: { q: string; locale: string; limit: number; offset: number }
+}

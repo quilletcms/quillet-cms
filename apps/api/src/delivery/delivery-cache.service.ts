@@ -124,6 +124,45 @@ export class DeliveryCacheService {
     return `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
   }
 
+  /**
+   * Where one search answer lives.
+   *
+   * Every parameter that changes the answer is in it, and the environment's
+   * generation is the third segment — so a publish retires every cached search
+   * of the environment with the one `INCR` it already performs, and
+   * `remember`'s `setIfGeneration` closes the same lost-update race for a
+   * search that it closes for a listing.
+   *
+   * `q` goes in **exactly as it was parsed** — trimmed, and nothing else. It
+   * is tempting to collapse whitespace and lower-case it so two spellings of
+   * one question share an entry, and it is wrong twice over. Inside a quoted
+   * phrase the spacing is part of the question: `"revalidate webhook"` and
+   * `"revalidate  webhook"` are different questions to Mongo, and one entry
+   * would answer both with whichever was asked first. And the cached payload
+   * echoes the caller's own `q` back in `_meta`, so an entry shared across
+   * spellings hands one caller another caller's spelling of their question.
+   * Case is left alone for the second reason alone — Mongo's text search is
+   * case-insensitive, so two casings do cost two entries for one answer, and
+   * that is the price of `_meta.q` meaning what it says.
+   *
+   * It is the last segment because it is the only one that may contain a colon.
+   */
+  async searchKey(
+    projectId: string,
+    envId: string,
+    locale: string,
+    prefix: string,
+    tags: string[],
+    limit: number,
+    offset: number,
+    q: string,
+  ): Promise<string> {
+    const generation = await this.generation(envId)
+    return `s1:${projectId}:${envId}:${generation}:${locale}:${prefix}:${tags.join(
+      ',',
+    )}:${limit}:${offset}:${q}`
+  }
+
   /** Retires every listing of the environment at once. */
   async bumpGeneration(envId: string): Promise<void> {
     await this.redis.incr(`gen:${envId}`)

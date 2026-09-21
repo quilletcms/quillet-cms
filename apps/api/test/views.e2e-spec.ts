@@ -3,7 +3,11 @@ import request from 'supertest'
 import { z, type ZodType } from 'zod'
 import { assetPageSchema, assetViewSchema } from '../src/assets/views.schema'
 import { authOptionsViewSchema, meViewSchema } from '../src/auth/views.schema'
-import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
+import {
+  deliveryListViewSchema,
+  resolvedDocumentSchema,
+  searchResultSchema,
+} from '../src/delivery/views.schema'
 import {
   documentPageSchema,
   documentViewSchema,
@@ -21,6 +25,7 @@ import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
+import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
   createdWebhookViewSchema,
@@ -334,6 +339,22 @@ describe('the documented response shapes', () => {
     const listing = await published.list({ prefix: 'docs/', depth: 2 })
     expect(listing.status).toBe(200)
     expectMatches(deliveryListViewSchema, listing.body)
+
+    // A query that matches the page this block has just published, so the
+    // answer carries at least one hit — a `hits: []` would check half the
+    // shape.
+    const found = await published.search({ q: 'intro' })
+    expect(found.status).toBe(200)
+    expect(found.body.hits.length).toBeGreaterThan(0)
+    expectMatches(searchResultSchema, found.body)
+  })
+
+  it('answers the rebuild as `SearchReindexView` describes', async () => {
+    const rebuilt = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/envs/prod/search/reindex`)
+      .set('Cookie', owner.cookie)
+    expect(rebuilt.status).toBe(200)
+    expectMatches(searchReindexViewSchema, rebuilt.body)
   })
 
   it('answers asset routes as `AssetView` and `AssetPage` describe', async () => {

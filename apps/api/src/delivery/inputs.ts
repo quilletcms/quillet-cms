@@ -16,6 +16,19 @@ import type { ProjectDocument } from '../projects/schemas/project.schema'
 /** The heading on a 422 from the delivery API. */
 export const COULD_NOT_READ = 'Could not read the content.'
 export const COULD_NOT_LIST = 'Could not list the content.'
+export const COULD_NOT_SEARCH = 'Could not search the content.'
+
+/** What a search asking for a draft or an instant is told (§6.5). */
+export const SEARCH_ONLY_PUBLISHED = 'Search covers published content only.'
+
+/** The most results one request may ask for. */
+export const MAX_SEARCH_LIMIT = 50
+
+/** How far into the ranking a caller may reach at all (§6.2). */
+export const MAX_SEARCH_REACH = 200
+
+/** How many characters a query may be, after trimming. */
+const MAX_QUERY_LENGTH = 200
 
 /** What a request asking for both a preview and an instant is told (§6). */
 export const BOTH_PREVIEW_AND_AT = 'Choose a preview or an instant, not both.'
@@ -75,6 +88,19 @@ export type ListQuery = {
   at: Date | null
   /** The preview token as it was given, unverified — or `null` for a published listing. */
   preview: string | null
+}
+
+/** What the search endpoint accepts, once every parameter is settled. */
+export type SearchQuery = {
+  /** Trimmed, 1 to 200 characters, and passed to Mongo as a **value** (§11). */
+  q: string
+  locale: string
+  /** Slash-terminated, or `''` for the whole environment. */
+  prefix: string
+  /** Lowercased, deduplicated and sorted, so two spellings share a cache entry. */
+  tags: string[]
+  limit: number
+  offset: number
 }
 
 /**
@@ -151,6 +177,65 @@ export const listQuerySchema = z.object({
     .meta({ description: `How many levels below the prefix to reach: 1 to ${MAX_DEPTH}.` }),
 })
 
+export const searchQuerySchema = z.object({
+  // Not `.optional()`, unlike every other parameter here: the route refuses a
+  // request without it, so a contract that called it optional would describe a
+  // call that cannot succeed. The message is the one §6.1 names, because a
+  // missing `q` reaches zod rather than the check below.
+  // `.max` here as well as on the trimmed `q` below, with the same sentence:
+  // this one is what publishes `maxLength` in the contract, and the handler's
+  // is the one that measures the string a search actually runs on.
+  q: z
+    .string('Enter something to search for.')
+    .trim()
+    .max(MAX_QUERY_LENGTH, `Use at most ${MAX_QUERY_LENGTH} characters.`)
+    .meta({
+      description:
+        'What to search for. Mongo’s own grammar works inside it — `"a phrase"` and ' +
+        '`-excluded` — and it is never read as a regular expression. 1 to 200 characters.',
+    }),
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'The locale to search in. Defaults to the project’s default.' }),
+  prefix: z
+    .string()
+    .optional()
+    .meta({ description: 'A slash-terminated folder path: only documents under it.' }),
+  tags: z
+    .string()
+    .optional()
+    .meta({ description: 'Comma-separated. A document must carry every one of them.' }),
+  preview: z
+    .string()
+    .optional()
+    .meta({ description: 'Refused: search covers published content only.' }),
+  at: z
+    .string()
+    .optional()
+    .meta({ description: 'Refused: the index stores one state, the present.' }),
+  limit: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? 10 : Number(value)))
+    .refine(
+      (value) => Number.isInteger(value) && value >= 1 && value <= MAX_SEARCH_LIMIT,
+      `Ask for between 1 and ${MAX_SEARCH_LIMIT} results.`,
+    )
+    .meta({ description: `How many results to answer: 1 to ${MAX_SEARCH_LIMIT}, 10 by default.` }),
+  offset: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? 0 : Number(value)))
+    .refine(
+      (value) => Number.isInteger(value) && value >= 0,
+      `Search reaches the first ${MAX_SEARCH_REACH} results.`,
+    )
+    .meta({
+      description: `Where to start, 0-based. \`offset + limit\` may not exceed ${MAX_SEARCH_REACH}.`,
+    }),
+})
+
 /** `?locale=&at=`, checked against the project. */
 export function parseContentQuery(project: ProjectDocument, raw: unknown): ContentQuery {
   const parsed = contentQuerySchema.safeParse(raw)
@@ -184,6 +269,68 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
     tags: parseTags(parsed.data.tags, COULD_NOT_LIST),
     at,
     preview,
+  }
+}
+
+/** `?q=&locale=&prefix=&tags=&limit=&offset=`, checked against the project. */
+export function parseSearchQuery(project: ProjectDocument, raw: unknown): SearchQuery {
+  // Before anything else the query says — and before it is even parsed, so a
+  // request that is wrong in two ways is told this first. A token that opens
+  // one document's draft is not a licence to search every draft in the
+  // environment, and "what was live at an instant" is a question an index that
+  // stores only the present cannot answer without lying: neither is a
+  // parameter to be corrected alongside a bad `limit`, it is a question this
+  // route does not answer.
+  //
+  // Read off the raw query rather than off a parsed one for that reason, and
+  // so a repeated `?preview=a&preview=b` — which Express hands over as an
+  // array — gets this sentence rather than a type complaint. An *empty*
+  // parameter is read as absent, exactly as `parseToken` and `parseAt` read it
+  // on the other two routes: a client assembling a query string from optional
+  // values writes the parameter for a value it does not have.
+  const given = raw as Record<string, unknown> | null | undefined
+  for (const name of ['preview', 'at'] as const) {
+    const value = given?.[name]
+    if (value !== undefined && value !== '') {
+      throw new FieldValidationException({ [name]: SEARCH_ONLY_PUBLISHED }, COULD_NOT_SEARCH)
+    }
+  }
+
+  const parsed = searchQuerySchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SEARCH)
+  }
+
+  const q = parsed.data.q.trim()
+  if (q === '') {
+    throw new FieldValidationException({ q: 'Enter something to search for.' }, COULD_NOT_SEARCH)
+  }
+  if (q.length > MAX_QUERY_LENGTH) {
+    throw new FieldValidationException(
+      { q: `Use at most ${MAX_QUERY_LENGTH} characters.` },
+      COULD_NOT_SEARCH,
+    )
+  }
+  // Two fields related to each other, which zod cannot express on either one:
+  // keyed on `offset`, because `limit` is the parameter a caller meant and
+  // `offset` is the one they have to move.
+  if (parsed.data.offset + parsed.data.limit > MAX_SEARCH_REACH) {
+    throw new FieldValidationException(
+      { offset: `Search reaches the first ${MAX_SEARCH_REACH} results.` },
+      COULD_NOT_SEARCH,
+    )
+  }
+
+  return {
+    q,
+    locale: resolveLocale(project, parsed.data.locale, COULD_NOT_SEARCH),
+    // The same grammar `list` uses, shared rather than restated: `_index` and
+    // `_schemas/…` have no entries at all, so `?prefix=_schemas/` is a
+    // well-formed question with an empty answer, exactly as it is there.
+    prefix: parsePrefix(parsed.data.prefix),
+    tags: parseTags(parsed.data.tags, COULD_NOT_SEARCH),
+    limit: parsed.data.limit,
+    offset: parsed.data.offset,
   }
 }
 

@@ -137,6 +137,13 @@ export type HandlerState = {
    * without one, and nothing here has a minute to wait.
    */
   previewMintsLeft: number
+  /**
+   * Rebuilds left in the hour (API §5.5 caps it at five per *environment*). A
+   * count rather than a clock: the 429 is reachable from a test without one.
+   */
+  reindexLeft: number
+  /** What the next rebuild answers, so a test can assert on the sentence it produces. */
+  reindexed: { documents: number; entries: number }
 }
 
 /** The folders that hand their json documents a schema, in the seeded world. */
@@ -346,6 +353,8 @@ function seed(): HandlerState {
     deliveries: new Map([[webhook.id, log]]),
     testEventsLeft: 10,
     previewMintsLeft: 30,
+    reindexLeft: 5,
+    reindexed: { documents: 3, entries: 7 },
   }
 }
 

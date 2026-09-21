@@ -22,6 +22,7 @@ import { environmentKey, environmentName } from '../environments/environment-key
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
+import { assertSearchSetting } from './search-setting'
 import { toProjectView, type ProjectLimits, type ProjectView } from './views'
 
 // A language and a region, and nothing else: `en-US`, `uk-UA`, `es-419` (a
@@ -175,7 +176,10 @@ export class ProjectsController {
       '`defaultEnvironment` names the one that carries `isDefault` and defaults to the ' +
       'first in the list; naming one that is not listed is a 422 on `defaultEnvironment`. ' +
       '`settings` is opaque to the API and capped at 64 KB serialised; a larger one is ' +
-      'a 422 on `settings`.',
+      'a 422 on `settings`. One key inside it is reserved: `settings.search` must be ' +
+      '`{ "enabled": boolean }` when present, and controls whether the delivery API ' +
+      'answers searches for this project. It defaults to **on**. Turning it off deletes ' +
+      'the project’s search index; turning it back on rebuilds it in the background.',
     auth: [SESSION_AUTH],
     body: createProjectSchema,
     status: 201,
@@ -188,6 +192,7 @@ export class ProjectsController {
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the project.')
     }
+    assertSearchSetting(parsed.data.settings, 'Could not create the project.')
     const project = await this.projects.create(userIdOf(req), parsed.data)
     // The creator is its owner: that is what `create` grants, in the same
     // transaction that makes the project.
@@ -262,7 +267,12 @@ export class ProjectsController {
       'exists only in the default locale and cannot be prepared at the new one: that is ' +
       'a migration rather than a form field. A project with no bindings moves freely. ' +
       '`settings` is opaque to the API and capped at 64 KB serialised; a larger one ' +
-      'is a 422 on `settings`.',
+      'is a 422 on `settings`. One key inside it is reserved: `settings.search` must be ' +
+      '`{ "enabled": boolean }` when present, and controls whether the delivery API ' +
+      'answers searches for this project. It defaults to **on**. Turning it off deletes ' +
+      'the project’s search index; turning it back on rebuilds it in the background. ' +
+      'A `settings` write replaces the whole bag, so a `search` that is to be kept must ' +
+      'be sent with it.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: updateProjectSchema,
@@ -276,6 +286,7 @@ export class ProjectsController {
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not update the project.')
     }
+    assertSearchSetting(parsed.data.settings, 'Could not update the project.')
     const project = await this.projects.update(projectOf(req), parsed.data)
     // Only an owner reaches this route, and the guard loaded the membership
     // that says so.

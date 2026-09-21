@@ -299,7 +299,15 @@ describe('environment deletion', () => {
 
     // And the cache no longer holds an answer for it.
     expect(await testKeys(ctx.redis, `c:${project.id}:${stagingId}:*`)).toEqual([])
-    expect(Number(await ctx.redis.get(`gen:${stagingId}`))).toBe(generationBefore + 1)
+    // Two listeners answer this deletion, and both bump: `DeliveryInvalidation`
+    // retires the listings, and `SearchIndexListener` bumps again after its own
+    // write so the order the two run in cannot matter. So at least two, and
+    // `toBe` would be an assertion about that order rather than about what a
+    // reader depends on — which is that nothing cached under the old generation
+    // is addressable any more.
+    expect(Number(await ctx.redis.get(`gen:${stagingId}`))).toBeGreaterThanOrEqual(
+      generationBefore + 2,
+    )
   })
 
   it('deleting twice answers 404 the second time', async () => {
