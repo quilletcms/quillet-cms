@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
@@ -114,6 +114,47 @@ describe('the width of a Markdown document', () => {
 
     await userEvent.keyboard('{Escape}')
     expect(await screen.findByRole('button', { name: 'Expand' })).toHaveFocus()
+  })
+
+  /**
+   * `Escape` as it is actually pressed: with the caret in the text.
+   *
+   * A native event carrying `keyCode: 27`, because that is the number
+   * `prosemirror-view`'s `captureKeyDown` reads before calling
+   * `preventDefault()` on it — `user-event` sends `0`, so a test written with
+   * it cannot tell the shortcut this needs from the region listener that used
+   * to be relied on and that the view's own `preventDefault` silences.
+   */
+  const pressEscapeIn = (element: HTMLElement) =>
+    fireEvent.keyDown(element, { key: 'Escape', code: 'Escape', keyCode: 27, charCode: 27 })
+
+  it('collapses when Escape is pressed with the caret in the text', async () => {
+    await openMarkdownDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    const surface = screen.getByRole('textbox', { name: 'Document content' })
+    surface.focus()
+
+    pressEscapeIn(surface)
+
+    const expand = await screen.findByRole('button', { name: 'Expand' })
+    expect(expand).toHaveAttribute('aria-pressed', 'false')
+    expect(expand).toHaveFocus()
+    expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
+  })
+
+  it('leaves Escape alone in the text when there is no width to give back', async () => {
+    // The shortcut answers `false` when nothing is expanded, which is what
+    // lets the key fall through to whatever else would have had it.
+    await openMarkdownDocument()
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    surface.focus()
+
+    pressEscapeIn(surface)
+
+    expect(screen.getByRole('button', { name: 'Expand' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
+    // And it is not an edit either.
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('leaves Escape to whatever is open on top of the editor', async () => {

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  canonicalityOf,
   representabilityOf,
   unrepresentableNotice,
   type Representability,
@@ -137,12 +138,36 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
     [onChange, previousMode],
   )
 
+  // Which of this editor's own emissions these bytes are, if they are one.
+  // Read twice below: once to decide how dearly the answer about them has to
+  // be bought, and once by the opening test.
+  const echo = said.find((one) => one.body === value)
+
+  // A body Visual is holding *and wrote*, which is what a keystroke in Visual
+  // produces and nothing else does.
+  const ownVisualBody = previousMode === 'visual' && echo?.from === 'visual'
+
   // The body as it stands, asked once per body and asked here rather than in
   // the document below because both of them read it now: the opening test
   // needs it before the document is rendered, and the tab gate and the notice
-  // need it after. One `representabilityOf` per body either way — it is
-  // handed down rather than asked twice.
-  const live = useMemo(() => representabilityOf(value), [value])
+  // need it after. One call per body either way — it is handed down rather
+  // than asked twice.
+  //
+  // Two different calls, though, because two different questions are live.
+  // The full check renders the body twice — the round trip's output and the
+  // source — to answer whether Visual could hold it, and while Visual *is*
+  // holding it that answer is read by nobody: the tab gate is `null` from
+  // Visual by construction, and the opening test's third clause asks about a
+  // body the *other* surface wrote. What is still read is `canonical`, which
+  // is the round trip alone. So a keystroke in Visual pays for one parse and
+  // one serialisation rather than for those plus two more parses, which on a
+  // 40 KB document is the difference between a comfortable keystroke and a
+  // visibly slow one. Everything else — a body arriving from outside, a
+  // keystroke in Source, a document opening — still asks the whole question.
+  const live = useMemo(
+    () => (ownVisualBody ? canonicalityOf(value) : representabilityOf(value)),
+    [ownVisualBody, value],
+  )
 
   // Which opening this is: the document it was, the body as it stood on the
   // last render, and a count that makes every opening a new `key` even when
@@ -187,7 +212,6 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
     // Adjusting state while rendering, which React re-runs before it renders
     // any child — so nothing below ever sees a body from one document under
     // the key of another.
-    const echo = said.find((one) => one.body === value)
     const opening =
       identity !== opened.identity ||
       echo === undefined ||
@@ -297,6 +321,30 @@ function MarkdownDocument({
   // on a JSON document, where nothing is.
   const regionRef = useRef<HTMLDivElement>(null)
   const expandRef = useRef<HTMLButtonElement>(null)
+
+  /**
+   * The collapse itself, asked by whoever heard the key.
+   *
+   * Two things hear it, and they have to give the same answer. The listener
+   * below hears an `Escape` pressed on a tab, a toggle or the Source editor.
+   * It does **not** hear one pressed inside the visual surface:
+   * `prosemirror-view`'s `captureKeyDown` returns true for every `Escape` and
+   * the view then calls `preventDefault()`, so by the time this listener runs
+   * the guard that exists to leave a dismissable layer its own key reads the
+   * editor as having consumed it. So the surface is given this to call from a
+   * keyboard shortcut of its own, which runs *before* ProseMirror's capture.
+   *
+   * Answering `false` when nothing is expanded is what lets the shortcut fall
+   * through: `Escape` is not this editor's key unless there is a width to give
+   * back.
+   */
+  const collapse = useCallback(() => {
+    if (!expanded) return false
+    onExpandedChange(false)
+    expandRef.current?.focus()
+    return true
+  }, [expanded, onExpandedChange])
+
   useEffect(() => {
     if (!expanded) return
     const region = regionRef.current
@@ -306,12 +354,11 @@ function MarkdownDocument({
       // Read off the ref rather than the captured node so the answer is about
       // the region as it stands when the key is pressed.
       if (regionRef.current?.contains(window.document.activeElement) !== true) return
-      onExpandedChange(false)
-      expandRef.current?.focus()
+      collapse()
     }
     region.addEventListener('keydown', onKeyDown)
     return () => region.removeEventListener('keydown', onKeyDown)
-  }, [expanded, onExpandedChange])
+  }, [expanded, collapse])
 
   // Whether Visual could be entered *now* — the one thing the live body is
   // allowed to decide. The answer is asked of every body, because the note
@@ -398,6 +445,7 @@ function MarkdownDocument({
             readOnly={readOnly}
             label={label}
             slug={slug}
+            onEscape={collapse}
           />
         </Suspense>
       </TabsContent>

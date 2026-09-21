@@ -311,20 +311,22 @@ test.describe('Markdown authoring', () => {
       'true',
     )
 
-    // Escape pressed with the caret in the visual surface does *not* collapse,
-    // and this pins it rather than hiding it. `prosemirror-view`'s
-    // `captureKeyDown` returns true for Esc and the view then calls
-    // `preventDefault()` on every one of them, so the `defaultPrevented` guard
-    // — which is there so a dialog rendered in place keeps its own Escape —
-    // reads the editor as having consumed it. Nothing in jsdom can see this:
-    // it is the real view's own key handling. Recorded as a limitation of
-    // §3.3's Escape, not as the behaviour anybody wants.
+    // Escape with the caret in the text, which is where it is actually
+    // pressed. It reaches the surface's own keyboard shortcut before
+    // `prosemirror-view` calls `preventDefault()` on it, and the keyboard
+    // comes back to the button that took the width away.
     await contentBox(page).click()
     await page.keyboard.press('Escape')
-    await expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Expand' })).toBeFocused()
+    await expect(aside).toBeVisible()
 
-    // From anywhere else in the editor region it collapses and hands the
-    // keyboard back to the button that took the width away.
+    // And from anywhere else in the editor region, which is the listener
+    // rather than the shortcut: the same answer, asked by the other half.
+    await page.getByRole('button', { name: 'Expand' }).click()
+    await expect(page.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await page.getByRole('tab', { name: 'Source' }).click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Expand' })).toBeFocused()

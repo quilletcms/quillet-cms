@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Extension } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { MARKDOWN_EXTENSIONS } from '@/lib/markdown/extensions'
@@ -30,6 +31,18 @@ export interface MarkdownVisualProps {
   slug: string
   /** Attributes for the editing surface itself — `id`, `aria-describedby`. */
   contentAttributes?: Record<string, string>
+  /**
+   * What `Escape` means here, and whether it meant anything.
+   *
+   * The screen's, not this surface's: the only thing `Escape` does in a
+   * Markdown document is give the width back, and the width belongs to
+   * whoever is drawing the aside. It is taken as a callback rather than left
+   * to a listener outside because a key pressed inside a ProseMirror view
+   * never reaches one usefully — the view calls `preventDefault()` on every
+   * `Escape` — so the answer has to be given from a keyboard shortcut, which
+   * runs first. `false` means nothing was done and the key falls through.
+   */
+  onEscape?: () => boolean
 }
 
 /**
@@ -69,11 +82,35 @@ export function MarkdownVisual({
   label,
   slug,
   contentAttributes,
+  onEscape,
 }: MarkdownVisualProps) {
   // Everything this editor has emitted since something else last set its
   // content — the same bounded list, and the same reason, as the rich text
   // field's (`tiptap-surface.tsx`).
   const emitted = useRef<string[]>([])
+  // The current answer, for an extension built once and never rebuilt: a
+  // shortcut registered at mount would otherwise be holding the first render's
+  // idea of whether anything is expanded. Seeded rather than left empty, so
+  // the first press before any effect has run still reaches the right
+  // callback — the same "latest callback" the upload hook beside it keeps.
+  const escape = useRef(onEscape)
+  useEffect(() => {
+    escape.current = onEscape
+  })
+  /**
+   * `Escape`, asked of the screen before ProseMirror swallows it (§3.3).
+   *
+   * Created once — a new extension object per render would rebuild the whole
+   * editor — and reaching the current callback through the ref above. A
+   * `false` answer is a key this editor has no use for, and TipTap lets it
+   * fall through to everything that would have had it.
+   */
+  const [escapeShortcut] = useState(() =>
+    Extension.create({
+      name: 'quilletEscapeCollapse',
+      addKeyboardShortcuts: () => ({ Escape: () => escape.current?.() ?? false }),
+    }),
+  )
   // The bytes this editor last agreed with: what it was given, or what it last
   // reported. The second of the three no-op rules compares against it.
   const last = useRef(value)
@@ -90,7 +127,7 @@ export function MarkdownVisual({
   // every paste the way it would have without any of this.
   const images = useRef<ImagePaste['handlers'] | null>(null)
   const editor = useEditor({
-    extensions: [...MARKDOWN_EXTENSIONS, MarkdownIO],
+    extensions: [...MARKDOWN_EXTENSIONS, MarkdownIO, escapeShortcut],
     content: opening,
     editable: !readOnly,
     editorProps: {
