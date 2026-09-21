@@ -232,4 +232,22 @@ describe('SearchIndexService', () => {
     await index.dropProject(projectId)
     expect(await entries.countDocuments({ projectId })).toBe(0)
   })
+
+  it('builds the text index and the identity index, and no others', async () => {
+    // Two indexes and no more (§3.2). `{ projectId, envId, key }` would be a
+    // strict prefix of the identity index, and nothing queries `folders`
+    // except beside a `$text`, which the text index serves.
+    const built = await entries.collection.indexes()
+    const names = built.map((index) => index.name).sort()
+    expect(names).toEqual(['_id_', 'projectId_1_envId_1_key_1_locale_1_sectionId_1', 'search_text'])
+
+    const identity = built.find(
+      (index) => index.name === 'projectId_1_envId_1_key_1_locale_1_sectionId_1',
+    )
+    expect(identity?.unique).toBe(true)
+
+    const text = built.find((index) => index.name === 'search_text')
+    expect(text?.weights).toEqual({ title: 10, heading: 5, text: 1 })
+    expect(text?.default_language).toBe('none')
+  })
 })

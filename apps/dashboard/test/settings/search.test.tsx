@@ -63,7 +63,12 @@ describe('/settings — search', () => {
   it('is not on screen for an editor, who cannot see the settings page at all', async () => {
     state.role = 'editor'
     await renderRoute('/p/acme/settings')
+    // The route resolved rather than erroring or hanging: the editor is shown
+    // the owner gate, which is the settings page for anybody who is not one.
     expect(await screen.findByText('Only an owner can change this')).toBeVisible()
+    expect(screen.getByText(/The project's name and locales are set by its owners/)).toBeVisible()
+    // And neither half of the panel is anywhere on it.
+    expect(screen.queryByRole('checkbox', { name: copy.search.label })).toBeNull()
     expect(screen.queryByRole('button', { name: copy.search.rebuild })).toBeNull()
   })
 })

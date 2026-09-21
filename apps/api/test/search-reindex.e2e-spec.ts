@@ -56,10 +56,8 @@ describe('the search toggle and the rebuild route', () => {
       env: 'prod',
     })
     read = delivery(app, slug, 'prod', basicAuth(key.keyId, key.secret))
-    cliAuth = basicAuth(
-      (await createKey(app, cookie, slug, { kind: 'cli' })).keyId,
-      'irrelevant-but-parsed',
-    )
+    const cli = await createKey(app, cookie, slug, { kind: 'cli' })
+    cliAuth = basicAuth(cli.keyId, cli.secret)
   })
 
   const reindex = () =>
@@ -135,6 +133,29 @@ describe('the search toggle and the rebuild route', () => {
     expect(swept.body).toEqual({ documents: 0, entries: 0 })
   })
 
+  it('counts a two-locale page as one document and two entries', async () => {
+    const other = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
+    const both = docs(app, cookie, other.slug, 'prod')
+    for (const [locale, body] of [
+      ['en-US', '# Intro\n\nA unicorn.'],
+      ['de-DE', '# Einleitung\n\nEin Einhorn.'],
+    ] as const) {
+      await both.put('docs/intro', locale, { type: 'md', content: body }).expect(200)
+      await both.publish([{ key: 'docs/intro', locale }]).expect(200)
+    }
+
+    const rebuilt = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${other.slug}/envs/prod/search/reindex`)
+      .set('Cookie', cookie)
+      .expect(200)
+    // One document, two translations: `documents` counts distinct keys and
+    // `entries` is where the translations show up.
+    expect(rebuilt.body).toEqual({ documents: 1, entries: 2 })
+  })
+
   it('is owners only, and is not a route a key may reach', async () => {
     const editor = await registerAndLogin(app)
     await request(app.getHttpServer())
@@ -144,8 +165,9 @@ describe('the search toggle and the rebuild route', () => {
       .expect(201)
 
     await reindex().set('Cookie', editor.cookie).expect(403)
-    // An API key never holds the owner role, whatever its scopes.
-    await reindex().set('Authorization', cliAuth).expect(401)
+    // An API key never holds the owner role, whatever its scopes — and this
+    // one authenticates, so the refusal is the role's 403, not a 401.
+    await reindex().set('Authorization', cliAuth).expect(403)
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${slug}/envs/nope/search/reindex`)
       .set('Cookie', cookie)

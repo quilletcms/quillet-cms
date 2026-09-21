@@ -153,6 +153,30 @@ describe('the delivery search route', () => {
     expect((await read.search({ q: 'unicorn' }).expect(200)).body.total).toBe(1)
   })
 
+  it('stops the fallback at a published translation the editor hid from search', async () => {
+    await page('docs/intro', '# Intro\n\nA unicorn lives here.')
+    await page('docs/intro', '# Einleitung\n\nHier wohnt ein Pferd.', { locale: 'de-DE' })
+
+    // The German page stays published — only its `searchable` goes false, so
+    // it leaves the index while delivery keeps serving it.
+    await content
+      .put('docs/intro', 'de-DE', {
+        type: 'md',
+        content: '# Einleitung\n\nHier wohnt ein Pferd.',
+        searchable: false,
+      })
+      .expect(200)
+
+    // Neither locale answers the German reader: the English hit must not
+    // survive, because clicking it serves the German page the editor hid.
+    expect((await read.search({ q: 'unicorn', locale: 'de-DE' }).expect(200)).body.hits).toEqual([])
+    expect((await read.search({ q: 'Pferd', locale: 'de-DE' }).expect(200)).body.hits).toEqual([])
+    // The English reader still has their own page.
+    const english = await read.search({ q: 'unicorn' }).expect(200)
+    expect(english.body.total).toBe(1)
+    expect(english.body.hits[0]).toMatchObject({ key: 'docs/intro', locale: 'en-US' })
+  })
+
   it('filters by prefix and by tags, and answers nothing under _schemas/', async () => {
     await page('docs/guides/intro', '# Intro\n\nA unicorn.', { tags: ['guide', 'beta'] })
     await page('docs/reference/api', '# API\n\nA unicorn.', { tags: ['reference'] })
