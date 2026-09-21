@@ -268,6 +268,18 @@ describe('RenderedPreview', () => {
     })
   })
 
+  it('previews a Markdown body sanitised, so a `javascript:` link is not one', () => {
+    // The same pipeline the editor's own preview runs (`markdown-editor.tsx`)
+    // and the same one the SDK's `renderMarkdown` runs: a link the site will
+    // strip must not be a working link on the one screen whose job is to say
+    // what the reader will see.
+    const { container } = draw([field({ kind: 'string', name: 'body', widget: 'markdown' })], {
+      body: '[click](javascript:alert(1))',
+    })
+    expect(screen.getByText('click').closest('a')).not.toHaveAttribute('href')
+    expect(container.querySelector('.qp-prose')).not.toBeNull()
+  })
+
   it('draws a file asset as a chip named for the field, never an `<img>`', async () => {
     const asset = fx.storedAsset({ mime: 'application/zip', name: 'archive.zip' })
     state.assets.push(asset)

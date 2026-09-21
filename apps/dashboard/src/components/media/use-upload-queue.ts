@@ -87,6 +87,24 @@ interface Options {
   slug: string
   /** Every file that landed — new or already here — as it lands. */
   onUploaded?: (asset: AssetView, existed: boolean) => void
+  /**
+   * A visibility the caller has already decided, which is therefore not a
+   * question this queue may ask.
+   *
+   * It exists for the one answer the visibility mismatch offers: "use the file
+   * the project already has". That file is, by construction, the file with the
+   * *other* visibility — so for a caller pinned to `public` it is a private
+   * file, and handing one back would be this queue quietly answering a
+   * question with the one answer the caller said was not allowed. A Markdown
+   * body holding a private file's signed URL works until the signature
+   * expires, which is the failure the pin exists to prevent (§3.2).
+   *
+   * So a mismatch is a refusal here rather than a decision: the row fails with
+   * the API's own sentence followed by `copy.privateNotInMarkdown`, carries no
+   * `existing`, and therefore offers no button. Without the option the mismatch is what it has always been —
+   * the Media page and the form field's picker still ask.
+   */
+  lockVisibility?: 'public'
 }
 
 /**
@@ -110,7 +128,7 @@ interface Options {
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({ slug, onUploaded }: Options) {
+export function useUploadQueue({ slug, onUploaded, lockVisibility }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -176,13 +194,34 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
         // The bytes are already in the project, with the other visibility, and
         // this upload named the one it wanted. Nothing went wrong, so the row
         // stops and asks rather than failing: `useExisting` below is the yes.
+        //
+        // Unless the caller pinned the visibility, in which case there is
+        // nothing to ask: the file the project already holds is the one with
+        // the other visibility, and that is exactly the file the pin rules
+        // out. The row fails, in the sentence that says why, and carries no
+        // `existing` — so the panel draws no offer to take it.
         if (isApiError(error) && error.visibilityMismatch !== null) {
-          patch(row.id, {
-            status: 'mismatch',
-            message: error.message,
-            retryable: false,
-            existing: error.visibilityMismatch.asset,
-          })
+          patch(
+            row.id,
+            lockVisibility === undefined
+              ? {
+                  status: 'mismatch',
+                  message: error.message,
+                  retryable: false,
+                  existing: error.visibilityMismatch.asset,
+                }
+              : {
+                  // Both halves: the API's sentence names the file and the
+                  // visibility it already has, which is the fact somebody
+                  // needs to go and change, and the rule after it says why
+                  // that matters here. The rule alone would read as a refusal
+                  // of the file they picked rather than of the one the
+                  // project already holds.
+                  status: 'failed',
+                  message: `${error.message} ${copy.privateNotInMarkdown}`,
+                  retryable: false,
+                },
+          )
           pump()
           return
         }
@@ -248,6 +287,10 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
 
   /** The person chose the file the project already holds: the row is done, as a dedup is. */
   function useExisting(id: string) {
+    // Belt to the braces above: with a pinned visibility no row ever reaches
+    // `mismatch`, and this says out loud that the answer is not available
+    // rather than leaving it to that being true.
+    if (lockVisibility !== undefined) return
     const row = queue.current.find((row) => row.id === id)
     if (!row || row.status !== 'mismatch' || !row.existing) return
     patch(id, { status: 'duplicate', progress: 100, message: null })
@@ -263,32 +306,37 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
     }
   }, [])
 
-  /**
-   * What the live region says (spec §9.2), including the rows that will never
-   * reach the numerator.
-   *
-   * "3 of 5 uploaded" is the spec's sentence and stays the first half of it.
-   * On its own it was a count of successes read as a count of progress: a
-   * rate-limited row alone in the panel said "0 of 1 uploaded" with a Retry
-   * beside it, and a drop of five with four refusals sat at "1 of 5 uploaded"
-   * for ever — which, to somebody who only hears this line, is four files
-   * still going up. The refusals are named rather than taken out of the
-   * denominator: five files were dropped, and five is what happened.
-   */
+  return { rows, add, dismiss, retry, useExisting, summary: uploadSummary(rows) }
+}
+
+/**
+ * What the live region says (spec §9.2), including the rows that will never
+ * reach the numerator.
+ *
+ * "3 of 5 uploaded" is the spec's sentence and stays the first half of it.
+ * On its own it was a count of successes read as a count of progress: a
+ * rate-limited row alone in the panel said "0 of 1 uploaded" with a Retry
+ * beside it, and a drop of five with four refusals sat at "1 of 5 uploaded"
+ * for ever — which, to somebody who only hears this line, is four files
+ * still going up. The refusals are named rather than taken out of the
+ * denominator: five files were dropped, and five is what happened.
+ *
+ * Taken out of the hook because the Markdown editor draws a panel over rows
+ * this queue never saw — the files a client check refused before a byte went
+ * up — and one panel counting its rows in two different sentences is how "2 of
+ * 3" and "2 of 2" come to sit above the same three files.
+ */
+export function uploadSummary(rows: UploadRow[]): string {
+  if (rows.length === 0) return ''
   const finished = rows.filter((row) => row.status === 'done' || row.status === 'duplicate').length
   const failed = rows.filter((row) => row.status === 'failed').length
   // Counted apart from the failures, because they are the opposite thing: a
   // failed row is over and a waiting one is not, and somebody who only hears
   // this line has to know there is something left for them to do.
   const waiting = rows.filter((row) => row.status === 'mismatch').length
-  const summary =
-    rows.length === 0
-      ? ''
-      : `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}${
-          waiting === 0 ? '' : `, ${waiting} need${waiting === 1 ? 's' : ''} a decision`
-        }`
-
-  return { rows, add, dismiss, retry, useExisting, summary }
+  return `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}${
+    waiting === 0 ? '' : `, ${waiting} need${waiting === 1 ? 's' : ''} a decision`
+  }`
 }
 
 /** The sentence for a failed row, and whether a Retry is worth offering. */

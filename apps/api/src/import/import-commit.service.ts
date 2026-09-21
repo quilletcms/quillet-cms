@@ -5,6 +5,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { assetIdsOf, collectAssetReferences } from '../assets/asset-references'
+import { AssetUrls } from '../assets/asset-urls'
+import { collectMarkdownAssetReferences, MARKDOWN_TYPES } from '../assets/markdown-asset-references'
 import { AssetFoldersService } from '../assets/folders/asset-folders.service'
 import { normaliseFolderName } from '../assets/folders/folder-name'
 import {
@@ -163,6 +165,8 @@ export class ImportCommitService {
     @Inject(ASSET_STORE) private readonly store: AssetStore,
     private readonly imports: ImportsService,
     private readonly assetFolders: AssetFoldersService,
+    // For the Markdown walk: an imported `md` body names its images by URL.
+    private readonly assetUrls: AssetUrls,
     private readonly environments: EnvironmentsService,
     private readonly contentFolders: FoldersService,
     private readonly schemas: SchemasService,
@@ -681,6 +685,20 @@ export class ImportCommitService {
   }
 
   /**
+   * The ids `assets[]` holds for one restored body, by the walk its type asks
+   * for: a Markdown or text body names its files by URL (§6), a json one by
+   * `{ "$asset" }`. Derived here so an imported page's images are protected
+   * the moment the commit lands, rather than the next time somebody saves it.
+   */
+  private assetIdsIn(projectSlug: string, type: string, body: unknown): string[] {
+    return assetIdsOf(
+      MARKDOWN_TYPES.has(type)
+        ? collectMarkdownAssetReferences(body, this.assetUrls.matcherFor(projectSlug))
+        : collectAssetReferences(body),
+    )
+  }
+
+  /**
    * `refs`, `publishedRefs`, `assets`, `preview` and the binding stamp — the
    * body read a second way, for every row this environment has just gained.
    *
@@ -759,10 +777,12 @@ export class ImportCommitService {
               keyBindings.get(row.key) ?? NO_KEY_BINDING,
             ).effectiveSchema
 
-      // A schema document holds rules rather than content, and an md or text
-      // page holds no pointers at all: both derive nothing, exactly as a save
-      // derives nothing for them.
-      const derivable = archived.type === 'json' && !row.key.startsWith(SCHEMAS_PREFIX)
+      // A schema document holds rules rather than content: it derives nothing,
+      // exactly as a save derives nothing for it. An md or text page has no
+      // refs, links or preview either — but it does name assets, by URL, so
+      // `assets` below is asked of every body that is not a schema (§6).
+      const isSchema = row.key.startsWith(SCHEMAS_PREFIX)
+      const derivable = archived.type === 'json' && !isSchema
       const links =
         derivable && effective !== null
           ? await this.schemas.linkPaths(scope, effective, 'current', { session, cache })
@@ -786,7 +806,9 @@ export class ImportCommitService {
               // lists the moment a publish pointer is not at the head — which
               // is the case this route exists to be able to restore.
               publishedRefs: live ? refsOf(bodyOf(live)) : [],
-              assets: derivable ? assetIdsOf(collectAssetReferences(bodyOf(newest))) : [],
+              assets: isSchema
+                ? []
+                : this.assetIdsIn(ctx.project.slug, archived.type, bodyOf(newest)),
               preview:
                 derivable && effective !== null
                   ? previewOf(

@@ -203,6 +203,11 @@ export function DocumentEditor({
   const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
   const narrow = useMediaQuery(NARROW)
 
+  // Whether the content column has taken the whole width (§3.3). Per session
+  // and not stored: it is a thing somebody does to look at one document more
+  // closely, not a preference about how the editor opens.
+  const [expanded, setExpanded] = useState(false)
+
   // The click-through between the form and the preview: which block
   // a click in the preview last pointed the form at, and which block a hover
   // on the form is pointing the preview at. Held here, the one ancestor both
@@ -246,6 +251,11 @@ export function DocumentEditor({
       onValidity={draft.onValidity}
       diagnostics={problems}
       onEditorReady={onEditorReady}
+      slug={slug}
+      documentKey={doc.key}
+      locale={doc.locale}
+      expanded={expanded}
+      onExpandedChange={setExpanded}
       tools={
         // Any json document that can hold content — which is every one of them
         // but a schema, where the API refuses a `$asset` outright (§8.1). A
@@ -609,7 +619,16 @@ export function DocumentEditor({
           send the next three seconds of keystrokes nowhere. */}
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
-      <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      {/* Expanded, the grid drops the 320px track rather than narrowing it.
+          Below the breakpoint there is no second column to give up, so the
+          two class lists are the same there and the toggle changes nothing. */}
+      <div
+        className={
+          expanded
+            ? 'grid min-h-0 flex-1 gap-6'
+            : 'grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]'
+        }
+      >
         {/* In place of the editor and the preview, and not of the aside: the
             history, the translations and the metadata form are all still worth
             reading while a conflict is being resolved — and the form is where
@@ -666,7 +685,20 @@ export function DocumentEditor({
             below have in common, and is for the reader who navigates by
             them: on screen the panels' own headings already do the job —
             and those are one level down, so the outline nests them here. */}
-        <aside aria-labelledby={asideId} className="flex min-w-0 flex-col gap-4">
+        {/* Hidden while expanded, never unmounted. What is in here is a form
+            somebody may be halfway through: unmounting it would throw away a
+            title being typed and tell the unsaved guard the document was
+            clean again, so Expand would quietly discard work. `hidden` is
+            what takes the column out of the tab order and out of the
+            accessibility tree — a landmark left visible-to-assistive-tech at
+            nought pixels is one a screen reader still walks into — and the
+            class beside it is what makes `display: none` win over `flex`,
+            which is a plain class of the same specificity. */}
+        <aside
+          aria-labelledby={asideId}
+          hidden={expanded}
+          className={expanded ? 'hidden' : 'flex min-w-0 flex-col gap-4'}
+        >
           <h2 id={asideId} className="sr-only">
             About this document
           </h2>

@@ -3,13 +3,15 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeSanitize from 'rehype-sanitize'
+import { cn } from 'cn'
 import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { useIsDark } from '@/lib/theme'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
 
-interface MarkdownEditorProps {
+export interface MarkdownEditorProps {
   value: string
   onChange: (value: string) => void
   /** Shown rather than edited — the default locale beside an untranslated one. */
@@ -27,9 +29,32 @@ interface MarkdownEditorProps {
    * through the editor rather than onto any wrapper here.
    */
   contentAttributes?: Record<string, string>
+  /**
+   * The rendered document alone, without the text beside it (§3.3).
+   *
+   * Only the wide layout has two panes to choose between: narrow is already
+   * tabs, and its Preview tab is this same thing by another route. Read rather
+   * than held here because the toggle belongs in the document editor's
+   * toolbar, above both of them.
+   */
+  previewOnly?: boolean
 }
 
-function Source({ value, onChange, readOnly, label, contentAttributes }: MarkdownEditorProps) {
+/**
+ * The Markdown of a document, as the text it is.
+ *
+ * Exported under its own name because it is now one of two ways to write the
+ * same body (§3.1): the visual editor's Source tab is this component and
+ * nothing else, so the escape hatch is the editor people already know rather
+ * than a second, thinner one written for the occasion.
+ */
+export function MarkdownSource({
+  value,
+  onChange,
+  readOnly,
+  label,
+  contentAttributes,
+}: MarkdownEditorProps) {
   const isDark = useIsDark()
   return (
     <CodeMirror
@@ -58,15 +83,25 @@ function Source({ value, onChange, readOnly, label, contentAttributes }: Markdow
  * Named and labelled rather than a bare `<div>`: it is a second copy of the
  * same document, and a screen reader moving through the page has to be able to
  * tell which of the two it has landed in.
+ *
+ * Sanitised with the default schema, which is the SDK's `renderMarkdown`
+ * pipeline and not a precaution: without it a `<script>` in a body previews
+ * here and vanishes on the site, so the one screen whose job is to say what
+ * the reader will see would be the one screen that lies about it.
  */
-function Preview({ value }: { value: string }) {
+function Preview({ value, className }: { value: string; className?: string }) {
   return (
     <div
       aria-label="Preview"
       role="region"
-      className="prose prose-sm dark:prose-invert h-full max-w-none overflow-auto rounded-lg border p-4"
+      className={cn(
+        'prose prose-sm prose-quillet dark:prose-invert h-full max-w-none overflow-auto rounded-lg border p-4',
+        className,
+      )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{value}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+        {value}
+      </ReactMarkdown>
     </div>
   )
 }
@@ -86,6 +121,7 @@ export function MarkdownEditor({
   readOnly,
   label,
   contentAttributes,
+  previewOnly = false,
 }: MarkdownEditorProps) {
   const narrow = useMediaQuery(NARROW)
 
@@ -99,7 +135,7 @@ export function MarkdownEditor({
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
         <TabsContent value="write" className="min-h-0">
-          <Source
+          <MarkdownSource
             value={value}
             onChange={onChange}
             readOnly={readOnly}
@@ -114,9 +150,14 @@ export function MarkdownEditor({
     )
   }
 
+  // The whole width, and the text not merely narrowed but gone: a pane half a
+  // screen wide is what the person just asked to stop looking at, and the one
+  // they are reading is a rendered page rather than a column of markup.
+  if (previewOnly) return <Preview value={value} className="min-h-0 flex-1" />
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
-      <Source
+      <MarkdownSource
         value={value}
         onChange={onChange}
         readOnly={readOnly}

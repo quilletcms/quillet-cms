@@ -74,4 +74,25 @@ export const copy = {
   setPreviewUrlFirst: 'Set a website preview URL in Settings › Environments.',
   /** The built-in pane, named apart from the website preview (spec §7). */
   contentPreview: 'Content preview',
+  /** What a body whose Markdown the Visual editor will renormalise is told (§3.1). */
+  markdownRespelling:
+    'Opening this in Visual will rewrite some Markdown spelling — list markers, emphasis, table padding — the first time you edit.',
+  /**
+   * What a private file in a Markdown image picker, and a private file's URL
+   * in a saved Markdown body, are both told (§3.2, §4).
+   *
+   * One sentence on both sides of the wire: the API refuses the save with
+   * exactly this, and a picker that refused with different words would read as
+   * a second, unrelated rule.
+   */
+  privateNotInMarkdown:
+    "Private files can't be used in Markdown; make it public or use a component field.",
+  /**
+   * Why **Image description** does nothing yet (§3.2).
+   *
+   * The control refuses with `aria-disabled` rather than `disabled` so it can
+   * be reached and say this; a refusal nobody can read is a control that is
+   * merely broken.
+   */
+  selectAPictureFirst: 'Select a picture first.',
 } as const

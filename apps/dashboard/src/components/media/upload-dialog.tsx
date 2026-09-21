@@ -39,6 +39,17 @@ export interface UploadDialogProps {
   maxBytes?: number
   /** Which widget is asking, for the refusal sentence when there is no `accept`. */
   widget?: FileWidget
+  /**
+   * A privacy this batch has no say in, because its caller has already
+   * answered it.
+   *
+   * One value, `public`, and no toggle: a Markdown body may only name a public
+   * file (§3.2), so the choice is not the writer's to make and a control
+   * offering it would be a control whose private half saves a body the API
+   * refuses. Everything else about the upload — the destination, the cap, the
+   * `accept`, the per-file alt, the refusals — is unchanged.
+   */
+  lockVisibility?: 'public'
   onConfirm: (items: QueuedUpload[]) => void
 }
 
@@ -88,13 +99,15 @@ function Body({
   accept,
   maxBytes,
   widget,
+  lockVisibility,
   onConfirm,
   onOpenChange,
 }: Omit<UploadDialogProps, 'open'>) {
   const cap = useAssetMaxBytes(slug)
   const [rows, setRows] = useState<Row[]>([])
   const [folderId, setFolderId] = useState<string | null>(defaultFolderId)
-  const [visibility, setVisibility] = useState<AssetVisibility>('public')
+  const [chosenVisibility, setVisibility] = useState<AssetVisibility>('public')
+  const visibility = lockVisibility ?? chosenVisibility
 
   const checked = rows.map((row) => ({
     row,
@@ -108,7 +121,11 @@ function Body({
     <>
       <DialogHeader>
         <DialogTitle>Upload files</DialogTitle>
-        <DialogDescription>Choose where these files go and how they are served.</DialogDescription>
+        <DialogDescription>
+          {lockVisibility === undefined
+            ? 'Choose where these files go and how they are served.'
+            : 'Choose where these files go. They are uploaded as public files, because a Markdown body can only use a public file.'}
+        </DialogDescription>
       </DialogHeader>
 
       {/* The drop surface is the whole body, not just the list: somebody
@@ -129,11 +146,16 @@ function Body({
               label="Destination folder"
             />
           </div>
-          <VisibilityToggle
-            id="upload-dialog-visibility"
-            value={visibility}
-            onChange={setVisibility}
-          />
+          {/* Absent rather than disabled: a control nobody may touch is one
+              more thing to read past, and the sentence above already says what
+              the answer is and why it is not being asked. */}
+          {lockVisibility === undefined ? (
+            <VisibilityToggle
+              id="upload-dialog-visibility"
+              value={visibility}
+              onChange={setVisibility}
+            />
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-2">
