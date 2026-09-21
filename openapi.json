@@ -9231,6 +9231,251 @@
         ]
       }
     },
+    "/d/v1/{project}/{env}/search": {
+      "get": {
+        "description": "The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`\"a phrase\"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it.",
+        "operationId": "delivery.search",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "prod"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "What to search for. Mongo’s own grammar works inside it — `\"a phrase\"` and `-excluded` — and it is never read as a regular expression. 1 to 200 characters.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "required": false,
+            "in": "query",
+            "description": "The locale to search in. Defaults to the project’s default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prefix",
+            "required": false,
+            "in": "query",
+            "description": "A slash-terminated folder path: only documents under it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated. A document must carry every one of them.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "Refused: search covers published content only.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "at",
+            "required": false,
+            "in": "query",
+            "description": "Refused: the index stores one state, the present.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "How many results to answer: 1 to 50, 10 by default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Where to start, 0-based. `offset + limit` may not exceed 200.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "One or more ETags this client already holds, or `*`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages that answer the question, and where in each.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResult"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Search published content",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "description": "Answers as long as the process is running, a graceful shutdown included: a failure here means \"restart this container\", which is the wrong answer for a pod that is draining on purpose. It deliberately touches no dependency either — a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted. Use `/readyz` to decide whether to send traffic.",
@@ -12394,6 +12639,93 @@
         ],
         "additionalProperties": false,
         "description": "Every schema this environment holds, in name order. The list a schema picker, a Schemas page and a reference target filter are all made of."
+      },
+      "SearchHit": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "heading": {
+            "nullable": true,
+            "type": "string"
+          },
+          "anchor": {
+            "nullable": true,
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "fallbackLocale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "heading",
+          "anchor",
+          "snippet",
+          "score",
+          "locale"
+        ],
+        "additionalProperties": false,
+        "description": "A hit names the document, the heading it was found under and that heading’s `anchor` — the fragment to append to the page’s URL. `heading` and `anchor` are null **together**, on a hit that is about the page as a whole. `snippet` is plain text with no markup at all: a site marks the terms itself, which is the only way the marking can match its own tokenisation. `score` is comparable within one answer and meaningless across two — sorting by it or showing it is using it right, thresholding on it is not. `locale` is the locale the text was *written* in; `fallbackLocale` is present only when that is the project’s default rather than the locale asked for."
+      },
+      "SearchResult": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "_meta": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              },
+              "offset": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "q",
+              "locale",
+              "limit",
+              "offset"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "hits",
+          "total",
+          "_meta"
+        ],
+        "additionalProperties": false,
+        "description": "The published pages that answer a question, best first. `total` is the size of a **200-entry window per locale**, not of the whole match set: there is no deep paging, and `total` is exact for everything a caller can reach."
       },
       "ServiceUnavailable": {
         "type": "object",

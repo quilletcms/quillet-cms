@@ -124,6 +124,35 @@ export class DeliveryCacheService {
     return `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
   }
 
+  /**
+   * Where one search answer lives.
+   *
+   * Every parameter that changes the answer is in it, and the environment's
+   * generation is the third segment — so a publish retires every cached search
+   * of the environment with the one `INCR` it already performs, and
+   * `remember`'s `setIfGeneration` closes the same lost-update race for a
+   * search that it closes for a listing.
+   *
+   * `q` is **normalised** into the key — trimmed, whitespace collapsed,
+   * lower-cased — so two spellings of one question are one entry. It is the
+   * last segment because it is the only one that may contain a colon.
+   */
+  async searchKey(
+    projectId: string,
+    envId: string,
+    locale: string,
+    prefix: string,
+    tags: string[],
+    limit: number,
+    offset: number,
+    q: string,
+  ): Promise<string> {
+    const generation = await this.generation(envId)
+    return `s1:${projectId}:${envId}:${generation}:${locale}:${prefix}:${tags.join(
+      ',',
+    )}:${limit}:${offset}:${normaliseQuery(q)}`
+  }
+
   /** Retires every listing of the environment at once. */
   async bumpGeneration(envId: string): Promise<void> {
     await this.redis.incr(`gen:${envId}`)
@@ -439,4 +468,15 @@ export class DeliveryCacheService {
  */
 function contentPattern(projectId: string, envId: string, key: string): string {
   return `c:${projectId}:${envId}:${key}:*`
+}
+
+/**
+ * One question, however it was typed.
+ *
+ * Two readers asking "Promotion" and " promotion " are asking the same thing,
+ * and Mongo's text search is case-insensitive anyway — so caching them as two
+ * entries would be paying twice for one answer.
+ */
+export function normaliseQuery(q: string): string {
+  return q.trim().replace(/\s+/gu, ' ').toLowerCase()
 }

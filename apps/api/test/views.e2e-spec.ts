@@ -3,7 +3,11 @@ import request from 'supertest'
 import { z, type ZodType } from 'zod'
 import { assetPageSchema, assetViewSchema } from '../src/assets/views.schema'
 import { authOptionsViewSchema, meViewSchema } from '../src/auth/views.schema'
-import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
+import {
+  deliveryListViewSchema,
+  resolvedDocumentSchema,
+  searchResultSchema,
+} from '../src/delivery/views.schema'
 import {
   documentPageSchema,
   documentViewSchema,
@@ -334,6 +338,14 @@ describe('the documented response shapes', () => {
     const listing = await published.list({ prefix: 'docs/', depth: 2 })
     expect(listing.status).toBe(200)
     expectMatches(deliveryListViewSchema, listing.body)
+
+    // A query that matches the page this block has just published, so the
+    // answer carries at least one hit — a `hits: []` would check half the
+    // shape.
+    const found = await published.search({ q: 'intro' })
+    expect(found.status).toBe(200)
+    expect(found.body.hits.length).toBeGreaterThan(0)
+    expectMatches(searchResultSchema, found.body)
   })
 
   it('answers asset routes as `AssetView` and `AssetPage` describe', async () => {

@@ -10,12 +10,13 @@ import {
   type SearchEntryDocument,
 } from './schemas/search-entry.schema'
 import { SearchIndexService } from './search-index.service'
+import { SearchQueryService } from './search-query.service'
 
 /**
- * The index itself: the model, the write and (from Task 4) the read.
+ * The index itself: the model, the write and the read.
  *
  * Split from `SearchModule` for the reason `PreviewCoreModule` is split from
- * `PreviewModule`: `DeliveryModule` may gain the ability to *read* the index
+ * `PreviewModule`: `DeliveryModule` reaches the *read* of the index
  * without gaining the listener that writes it, the controller that rebuilds it
  * or the `AuthModule` behind that controller. It brings no route with it.
  *
@@ -30,8 +31,8 @@ import { SearchIndexService } from './search-index.service'
     AssetsModule,
     MongooseModule.forFeature([{ name: SearchEntry.name, schema: SearchEntrySchema }]),
   ],
-  providers: [SearchIndexService],
-  exports: [SearchIndexService, MongooseModule],
+  providers: [SearchIndexService, SearchQueryService],
+  exports: [SearchIndexService, SearchQueryService, MongooseModule],
 })
 export class SearchCoreModule implements OnApplicationBootstrap {
   constructor(

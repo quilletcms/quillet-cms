@@ -178,3 +178,47 @@ export const deliveryListViewSchema = z
       'published below it, and where each of those sits. Bodies are deliberately ' +
       'absent — a menu of a hundred pages would carry a hundred of them.',
   })
+
+/** `SearchHit`: one place in one published page that answers the question. */
+export const searchHitSchema = z
+  .strictObject({
+    key: z.string(),
+    title: z.string(),
+    heading: z.string().nullable(),
+    anchor: z.string().nullable(),
+    snippet: z.string(),
+    score: z.number(),
+    locale: z.string(),
+    fallbackLocale: z.string().optional(),
+  })
+  .meta({
+    description:
+      'A hit names the document, the heading it was found under and that heading’s ' +
+      '`anchor` — the fragment to append to the page’s URL. `heading` and `anchor` are ' +
+      'null **together**, on a hit that is about the page as a whole. `snippet` is plain ' +
+      'text with no markup at all: a site marks the terms itself, which is the only way ' +
+      'the marking can match its own tokenisation. `score` is comparable within one ' +
+      'answer and meaningless across two — sorting by it or showing it is using it ' +
+      'right, thresholding on it is not. `locale` is the locale the text was *written* ' +
+      'in; `fallbackLocale` is present only when that is the project’s default rather ' +
+      'than the locale asked for.',
+  })
+
+/** `SearchResult`: what `GET /search` answers. */
+export const searchResultSchema = z
+  .strictObject({
+    hits: z.array(searchHitSchema),
+    total: z.number(),
+    _meta: z.strictObject({
+      q: z.string(),
+      locale: z.string(),
+      limit: z.number(),
+      offset: z.number(),
+    }),
+  })
+  .meta({
+    description:
+      'The published pages that answer a question, best first. `total` is the size of a ' +
+      '**200-entry window per locale**, not of the whole match set: there is no deep ' +
+      'paging, and `total` is exact for everything a caller can reach.',
+  })
