@@ -124,8 +124,9 @@ SearchEntrySchema.index(
   { projectId: 1, envId: 1, key: 1, locale: 1, sectionId: 1 },
   { unique: true },
 )
-// Every entry of one key, in every locale: what an unpublish and a delete take.
-SearchEntrySchema.index({ projectId: 1, envId: 1, key: 1 })
-// Every entry under a folder: the subtree pass of §5.3, which must not be a
-// collection scan. For maintenance, not for reads.
-SearchEntrySchema.index({ projectId: 1, envId: 1, folders: 1 })
+// Two indexes and no more. `{ projectId, envId, key }` — every entry of one
+// key, which an unpublish and a delete take — is a strict prefix of the unique
+// one above and would be built twice for nothing. `{ projectId, envId,
+// folders }` is queried by nothing: the only `folders` predicate sits beside a
+// `$text`, and a text query is served by the text index whatever else is
+// indexed.

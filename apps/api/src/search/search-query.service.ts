@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import type { SearchQuery } from '../delivery/inputs'
 import type { SearchHitView, SearchResultView } from '../delivery/views'
 import { SEARCH_WINDOW } from './inputs'
@@ -35,6 +36,7 @@ type ScoredEntry = MergeCandidate & {
 export class SearchQueryService {
   constructor(
     @InjectModel(SearchEntry.name) private readonly entries: Model<SearchEntryDocument>,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
   ) {}
 
   /**
@@ -60,6 +62,13 @@ export class SearchQueryService {
     // Existence, not matching: a key whose translation exists but does not
     // match must not be answered with the default locale's text, because a
     // reader clicking that hit is served the translation.
+    //
+    // Asked of `documents`, not of the index: the question is whether delivery
+    // serves the translation, and it does so for a published row whether or
+    // not that row is `searchable`. Asking the index instead would let a
+    // translation the editor hid from search fall through to the default
+    // locale's hit — a reader sent to a page hidden from search, with a
+    // snippet in the wrong language.
     const candidates = [...new Set(fallback.map((hit) => hit.key))]
     const translated =
       candidates.length === 0
@@ -69,11 +78,13 @@ export class SearchQueryService {
             // it takes, and infers `string[]` from the schema — spelling
             // `distinct<string>` instead names the field type and leaves the
             // result `unknown[]`.
-            await this.entries.distinct('key', {
+            await this.documents.distinct('key', {
               projectId: new Types.ObjectId(ctx.projectId),
               envId: new Types.ObjectId(ctx.envId),
               locale: input.locale,
               key: { $in: candidates },
+              publishedVersionId: { $ne: null },
+              deletedAt: null,
             }),
           )
 

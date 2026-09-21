@@ -176,6 +176,9 @@ export class SearchIndexService {
   /**
    * Rebuilds an environment's whole index and answers what it did (§5.5).
    *
+   * `documents` counts **distinct keys**; `entries` counts rows, which is
+   * where a page's translations show up.
+   *
    * Idempotent: running it twice writes the same rows and answers the same
    * counts. What makes it so is the sweep at the end — every entry whose
    * `updatedAt` is older than the moment the pass started is one this pass did
@@ -198,13 +201,22 @@ export class SearchIndexService {
     // the comparison is with itself.
     const startedAt = new Date()
     let documents = 0
+    // Distinct *keys*, not document-locales: a page published in two locales
+    // is one document, and its translations are what `entries` counts. The
+    // walk is sorted on `(key, locale)`, so the previous key is all it takes —
+    // a set of every key would be memory proportional to the environment, the
+    // cost §5.5 refuses for the sweep.
+    let lastKey: string | null = null
     let abandoned = false
     await this.walk(
       project,
       envId,
       '',
       async (row, folder) => {
-        documents += 1
+        if (row.key !== lastKey) {
+          documents += 1
+          lastKey = row.key
+        }
         await this.writeDocument(project, envId, row.key, row.locale, folder)
       },
       // Between pages: a backfill of a large environment outlives the request

@@ -62,7 +62,8 @@ export class SearchController {
     status: 200,
     response: view('SearchReindexView'),
     responseDescription:
-      'How many documents were considered, and how many entries the index now holds.',
+      'How many documents were considered — distinct keys, not translations — and how many ' +
+      'entries the index now holds.',
     errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async reindex(@Req() req: Request): Promise<SearchReindexView> {
