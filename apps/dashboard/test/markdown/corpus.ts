@@ -97,6 +97,17 @@ export const ADVERSARIAL: Record<string, string> = {
   tildeSpaced: '~ x ~\n',
   tildeLoose: 'a ~ b ~ c\n',
   tildeInsideStrike: '~~a~ b~~\n',
+  tildeAlone: 'Use ~ alone.\n',
+  // One tilde that can only close and one that can only open, in that order:
+  // they never meet, on a line or over a soft wrap.
+  tildeUnpaired: 'A file~ and ~another\n',
+  tildeOverWrap: 'end~\n~start\n',
+  // remark-gfm parses a cell on its own, so a pair split over two of them is
+  // not a pair at all.
+  tildeSplitCells: '| A | B |\n| --- | --- |\n| ~x | y~ |\n',
+  tildeWriterEscaped: 'a \\~x~ b\n',
+  // Two items are two stretches of text: the tildes in them never meet.
+  tildeSeparateItems: '- a ~b\n- c~ d\n',
   // A paragraph opening with a code span wide enough to look like a fence,
   // beside a fence whose whitespace is content and a list item with none.
   wideSpanBesideFence: '```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n',
@@ -123,6 +134,27 @@ export const REFUSED: Record<string, { markdown: string; what: string }> = {
     markdown: '| A |\n| --- |\n| ~x~ |\n',
     what: 'single-tilde strikethrough',
   },
+  // A pair crosses a soft line break: the paragraph is one stretch of text to
+  // GFM, whichever block it sits in.
+  tildeWrapped: { markdown: '~b\nc~\n', what: 'single-tilde strikethrough' },
+  tildeWrappedPhrase: { markdown: 'a ~b\nc~ d\n', what: 'single-tilde strikethrough' },
+  tildeWrappedQuote: { markdown: '> a ~b\n> c~ d\n', what: 'single-tilde strikethrough' },
+  tildeWrappedItem: { markdown: '- a ~b\n  c~ d\n', what: 'single-tilde strikethrough' },
+  // Both ends sit against a word, which is all GFM's flanking rule asks of
+  // them — a file path and an approximation struck through by accident.
+  tildePaths: { markdown: 'path~1 and path~2\n', what: 'single-tilde strikethrough' },
+  tildeApproximations: { markdown: 'approx~5 to~10\n', what: 'single-tilde strikethrough' },
+  tildeIntrawordPair: { markdown: 'a~b c~d\n', what: 'single-tilde strikethrough' },
+  // The backslash escapes the backslash, so the tilde behind it is live.
+  tildeAfterEscapedSlash: { markdown: 'a \\\\~x~ b\n', what: 'single-tilde strikethrough' },
+  // A run of three or more is text to GFM and half a strike to markdown-it, so
+  // the round trip would put a `<del>` on a page that never had one.
+  tildeRunAfterPair: { markdown: '~~a~~~\n', what: 'a run of three or more tildes' },
+  tildeRunBeforeWord: { markdown: '~~a~~~a\n', what: 'a run of three or more tildes' },
+  tildeRunAfterWord: { markdown: 'a~~a~~~\n', what: 'a run of three or more tildes' },
+  tildeRunClosing: { markdown: '~~aa~~~\n', what: 'a run of three or more tildes' },
+  tildeRunOfFour: { markdown: '~~a~~~~\n', what: 'a run of three or more tildes' },
+  tildeRunOpening: { markdown: 'a~~~a~~\n', what: 'a run of three or more tildes' },
 }
 
 /**
