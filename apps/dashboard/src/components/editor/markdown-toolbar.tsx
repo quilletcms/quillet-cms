@@ -23,8 +23,9 @@ import {
   Undo2,
 } from 'lucide-react'
 import { NativeSelect } from '@/components/ui/native-select'
+import { ImageAttributesPopover } from './image-attributes-popover'
 import { LinkDialog } from './link-dialog'
-import { useRovingToolbar, type RovingItem } from './use-roving-toolbar'
+import { TOOLBAR_BUTTON, useRovingToolbar, type RovingItem } from './use-roving-toolbar'
 
 /** The paragraph/heading select's options, in the order §3.1 lists them. */
 const LEVELS = [1, 2, 3, 4, 5, 6] as const
@@ -71,7 +72,7 @@ const BEFORE_LINK: Control[] = [
   },
 ]
 
-/** Everything after the image, which the caller supplies. */
+/** Everything after the two image controls, the first of which the caller supplies. */
 const AFTER_IMAGE: Control[] = [
   {
     label: 'Bulleted list',
@@ -168,9 +169,6 @@ const TABLE_CONTROLS: Control[] = [
   },
 ]
 
-const BUTTON_CLASS =
-  'rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
-
 /** One control, drawn the same way wherever it sits. */
 function ControlButton({
   control,
@@ -191,7 +189,7 @@ function ControlButton({
       aria-pressed={active}
       disabled={editor === null}
       onClick={() => editor !== null && control.run(editor)}
-      className={BUTTON_CLASS}
+      className={TOOLBAR_BUTTON}
       {...roving}
     >
       <Icon aria-hidden="true" className="size-4" />
@@ -212,13 +210,25 @@ function ControlButton({
  * The Image control arrives as a node rather than as one more entry in the
  * lists above: inserting a picture means the media library, its picker and its
  * upload queue, and none of that belongs in the module that draws a strip of
- * buttons.
+ * buttons. It is handed its place in the strip rather than taking one, because
+ * the keyboard order is this module's to know — a control outside it would be
+ * a second tab stop in a toolbar whose whole contract is that it has one.
+ *
+ * The description beside it is not supplied, because it needs nothing but the
+ * editor: what a picture is called in this body is a fact about the document,
+ * not about the project's files.
  */
-export function MarkdownToolbar({ editor, image }: { editor: Editor | null; image?: ReactNode }) {
+export function MarkdownToolbar({
+  editor,
+  image,
+}: {
+  editor: Editor | null
+  image?: (roving: RovingItem) => ReactNode
+}) {
   /** Whether the link dialog is open. */
   const [linking, setLinking] = useState(false)
-  /** The style select, everything but the image, and the link. */
-  const count = BEFORE_LINK.length + AFTER_IMAGE.length + 2
+  /** The style select, the link, and the two image controls. */
+  const count = BEFORE_LINK.length + AFTER_IMAGE.length + 4
   const { onKeyDown, item } = useRovingToolbar(count)
 
   const level = LEVELS.find((each) => editor?.isActive('heading', { level: each }) === true)
@@ -264,18 +274,19 @@ export function MarkdownToolbar({ editor, image }: { editor: Editor | null; imag
           aria-pressed={editor !== null && editor.isActive('link')}
           disabled={editor === null}
           onClick={() => setLinking(true)}
-          className={BUTTON_CLASS}
+          className={TOOLBAR_BUTTON}
           {...item(BEFORE_LINK.length + 1)}
         >
           <LinkIcon aria-hidden="true" className="size-4" />
         </button>
-        {image}
+        {image?.(item(BEFORE_LINK.length + 2))}
+        <ImageAttributesPopover editor={editor} {...item(BEFORE_LINK.length + 3)} />
         {AFTER_IMAGE.map((control, index) => (
           <ControlButton
             key={control.label}
             control={control}
             editor={editor}
-            roving={item(BEFORE_LINK.length + 2 + index)}
+            roving={item(BEFORE_LINK.length + 4 + index)}
           />
         ))}
       </div>

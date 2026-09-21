@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { useEffect, useRef, useState } from 'react'
+import { EditorContent, useEditor, type Editor } from '@tiptap/react'
+import type { AssetView } from '@/api/hooks/assets'
+import { UploadPanel } from '@/components/media/upload-panel'
 import { MARKDOWN_EXTENSIONS } from '@/lib/markdown/extensions'
 import { parseMarkdown } from '@/lib/markdown/parse'
-import { serialiseMarkdown } from '@/lib/markdown/serialise'
 import { CONTENT_LABEL } from './content-label'
+import { MarkdownImageButton } from './markdown-image-button'
 import { MarkdownIO } from './markdown-io'
 import { MarkdownToolbar } from './markdown-toolbar'
+import { useImagePaste, type ImagePaste } from './use-image-paste'
 
 /**
  * How many of this editor's own emissions to recognise on the way back in.
@@ -27,8 +30,41 @@ export interface MarkdownVisualProps {
   slug: string
   /** Attributes for the editing surface itself — `id`, `aria-describedby`. */
   contentAttributes?: Record<string, string>
-  /** The Image control, supplied rather than imported (`markdown-toolbar.tsx`). */
-  image?: ReactNode
+}
+
+/**
+ * Where a picture lands (spec §3.2): a paragraph of its own, after the block
+ * the cursor is in.
+ *
+ * The node itself is inline — `![alt](src)` can sit mid-sentence, and the
+ * schema holds it that way so a body that has one comes back out unchanged.
+ * Inserting one *into* a sentence is a different question, and the answer is
+ * no: picking a picture out of the media library is not typing a word, and a
+ * photograph spliced between two of them is a paragraph nobody meant to write.
+ * So the node is inline and the insert is a block, which is also the spelling
+ * §2's Image row shows — `![alt](src)` alone on its line.
+ *
+ * An empty paragraph is filled rather than followed, so a picture is the first
+ * thing in an empty document rather than the second.
+ *
+ * `src` is the asset's `url` exactly as `AssetView` carries it — the public
+ * delivery URL, with no `?w=` variant, because the site decides how to scale
+ * (§2) — and `alt` is the file's own, which the description popover then lets
+ * this *use* of the file override.
+ */
+function insertPicture(editor: Editor, asset: AssetView): void {
+  const picture = { type: 'image', attrs: { src: asset.url, alt: asset.alt ?? '' } }
+  const { $from, empty } = editor.state.selection
+  const blank = empty && $from.parent.isTextblock && $from.parent.content.size === 0
+  if (blank || $from.depth === 0) {
+    void editor.chain().focus().insertContent(picture).run()
+    return
+  }
+  void editor
+    .chain()
+    .focus()
+    .insertContentAt($from.after($from.depth), { type: 'paragraph', content: [picture] })
+    .run()
 }
 
 /**
@@ -66,8 +102,8 @@ export function MarkdownVisual({
   onChange,
   readOnly,
   label,
+  slug,
   contentAttributes,
-  image,
 }: MarkdownVisualProps) {
   // Everything this editor has emitted since something else last set its
   // content — the same bounded list, and the same reason, as the rich text
@@ -81,6 +117,12 @@ export function MarkdownVisual({
   // would be a full Markdown parse per keystroke whose answer is thrown away.
   // Every later body arrives through `setMarkdown`.
   const [opening] = useState(() => parseMarkdown(value).toJSON())
+  // The editor's props have to name the paste handlers, and the hook that
+  // makes them has to be able to put a picture into the editor — so one of the
+  // two is reached through a box rather than through a binding. A ref rather
+  // than a second editor option, because what is read from it is read from an
+  // event, long after both of them exist.
+  const images = useRef<ImagePaste | null>(null)
   const editor = useEditor({
     extensions: [...MARKDOWN_EXTENSIONS, MarkdownIO],
     content: opening,
@@ -97,9 +139,14 @@ export function MarkdownVisual({
           'prose prose-sm prose-quillet dark:prose-invert min-h-64 max-w-none p-4 focus:outline-none',
         ...(contentAttributes ?? {}),
       },
+      // `true` means the event is taken and ProseMirror leaves it alone; a
+      // paste of text, or of anything that is not a picture, answers `false`
+      // and falls through to everything it would have done without this.
+      handlePaste: (_view, event) => images.current?.handlePaste(event) ?? false,
+      handleDrop: (_view, event) => images.current?.handleDrop(event as DragEvent) ?? false,
     },
     onUpdate: ({ editor: current }) => {
-      const markdown = serialiseMarkdown(current.state.doc)
+      const markdown = current.storage.markdownIo.get()
       if (markdown === last.current) return
       last.current = markdown
       emitted.current = [markdown, ...emitted.current].slice(0, REMEMBERED)
@@ -115,16 +162,55 @@ export function MarkdownVisual({
     // content moves the cursor, and doing it on every render would make typing
     // impossible.
     if (editor === null) return
-    if (value === serialiseMarkdown(editor.state.doc) || emitted.current.includes(value)) return
+    if (value === editor.storage.markdownIo.get() || emitted.current.includes(value)) return
     editor.commands.setMarkdown(value)
     emitted.current = []
     last.current = value
   }, [editor, value])
 
+  const paste = useImagePaste({
+    slug,
+    onInsert: (asset) => {
+      if (editor !== null) insertPicture(editor, asset)
+    },
+  })
+  useEffect(() => {
+    images.current = readOnly ? null : paste
+  })
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-lg border focus-within:ring-2 focus-within:ring-ring">
-      {readOnly ? null : <MarkdownToolbar editor={editor} image={image} />}
+      {readOnly ? null : (
+        <MarkdownToolbar
+          editor={editor}
+          image={(roving) => (
+            <MarkdownImageButton
+              slug={slug}
+              onInsert={(asset) => {
+                if (editor !== null) insertPicture(editor, asset)
+              }}
+              {...roving}
+            />
+          )}
+        />
+      )}
       <EditorContent editor={editor} />
+      {/* Under the text rather than over it: a picture going up is news about
+          the document, and the paragraph somebody is writing is what they are
+          looking at. The same panel, the same rows and the same review link
+          the picker draws — an upload that failed reads the same sentence
+          wherever it was started from. */}
+      <UploadPanel
+        rows={paste.rows}
+        summary={paste.summary}
+        onDismiss={paste.dismiss}
+        onRetry={paste.retry}
+        onUseExisting={paste.useExisting}
+        // A link to Media rather than a handler, for the reason the picker
+        // gives: a sheet opened over an editor would put a dialog on top of a
+        // draft somebody is in the middle of.
+        reviewHref={(asset) => `/p/${slug}/media?asset=${encodeURIComponent(asset.id)}`}
+      />
     </div>
   )
 }

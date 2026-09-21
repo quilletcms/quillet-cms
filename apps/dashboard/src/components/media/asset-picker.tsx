@@ -29,7 +29,7 @@ import { assetMeta, fieldLimitDescription, isPrivate, noMatchDescription } from 
 import { AssetThumb, PrivateBadge, TILE_FRAME, TILE_THUMB } from './asset-tile'
 import { FolderBreadcrumb } from './folder-breadcrumb'
 import { FolderTile } from './folder-tile'
-import { UploadDialog } from './upload-dialog'
+import { UploadDialog, type UploadDialogProps } from './upload-dialog'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
 
@@ -49,6 +49,42 @@ export interface AssetPickerProps {
   /** The field's `maxBytes` (§8.2), applied to each page as it arrives. */
   maxBytes?: number
   onChoose: (asset: AssetView) => void
+  /**
+   * Why this caller will not take a given file, or `null` — a file that is
+   * *listed* and not choosable.
+   *
+   * The opposite of `accept`, deliberately. `accept` narrows the listing at the
+   * API, which is right when a file of the wrong type is simply not what the
+   * field is for; this is for a file that is the right kind and still cannot be
+   * used, where a shorter list would read as a missing file. A Markdown image
+   * is the case it exists for: a private file's URL is signed and expires, so
+   * it cannot go in a body — and somebody who uploaded it five minutes ago has
+   * to be told that rather than left looking for it (§3.2).
+   */
+  refusal?: (asset: AssetView) => string | null
+  /**
+   * What the Upload tab inside this dialog has already been decided about.
+   *
+   * Threaded rather than re-derived, because the dialog it reaches is the
+   * project's own upload dialog and every other rule it enforces — the cap,
+   * the `accept`, the per-file alt, the refusals — has to stay exactly as it
+   * is. Today it carries one answer: a Markdown image may only be public, so
+   * the picker that pins `image/*` also pins the privacy of anything uploaded
+   * through it (§3.2).
+   */
+  uploadDefaults?: Pick<UploadDialogProps, 'lockVisibility'>
+  /**
+   * A caller for whom an upload is itself the answer.
+   *
+   * Every file that lands is handed over as it lands, and the dialog then
+   * closes itself once every row it is holding has landed — so a batch is not
+   * cut short by the first file home, and a row that failed or is waiting for
+   * a decision keeps the dialog open over the sentence that explains it.
+   *
+   * Without it the dialog does what it has always done: the file that landed
+   * becomes the highlight, and Choose is what takes it.
+   */
+  onUploaded?: (asset: AssetView) => void
   /**
    * Focus, once the dialog has closed, for a caller with somewhere better to
    * put it than the control that opened the dialog.
@@ -157,6 +193,9 @@ function PickerBody({
   accept,
   maxBytes,
   onChoose,
+  refusal,
+  uploadDefaults,
+  onUploaded,
 }: Omit<AssetPickerProps, 'open'>) {
   const baseId = useId()
   const listId = `${baseId}-files`
@@ -217,7 +256,24 @@ function PickerBody({
   // Media page skips it because its own listing refresh is enough, but this
   // dialog's whole point is picking one file, so the one that just landed
   // becomes the highlight (spec §9.4).
-  const queue = useUploadQueue({ slug, onUploaded: (asset) => setActive(asset.id) })
+  const queue = useUploadQueue({
+    slug,
+    onUploaded: (asset) => {
+      setActive(asset.id)
+      onUploaded?.(asset)
+    },
+  })
+  // Whether the dialog has nothing left to report: every row home, none
+  // failed and none waiting for a decision. Only then is a caller that takes
+  // an upload as its answer finished with this dialog — a refusal or a
+  // mismatch is a sentence somebody has to read, and closing over it would be
+  // the dialog hiding the one thing it had to say.
+  const allLanded =
+    queue.rows.length > 0 &&
+    queue.rows.every((row) => row.status === 'done' || row.status === 'duplicate')
+  useEffect(() => {
+    if (onUploaded !== undefined && allLanded) onOpenChange(false)
+  }, [allLanded, onUploaded, onOpenChange])
 
   const empty = assets.isSuccess && items.length === 0
   /** What the person set, and can therefore clear: the box and the select. */
@@ -261,10 +317,17 @@ function PickerBody({
 
   const at = active === null ? -1 : items.findIndex((asset) => asset.id === active)
   const optionId = (index: number) => `${listId}-${index}`
+  /** Why this file cannot be taken, for a caller that refuses some of them. */
+  const refusedBy = (asset: AssetView) => refusal?.(asset) ?? null
 
   function choose(index: number) {
     const asset = items[index]
     if (asset === undefined) return
+    // A file the caller will not take is reachable, highlightable and
+    // announced, and this is the one thing it is not. Both ways in are
+    // stopped here rather than at the two controls, so a keyboard and a
+    // pointer cannot come to disagree about it.
+    if (refusedBy(asset) !== null) return
     onChoose(asset)
     // The dialog closes itself, so neither caller has to remember to: a picker
     // left open over the field it just wrote is a second choice waiting to be
@@ -455,43 +518,64 @@ function PickerBody({
                 assets.isNarrowing && 'opacity-60',
               )}
             >
-              {items.map((asset, index) => (
-                <li
-                  key={asset.id}
-                  id={optionId(index)}
-                  role="option"
-                  // Named by the file and nothing else: the name and the meta
-                  // below are the same words drawn, so a screen reader hears the
-                  // file once rather than twice — except Private, which the meta
-                  // line carries and the name does not, so a private file's
-                  // label grows the one word the badge draws for sighted eyes.
-                  aria-label={isPrivate(asset) ? `${asset.name}, Private` : asset.name}
-                  aria-selected={index === at}
-                  onClick={() => setActive(asset.id)}
-                  onDoubleClick={() => choose(index)}
-                  className={cn(
-                    TILE_FRAME,
-                    'cursor-default',
-                    // `primary` rather than `ring`: the highlight is the only
-                    // thing saying which file Choose will take, and `ring` on a
-                    // card measures 2.59:1 — under the 3:1 a state indicator
-                    // owes anybody, and not a rule axe has. The checkbox marks
-                    // itself checked with the same colour.
-                    index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
-                  )}
-                >
-                  <div className={cn('relative', TILE_THUMB)}>
-                    <AssetThumb asset={asset} />
-                    <PrivateBadge asset={asset} />
-                  </div>
-                  <span aria-hidden="true" className="truncate text-sm font-medium">
-                    {asset.name}
-                  </span>
-                  <span aria-hidden="true" className="truncate text-xs text-on-muted tabular-nums">
-                    {assetMeta(asset)}
-                  </span>
-                </li>
-              ))}
+              {items.map((asset, index) => {
+                const refused = refusedBy(asset)
+                return (
+                  <li
+                    key={asset.id}
+                    id={optionId(index)}
+                    role="option"
+                    // Named by the file and nothing else: the name and the meta
+                    // below are the same words drawn, so a screen reader hears the
+                    // file once rather than twice — except Private, which the meta
+                    // line carries and the name does not, so a private file's
+                    // label grows the one word the badge draws for sighted eyes.
+                    aria-label={isPrivate(asset) ? `${asset.name}, Private` : asset.name}
+                    aria-selected={index === at}
+                    // `aria-disabled` rather than taking the tile out of the
+                    // list: the arrow keys still reach it, which is the whole
+                    // point — an option a screen reader cannot land on is an
+                    // option that never gets to explain itself.
+                    aria-disabled={refused === null ? undefined : true}
+                    aria-describedby={refused === null ? undefined : `${optionId(index)}-refusal`}
+                    onClick={() => setActive(asset.id)}
+                    onDoubleClick={() => choose(index)}
+                    className={cn(
+                      TILE_FRAME,
+                      'cursor-default',
+                      // `primary` rather than `ring`: the highlight is the only
+                      // thing saying which file Choose will take, and `ring` on a
+                      // card measures 2.59:1 — under the 3:1 a state indicator
+                      // owes anybody, and not a rule axe has. The checkbox marks
+                      // itself checked with the same colour.
+                      index === at
+                        ? 'border-primary ring-2 ring-primary'
+                        : // No hover lift on a tile a click will not take: the
+                          // affordance would be promising something it cannot do.
+                          refused === null && 'hover:border-ring/40',
+                    )}
+                  >
+                    <div className={cn('relative', TILE_THUMB)}>
+                      <AssetThumb asset={asset} />
+                      <PrivateBadge asset={asset} />
+                    </div>
+                    <span aria-hidden="true" className="truncate text-sm font-medium">
+                      {asset.name}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="truncate text-xs text-on-muted tabular-nums"
+                    >
+                      {assetMeta(asset)}
+                    </span>
+                    {refused === null ? null : (
+                      <span id={`${optionId(index)}-refusal`} className="sr-only">
+                        {refused}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
             <LoadMore
               hasNextPage={assets.hasNextPage}
@@ -521,6 +605,7 @@ function PickerBody({
           accept={accept}
           maxBytes={maxBytes}
           widget={widget}
+          lockVisibility={uploadDefaults?.lockVisibility}
           onConfirm={queue.add}
         />
       )}
@@ -529,7 +614,7 @@ function PickerBody({
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           Cancel
         </Button>
-        <Button disabled={at < 0} onClick={() => choose(at)}>
+        <Button disabled={at < 0 || refusedBy(items[at]) !== null} onClick={() => choose(at)}>
           Choose
         </Button>
       </DialogFooter>

@@ -7,6 +7,19 @@ export interface RovingItem {
   onFocus: () => void
 }
 
+/**
+ * What a control in the strip looks like, wherever it is drawn.
+ *
+ * Beside `RovingItem` because it is the other half of "this button belongs to
+ * that toolbar": one says how it takes its turn at the keyboard, and this says
+ * that it looks like its neighbours. Three modules draw one — the strip
+ * itself, the image picker's button and the image description's — and a fourth
+ * copy of the string is how one of them comes to look slightly different from
+ * the two beside it.
+ */
+export const TOOLBAR_BUTTON =
+  'rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
+
 export interface RovingToolbar {
   /** Goes on the element carrying `role="toolbar"`. */
   onKeyDown: (event: KeyboardEvent) => void

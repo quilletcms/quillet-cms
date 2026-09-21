@@ -263,32 +263,37 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
     }
   }, [])
 
-  /**
-   * What the live region says (spec §9.2), including the rows that will never
-   * reach the numerator.
-   *
-   * "3 of 5 uploaded" is the spec's sentence and stays the first half of it.
-   * On its own it was a count of successes read as a count of progress: a
-   * rate-limited row alone in the panel said "0 of 1 uploaded" with a Retry
-   * beside it, and a drop of five with four refusals sat at "1 of 5 uploaded"
-   * for ever — which, to somebody who only hears this line, is four files
-   * still going up. The refusals are named rather than taken out of the
-   * denominator: five files were dropped, and five is what happened.
-   */
+  return { rows, add, dismiss, retry, useExisting, summary: uploadSummary(rows) }
+}
+
+/**
+ * What the live region says (spec §9.2), including the rows that will never
+ * reach the numerator.
+ *
+ * "3 of 5 uploaded" is the spec's sentence and stays the first half of it.
+ * On its own it was a count of successes read as a count of progress: a
+ * rate-limited row alone in the panel said "0 of 1 uploaded" with a Retry
+ * beside it, and a drop of five with four refusals sat at "1 of 5 uploaded"
+ * for ever — which, to somebody who only hears this line, is four files
+ * still going up. The refusals are named rather than taken out of the
+ * denominator: five files were dropped, and five is what happened.
+ *
+ * Taken out of the hook because the Markdown editor draws a panel over rows
+ * this queue never saw — the files a client check refused before a byte went
+ * up — and one panel counting its rows in two different sentences is how "2 of
+ * 3" and "2 of 2" come to sit above the same three files.
+ */
+export function uploadSummary(rows: UploadRow[]): string {
+  if (rows.length === 0) return ''
   const finished = rows.filter((row) => row.status === 'done' || row.status === 'duplicate').length
   const failed = rows.filter((row) => row.status === 'failed').length
   // Counted apart from the failures, because they are the opposite thing: a
   // failed row is over and a waiting one is not, and somebody who only hears
   // this line has to know there is something left for them to do.
   const waiting = rows.filter((row) => row.status === 'mismatch').length
-  const summary =
-    rows.length === 0
-      ? ''
-      : `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}${
-          waiting === 0 ? '' : `, ${waiting} need${waiting === 1 ? 's' : ''} a decision`
-        }`
-
-  return { rows, add, dismiss, retry, useExisting, summary }
+  return `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}${
+    waiting === 0 ? '' : `, ${waiting} need${waiting === 1 ? 's' : ''} a decision`
+  }`
 }
 
 /** The sentence for a failed row, and whether a Retry is worth offering. */
