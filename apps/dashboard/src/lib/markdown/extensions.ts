@@ -1,4 +1,4 @@
-import { getSchema, type Extensions } from '@tiptap/core'
+import { Extension, getSchema, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import Link from '@tiptap/extension-link'
@@ -30,6 +30,29 @@ import TaskList from '@tiptap/extension-task-list'
  * this is an editor, and following a link out of a half-written document is
  * never what a click in one meant.
  */
+/**
+ * Whether a list's items are separated by a blank line, which Markdown has and
+ * TipTap does not.
+ *
+ * A loose list renders each item's text in its own paragraph and a tight one
+ * does not, so dropping the distinction would change the page — and rewrite the
+ * body the first time it was saved. It is a global attribute rather than three
+ * extended nodes so StarterKit keeps configuring its own lists, and `rendered:
+ * false` keeps it out of the editor's HTML: it is a fact about the Markdown,
+ * not about the document.
+ */
+const ListTightness = Extension.create({
+  name: 'quilletListTightness',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['bulletList', 'orderedList', 'taskList'],
+        attributes: { tight: { default: true, rendered: false } },
+      },
+    ]
+  },
+})
+
 export const MARKDOWN_EXTENSIONS: Extensions = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3, 4, 5, 6] },
@@ -46,6 +69,7 @@ export const MARKDOWN_EXTENSIONS: Extensions = [
   TableCell,
   TaskList,
   TaskItem.configure({ nested: true }),
+  ListTightness,
 ]
 
 /** The same list as a ProseMirror schema, for the parser and the serialiser. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { roundTrip } from '@/lib/markdown/round-trip'
-import { CANONICAL } from './corpus'
+import { ADVERSARIAL, CANONICAL } from './corpus'
 
 describe('the Markdown round trip', () => {
   for (const [name, markdown] of Object.entries(CANONICAL)) {
@@ -22,8 +22,28 @@ describe('the Markdown round trip', () => {
     expect(roundTrip('Text\n\n\n')).toBe('Text\n')
   })
 
-  it('leaves no trailing whitespace on any line', () => {
+  it('leaves no trailing whitespace on any line it writes', () => {
     const out = roundTrip(CANONICAL.everything)
     for (const line of out.split('\n')) expect(line).toBe(line.replace(/[ \t]+$/, ''))
   })
+
+  it('keeps the trailing whitespace a fence is quoting', () => {
+    // The one place the strip must not reach: whitespace at the end of a line
+    // of code is the writer's, and a body the editor only opened must come back
+    // out unchanged.
+    expect(roundTrip('```\nkeep   \n```\n')).toBe('```\nkeep   \n```\n')
+    expect(roundTrip('> ```\n> keep   \n> ```\n')).toBe('> ```\n> keep   \n> ```\n')
+  })
+})
+
+describe('the round trip settles in one pass', () => {
+  // The property the whole feature rests on: a body is rewritten once, on the
+  // first edit, and never again. A spelling that oscillated between two forms
+  // would invent a version on every save.
+  for (const [name, markdown] of Object.entries({ ...CANONICAL, ...ADVERSARIAL })) {
+    it(`is idempotent for ${name}`, () => {
+      const once = roundTrip(markdown)
+      expect(roundTrip(once)).toBe(once)
+    })
+  }
 })

@@ -18,32 +18,54 @@ import type Token from 'markdown-it/lib/token.mjs'
  * on: an extra key handed to `getAttrs` is dropped by ProseMirror, so the
  * signal would not survive the parse at all.
  *
- * The list is decided by its *first* item, which is the rule GFM renders by: a
- * list that opens with a checkbox is a task list and every item in it is a task
- * item, and one that does not is an ordinary bullet list whose `[ ]` is prose.
+ * Only a list whose items *all* carry a checkbox becomes a task list, because
+ * `taskList` holds `taskItem+` and nothing else. The two lists that cannot be
+ * held are marked for `representabilityOf` rather than converted or quietly
+ * flattened — a mixed list loses either its checkboxes or its plain items, and
+ * a numbered task list has no node at all, and both are documents the editor
+ * must decline instead of change:
+ *
+ * - `- [ ] a` beside `- b` → `a list that mixes tasks and plain items`
+ * - `1. [ ] a` → `a numbered task list`
+ *
  * Only ever the first inline child of an item, and only when the marker is
  * followed by a space: `- [x]` with nothing after it is a link reference
  * somebody is half-way through typing.
  */
 const MARKER = /^\[([ xX])\] /
 
+/** Read back by `representabilityOf`, which is the only thing that acts on it. */
+export const UNREPRESENTABLE_ATTR = 'data-unrepresentable'
+
 export function taskLists(md: MarkdownIt): void {
   md.core.ruler.after('inline', 'quillet_task_lists', (state) => {
     const tokens = state.tokens
     for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i].type !== 'bullet_list_open') continue
+      const ordered = tokens[i].type === 'ordered_list_open'
+      if (!ordered && tokens[i].type !== 'bullet_list_open') continue
+
       const items = itemsOf(tokens, i)
-      if (items.length === 0 || checkedAt(tokens, items[0]) === null) continue
+      const checks = items.map((item) => checkedAt(tokens, item))
+      const boxes = checks.filter((checked) => checked !== null).length
+      if (boxes === 0) continue
+
+      if (ordered) {
+        tokens[i].attrSet(UNREPRESENTABLE_ATTR, 'a numbered task list')
+        continue
+      }
+      if (boxes !== items.length) {
+        tokens[i].attrSet(UNREPRESENTABLE_ATTR, 'a list that mixes tasks and plain items')
+        continue
+      }
 
       tokens[i].type = 'task_list_open'
       tokens[closeOf(tokens, i)].type = 'task_list_close'
-      for (const item of items) {
-        const checked = checkedAt(tokens, item)
-        if (checked !== null) strip(tokens, item)
+      items.forEach((item, at) => {
+        strip(tokens, item)
         tokens[item].type = 'task_item_open'
         tokens[closeOf(tokens, item)].type = 'task_item_close'
-        tokens[item].attrSet('data-checked', checked === true ? 'true' : 'false')
-      }
+        tokens[item].attrSet('data-checked', checks[at] === true ? 'true' : 'false')
+      })
     }
     return false
   })
@@ -61,8 +83,9 @@ function itemsOf(tokens: Token[], open: number): number[] {
   const items: number[] = []
   const close = closeOf(tokens, open)
   for (let i = open + 1; i < close; i++) {
-    if (tokens[i].type === 'list_item_open' && tokens[i].level === tokens[open].level + 1)
+    if (tokens[i].type === 'list_item_open' && tokens[i].level === tokens[open].level + 1) {
       items.push(i)
+    }
   }
   return items
 }

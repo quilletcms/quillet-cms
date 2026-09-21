@@ -1,6 +1,8 @@
 import type Token from 'markdown-it/lib/token.mjs'
+import { maskCode } from './mask'
 import { markdownIt } from './parse'
 import { roundTrip } from './round-trip'
+import { UNREPRESENTABLE_ATTR } from './task-lists'
 
 /**
  * What a construct is called in the notice, in the words §3.1 uses.
@@ -28,17 +30,29 @@ export const UNREPRESENTABLE_NAMES: Record<string, string> = {
  * A construct another renderer treats as markup is a construct this editor must
  * not silently claim: it would be escaped into literal characters on the way
  * out — the body quietly *changed* rather than loudly refused, which is the one
- * outcome this whole check exists to prevent.
+ * outcome this whole check exists to prevent. Footnotes, math and definition
+ * lists need no plugin to be *recognised* here, only to be parsed.
  *
- * A tag is `<` and a letter or a slash, so `3 < 4` is arithmetic and `<!--` is
- * left to the comment check below it, which has a better word for it. Footnotes
- * and math need no plugin to be recognised here — only to be *parsed* — and a
- * construct another renderer would typeset is one this one must decline.
+ * Every one of them reads the source with code masked out (`mask.ts`), because
+ * a shell fence full of `$ cmd` is not math and a `[^1]` inside a code span is
+ * not a footnote. `TAG` is the exception that needs no masking: it reads a
+ * `text` token, and code arrives as `code_inline` and `fence` tokens of its own.
  */
 const TAG = /<[A-Za-z/]/
 const COMMENT = /<!--/
 const FOOTNOTE = /\[\^[^\]\s]+\]/
-const MATH = /(?<!\\)\$\$?[^$\n]+\$\$?/
+/** A line that opens a definition, directly under the term it defines. */
+const DEFINITION = /^(?!\s*$).*\n:[ \t]/m
+/**
+ * Pandoc's rule, so a price is a price.
+ *
+ * `$` opens only when a non-space follows it and closes only when a non-space
+ * precedes it and no digit follows — which is exactly what makes `costs $5 and
+ * $10` arithmetic and `$x = 1$` an equation. `$$…$$` is the display form and
+ * may run over lines.
+ */
+const MATH_DISPLAY = /(?<!\\)\$\$[^]*?(?<!\\)\$\$/
+const MATH_INLINE = /(?<!\\)\$(?=\S)(?:[^$\n]|\\\$)*?(?<=\S)(?<!\\)\$(?!\d)/
 
 export type Representability =
   { representable: true; canonical: boolean } | { representable: false; what: string }
@@ -60,17 +74,23 @@ export const unrepresentableNotice = (what: string): string =>
  * changes nothing until it is edited — the no-op guarantee is about `onChange`,
  * not about the parse.
  *
- * Raw HTML is caught by the token scan rather than by the parse throwing:
- * `html: false` turns it into text, which would round-trip as escaped literal
- * characters.
+ * The comment check runs before the token scan because a comment is raw HTML
+ * too, and `an HTML comment` is the more useful half of that truth to put in
+ * front of a writer.
  */
 export function representabilityOf(markdown: string): Representability {
-  const tokens = markdownIt().parse(markdown, {})
-  const offender = firstUnrepresentable(tokens)
+  const masked = maskCode(markdown)
+  if (COMMENT.test(masked)) return { representable: false, what: 'an HTML comment' }
+
+  const offender = firstUnrepresentable(markdownIt().parse(markdown, {}))
   if (offender !== null) return { representable: false, what: offender }
-  if (COMMENT.test(markdown)) return { representable: false, what: 'an HTML comment' }
-  if (FOOTNOTE.test(markdown)) return { representable: false, what: 'a footnote' }
-  if (MATH.test(markdown)) return { representable: false, what: 'math' }
+
+  if (FOOTNOTE.test(masked)) return { representable: false, what: 'a footnote' }
+  if (MATH_DISPLAY.test(masked) || MATH_INLINE.test(masked)) {
+    return { representable: false, what: 'math' }
+  }
+  if (DEFINITION.test(masked)) return { representable: false, what: 'a definition list' }
+
   try {
     return { representable: true, canonical: roundTrip(markdown) === markdown }
   } catch {
@@ -84,10 +104,13 @@ export function representabilityOf(markdown: string): Representability {
  * The first construct in the tree the dialect has no room for.
  *
  * Depth-first through `children`, because an inline token's offenders live
- * there and the *first* one is the one the notice names.
+ * there and the *first* one is the one the notice names. A list the task-list
+ * rule could not hold names itself on the token it marked.
  */
 function firstUnrepresentable(tokens: Token[]): string | null {
   for (const token of tokens) {
+    const marked = token.attrGet?.(UNREPRESENTABLE_ATTR)
+    if (marked) return marked
     const named = UNREPRESENTABLE_NAMES[token.type]
     if (named) return named
     if (token.type === 'text' && TAG.test(token.content)) return 'raw HTML'
