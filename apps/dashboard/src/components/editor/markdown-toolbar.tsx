@@ -254,29 +254,28 @@ export function MarkdownToolbar({
   useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber })
   const linkRoving = item(BEFORE_LINK.length + 1)
   const linkButton = useRef<HTMLButtonElement | null>(null)
-  /** Whether the dialog has been open, so a first render restores nothing. */
-  const wasLinking = useRef(false)
+  /** Whether the dialog that just closed was dismissed rather than applied. */
+  const restoreFocus = useRef(false)
 
   /**
-   * The keyboard back where the dialog was opened from.
+   * The keyboard back on the button the dialog was opened from.
    *
    * Closing the dialog is unmounting it, so Radix's focus scope never runs its
-   * restore and the keyboard is left on `<body>` — no place in the document at
-   * all for anybody not using a mouse. Done in an effect rather than in
+   * restore and a dismissal leaves the keyboard on `<body>` — no place in the
+   * document at all for anybody not using a mouse. In an effect rather than in
    * `onClose`, because at the moment the press is handled the caret is still
-   * inside the dialog; `<body>` is where it has landed by the time the tree
-   * has gone. Apply and Remove put the caret back in the body themselves, and
-   * the test for `<body>` is what leaves that alone.
+   * inside the dialog and taking focus then would only lose it again to the
+   * unmount a moment later.
+   *
+   * Only on a dismissal, which the dialog says rather than this guessing at
+   * it: Apply and Remove put the caret back in the body, and TipTap does that
+   * inside a `requestAnimationFrame` — so a test of `document.activeElement`
+   * here would see `<body>` and steal focus out of the text somebody had just
+   * linked.
    */
   useEffect(() => {
-    if (linking) {
-      wasLinking.current = true
-      return
-    }
-    if (!wasLinking.current) return
-    wasLinking.current = false
-    const active = document.activeElement
-    if (active !== null && active !== document.body) return
+    if (linking || !restoreFocus.current) return
+    restoreFocus.current = false
     linkButton.current?.focus()
   }, [linking])
 
@@ -348,7 +347,15 @@ export function MarkdownToolbar({
       </div>
       {/* Mounted only while it is open, so its box starts on the address the
           selection had and nothing has to be pushed into it afterwards. */}
-      {linking ? <LinkDialog editor={editor} onClose={() => setLinking(false)} /> : null}
+      {linking ? (
+        <LinkDialog
+          editor={editor}
+          onClose={(reason) => {
+            restoreFocus.current = reason === 'dismissed'
+            setLinking(false)
+          }}
+        />
+      ) : null}
       {editor === null ? null : <TableMenu editor={editor} />}
     </>
   )

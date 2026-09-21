@@ -496,9 +496,11 @@ describe('a Markdown document', () => {
   })
 
   it('leaves the caret in the body when a link has just been applied', async () => {
-    // The other half of the restore, and why it is conditional: Apply puts the
-    // caret back where the writing is, and a toolbar that took focus after it
-    // would make every link end with a trip back into the text.
+    // The other half of the restore, and why the dialog says which close this
+    // was rather than the toolbar reading the DOM: Apply puts the caret back
+    // where the writing is, and TipTap does that a frame later — so a toolbar
+    // that looked at `document.activeElement` would find `<body>`, take the
+    // keyboard, and end every link with a trip back into the text.
     open('Plain.\n')
     const surface = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(surface)

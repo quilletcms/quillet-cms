@@ -45,8 +45,24 @@ function parses(address: string): boolean {
  * is an edit rather than a retype — read once, at mount, which is the moment
  * of the press: the caller renders this only while it is open, so there is no
  * later render for a moved cursor to leak in through.
+ *
+ * `onClose` is told *why*, because the answer decides where the keyboard goes.
+ * Applying or removing a link puts the caret back in the body itself, and a
+ * caller that then restored focus to the button would make every link end with
+ * a trip back into the text. A dismissal leaves focus nowhere — the dialog is
+ * unmounted by its own closing, so Radix's focus scope never restores — and
+ * that is the case a caller has to answer for. Reported rather than guessed at
+ * from `document.activeElement`: TipTap focuses the view inside a
+ * `requestAnimationFrame`, so at the moment the press is handled the body has
+ * not taken it back yet, and a caller reading the DOM would steal it.
  */
-export function LinkDialog({ editor, onClose }: { editor: Editor | null; onClose: () => void }) {
+export function LinkDialog({
+  editor,
+  onClose,
+}: {
+  editor: Editor | null
+  onClose: (reason: 'applied' | 'dismissed') => void
+}) {
   const [address, setAddress] = useState(() => (editor === null ? '' : hrefOf(editor)))
   // Generated rather than fixed, because there may be two of these on a page
   // now: the schema form's rich text field and a Markdown body's toolbar.
@@ -61,20 +77,22 @@ export function LinkDialog({ editor, onClose }: { editor: Editor | null; onClose
   function apply() {
     if (editor === null || blocked) return
     editor.chain().focus().extendMarkRange('link').setLink({ href: address }).run()
-    onClose()
+    onClose('applied')
   }
 
   function clear() {
     if (editor === null) return
     editor.chain().focus().extendMarkRange('link').unsetLink().run()
-    onClose()
+    onClose('applied')
   }
 
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next) onClose()
+        // Escape, the overlay, and Cancel — which is a `DialogClose` — all
+        // arrive here; Apply and Remove never do.
+        if (!next) onClose('dismissed')
       }}
     >
       <DialogContent>
