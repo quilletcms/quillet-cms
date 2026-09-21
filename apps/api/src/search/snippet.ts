@@ -58,8 +58,40 @@ export function snippet(text: string, words: string[]): string {
   }
   // A third of the window before the match, so the reader sees what leads up
   // to it as well as what follows.
-  const start = at === -1 ? 0 : Math.max(0, at - Math.floor(SNIPPET_WIDTH / 3))
-  const end = start + SNIPPET_WIDTH
+  const start = openAt(text, at === -1 ? 0 : Math.max(0, at - Math.floor(SNIPPET_WIDTH / 3)))
+  const end = closeAt(text, start + SNIPPET_WIDTH)
   const window = text.slice(start, end)
   return `${start > 0 ? '…' : ''}${window}${end < text.length ? '…' : ''}`
+}
+
+/**
+ * `at`, moved back off the tail of a surrogate pair.
+ *
+ * JavaScript counts a string in UTF-16 units and an emoji is two of them, so a
+ * window that opens on the second unit opens on half a character — which is
+ * not a character at all, and renders as a replacement box. Back rather than
+ * forward, so the emoji the reader can see is kept rather than dropped; the
+ * window is one unit wider for it, which is why `end` is measured from here.
+ */
+function openAt(text: string, at: number): number {
+  return at > 0 && isLowSurrogate(text.charCodeAt(at)) ? at - 1 : at
+}
+
+/**
+ * `at`, moved back off the head of a surrogate pair.
+ *
+ * The mirror of `openAt`, and the reason it is a step *back* here too: the
+ * pair's other half is outside the window, so there is nothing to keep, and
+ * dropping the orphan is also what holds the answer to `SNIPPET_WIDTH`.
+ */
+function closeAt(text: string, at: number): number {
+  return at < text.length && isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff
 }

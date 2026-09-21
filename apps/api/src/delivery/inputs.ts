@@ -178,14 +178,15 @@ export const listQuerySchema = z.object({
 })
 
 export const searchQuerySchema = z.object({
-  q: z
-    .string()
-    .optional()
-    .meta({
-      description:
-        'What to search for. Mongo’s own grammar works inside it — `"a phrase"` and ' +
-        '`-excluded` — and it is never read as a regular expression. 1 to 200 characters.',
-    }),
+  // Not `.optional()`, unlike every other parameter here: the route refuses a
+  // request without it, so a contract that called it optional would describe a
+  // call that cannot succeed. The message is the one §6.1 names, because a
+  // missing `q` reaches zod rather than the check below.
+  q: z.string('Enter something to search for.').meta({
+    description:
+      'What to search for. Mongo’s own grammar works inside it — `"a phrase"` and ' +
+      '`-excluded` — and it is never read as a regular expression. 1 to 200 characters.',
+  }),
   locale: z
     .string()
     .optional()
@@ -266,24 +267,34 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
 
 /** `?q=&locale=&prefix=&tags=&limit=&offset=`, checked against the project. */
 export function parseSearchQuery(project: ProjectDocument, raw: unknown): SearchQuery {
-  const parsed = searchQuerySchema.safeParse(raw)
-  if (!parsed.success) {
-    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SEARCH)
-  }
-  // Before anything else the query says: a token that opens one document's
-  // draft is not a licence to search every draft in the environment, and
-  // "what was live at an instant" is a question an index that stores only the
-  // present cannot answer without lying. An *empty* parameter is read as
-  // absent, exactly as `parseToken` and `parseAt` read it on the other two
-  // routes: a client assembling a query string from optional values writes the
-  // parameter for a value it does not have.
+  // Before anything else the query says — and before it is even parsed, so a
+  // request that is wrong in two ways is told this first. A token that opens
+  // one document's draft is not a licence to search every draft in the
+  // environment, and "what was live at an instant" is a question an index that
+  // stores only the present cannot answer without lying: neither is a
+  // parameter to be corrected alongside a bad `limit`, it is a question this
+  // route does not answer.
+  //
+  // Read off the raw query rather than off a parsed one for that reason, and
+  // so a repeated `?preview=a&preview=b` — which Express hands over as an
+  // array — gets this sentence rather than a type complaint. An *empty*
+  // parameter is read as absent, exactly as `parseToken` and `parseAt` read it
+  // on the other two routes: a client assembling a query string from optional
+  // values writes the parameter for a value it does not have.
+  const given = raw as Record<string, unknown> | null | undefined
   for (const name of ['preview', 'at'] as const) {
-    if (parseToken(parsed.data[name]) !== null) {
+    const value = given?.[name]
+    if (value !== undefined && value !== '') {
       throw new FieldValidationException({ [name]: SEARCH_ONLY_PUBLISHED }, COULD_NOT_SEARCH)
     }
   }
 
-  const q = (parsed.data.q ?? '').trim()
+  const parsed = searchQuerySchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SEARCH)
+  }
+
+  const q = parsed.data.q.trim()
   if (q === '') {
     throw new FieldValidationException({ q: 'Enter something to search for.' }, COULD_NOT_SEARCH)
   }

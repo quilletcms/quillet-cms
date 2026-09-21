@@ -133,9 +133,19 @@ export class DeliveryCacheService {
    * `remember`'s `setIfGeneration` closes the same lost-update race for a
    * search that it closes for a listing.
    *
-   * `q` is **normalised** into the key — trimmed, whitespace collapsed,
-   * lower-cased — so two spellings of one question are one entry. It is the
-   * last segment because it is the only one that may contain a colon.
+   * `q` goes in **exactly as it was parsed** — trimmed, and nothing else. It
+   * is tempting to collapse whitespace and lower-case it so two spellings of
+   * one question share an entry, and it is wrong twice over. Inside a quoted
+   * phrase the spacing is part of the question: `"revalidate webhook"` and
+   * `"revalidate  webhook"` are different questions to Mongo, and one entry
+   * would answer both with whichever was asked first. And the cached payload
+   * echoes the caller's own `q` back in `_meta`, so an entry shared across
+   * spellings hands one caller another caller's spelling of their question.
+   * Case is left alone for the second reason alone — Mongo's text search is
+   * case-insensitive, so two casings do cost two entries for one answer, and
+   * that is the price of `_meta.q` meaning what it says.
+   *
+   * It is the last segment because it is the only one that may contain a colon.
    */
   async searchKey(
     projectId: string,
@@ -150,7 +160,7 @@ export class DeliveryCacheService {
     const generation = await this.generation(envId)
     return `s1:${projectId}:${envId}:${generation}:${locale}:${prefix}:${tags.join(
       ',',
-    )}:${limit}:${offset}:${normaliseQuery(q)}`
+    )}:${limit}:${offset}:${q}`
   }
 
   /** Retires every listing of the environment at once. */
@@ -468,15 +478,4 @@ export class DeliveryCacheService {
  */
 function contentPattern(projectId: string, envId: string, key: string): string {
   return `c:${projectId}:${envId}:${key}:*`
-}
-
-/**
- * One question, however it was typed.
- *
- * Two readers asking "Promotion" and " promotion " are asking the same thing,
- * and Mongo's text search is case-insensitive anyway — so caching them as two
- * entries would be paying twice for one answer.
- */
-export function normaliseQuery(q: string): string {
-  return q.trim().replace(/\s+/gu, ' ').toLowerCase()
 }
