@@ -482,3 +482,323 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 6. `POST …/environments` with `cloneFrom: "main"` creates an environment serving `main`'s published content through delivery, with one version per document (two with `includeDrafts`), invisible until the copy is complete; a source over 20 000 documents is refused with the sentence of §6.2.
 7. The Promote screen shows the report with a diff per row, promotes a selection with a confirmation that names source, target, counts and deletions, shows per-entry results, and turns a 409 into "Changed in main since you compared" with a working "Compare again"; the clone dialog clones; both render their four states at 1280 and 1024 px with no horizontal scrollbar and zero axe violations.
 8. `GET …/promotions` lists the last promotions into an environment with counts, and the dashboard shows the last ten with the entries of any one of them.
+
+## Re-validation 2026-09-21
+
+Everything above was written on 2026-09-12 and is left exactly as it was. Since
+then the codebase gained webhooks with a transactional outbox (`webhooks/**`),
+draft preview and `previewUrl` on the environment row (`preview/**`), Markdown
+authoring with asset references in `md`/`text` bodies
+(`assets/markdown-asset-references.ts`), delivery-side search
+(`search/**`, `search_entries`, `SearchIndexListener`), relative asset paths
+(`/d/v1/<slug>/assets/<id>`), a `SEARCHABLE_CHANGED` event, a project import
+(`import/**`) and an environment-deletion route. This section is the design read
+against that code, deviation by deviation. **Where a ruling here contradicts a
+sentence above, this section wins**; where it is silent, the section above
+stands.
+
+### R1 — The outbox rows are the caller's, not the write path's
+
+> §5.2 step 9: "The webhooks slice's `content.published`, `content.deleted` and
+> `schema.published` deliveries are written where they are today, by the same
+> service paths, so a consumer needs nothing new to react to a promotion."
+
+**Today:** nothing in `writeInSession` or `removeInSession` writes an outbox
+row. `writeInSession` *returns* `revivedItem: ContentItem | null` and
+`removeInSession` returns `RemoveOutcome`, and the **caller** enqueues one row
+per kind for the whole batch inside its own transaction —
+`SyncService.applyBatch` does it for `content.published` (revives) and
+`content.deleted`, `PublishingService.apply` for `content.published` /
+`content.unpublished` and `schema.published`. `WebhooksOutbox.enqueue(session,
+…)` takes the caller's session on purpose, and `outbox.wake()` is called after
+the commit.
+
+**Ruling:** `PromotionService` owns its own outbox rows. Inside the promotion
+transaction, after the last write and after the publish step: one
+`content.published` row carrying the revived entries *and*, with `publish:
+true`, the published entries, in request order; one `content.deleted` row for
+the deletions; one `schema.published` row for the `_schemas/` keys this call
+made live. `occurredAt` is the transaction's `now`, which is also
+`promotions.at`. After the commit, `outbox.wake()` once if anything was
+enqueued. Nothing about a promotion reaches a webhook consumer by accident.
+
+### R2 — `publishInSession` must hand back the outbox items too
+
+> §5.5: "`PublishingService.apply`'s transaction body is extracted as
+> `publishInSession(session, ctx, targets, now)` — load, `assertPublishable`,
+> decide, write — returning the results and the events to raise".
+
+**Today:** `apply`'s transaction body also builds `items: ContentItem[]` and
+`schemaItems: { name, version }[]` and enqueues them; the `PUBLISH_CHANGED` and
+`SCHEMA_CHANGED` events are emitted after the commit, outside it.
+
+**Ruling:** `publishInSession` returns
+`{ results, changed: PublishChangedEvent[], schemas: SchemaChangedEvent[], items: ContentItem[], schemaItems: { name: string; version: number | null }[] }`
+and writes no outbox row and raises no event. `apply` becomes its first caller
+and keeps doing both; `PromotionService` is the second and merges the items into
+its own rows (R1). The extraction is otherwise behaviour-preserving, and
+`publishing.e2e-spec.ts` is the evidence.
+
+### R3 — The search index follows a promotion through `PUBLISH_CHANGED`
+
+**The spec is silent:** delivery search did not exist. `SearchIndexListener`
+subscribes to `PUBLISH_CHANGED` (per key, with an `_index` key reindexing its
+whole subtree), `SEARCHABLE_CHANGED`, `DOCUMENTS_IMPORTED`,
+`ENVIRONMENT_DELETED`, `PROJECT_LOCALES_CHANGED` and `PROJECT_SEARCH_CHANGED`,
+and bumps the environment's delivery generation itself after every write.
+
+**Ruling:** no new event, and no new subscription. A `publish: true` promotion
+raises one `PUBLISH_CHANGED` per entry it made live, exactly as
+`PublishingService.apply` does, and the index and the cache both follow. A
+draft-only promotion raises `PUBLISH_CHANGED` only for a revive and for a
+deletion — as `SyncService.announce` does — because nothing else it wrote is
+visible to a reader, and the index holds published bodies only. The search index
+is **not** a cache and does not heal itself, so this is the one place where a
+missed announcement is a lasting wrong answer: `PromotionService.announce`
+mirrors `SyncService.announce` handler for handler rather than inventing a
+shorter version of it.
+
+### R4 — A clone must announce itself, or its content is unfindable
+
+> §6.3: "Nothing to invalidate: the new `envId` has no `q:c:*` entries and no
+> `q:gen:` counter."
+
+**Today:** true of the delivery cache and false of `search_entries`. A clone
+writes a published v1 for every document and, as written, raises nothing, so the
+cloned environment answers `/d/v1/<slug>/<env>/search` with zero hits for
+content it is serving — and no TTL repairs it.
+
+**Ruling:** after the environment row is inserted and the transaction that
+inserts it commits, the clone raises `DOCUMENTS_IMPORTED` with
+`{ projectId, envId, env: key, documents }`. It is the event this already is —
+"one environment that has just had a whole archive written into it" — and both
+listeners already answer it correctly: the delivery cache purges the
+environment (a no-op on an empty one) and `SearchIndexListener` drops and then
+rebuilds it behind the response. `environment.created` is still raised through
+`EnvironmentsService`, so a webhook consumer sees a clone as an environment
+appearing, which is what it is.
+
+### R5 — Assets are project-scoped; confirmed, and so are their URLs
+
+> §2: "Assets are never copied. They are project-scoped (slice 3 §2)."
+
+**Today:** confirmed. `Asset` carries `projectId` and no `envId`; its unique
+index is `(projectId, sha256)`; `Document.assets` is indexed `(projectId,
+assets)` with no `envId` "on purpose: 'may this asset be deleted' is asked
+across every environment". `AssetUrls.pathOf` is
+`/d/v1/{projectSlug}/assets/{id}` and `urlOf` is that with an origin — the
+**project** slug, never the environment — so both the absolute form and the
+relative form §3.2 of the Markdown spec introduced mean the same file in every
+environment of the project.
+
+**Ruling:** unchanged and now verified. A promotion copies pointers and URLs
+byte for byte, rewrites nothing in a body, and the private-asset rule is
+whatever the target's save already enforces.
+
+### R6 — `assets[]` for a Markdown body is a different walk
+
+> §8.10: "`assets[]` on the target row is extracted from the promoted body on
+> write, as `refs[]` is."
+
+**Today:** only half true. `assets[]` comes from `collectAssetReferences` (the
+`{ "$asset": id }` walk) for a `json` body and from
+`collectMarkdownAssetReferences(body, assetUrls.matcherFor(slug))` for an `md`
+or `text` one; `assertMarkdownAssets` additionally refuses a private asset named
+in a Markdown body with `Private files can't be used in Markdown; make it public
+or use a component field.`
+
+**Ruling:** a **promotion** goes through `writeInSession` and gets both for
+free, including that refusal — which surfaces as a 422 on
+`entries.N.content` and is correct: the same body was already accepted in the
+source, but the target is where it is about to live. A **clone** runs no save
+(§6.1) and therefore must derive `assets[]` with the same two-way walk itself;
+see R7.
+
+### R7 — A clone derives five fields, not two, and `boundSchema` is the load-bearing one
+
+> §6.1: "The document row is created with the source's `type`, `title`, `order`,
+> `tags`, `searchable`, `schemaName`, and `refs[]`/`assets[]` **recomputed from
+> the body that becomes its current head**."
+
+**Today:** `Document` also carries `publishedRefs` (what the *published* version
+points at — read by the publish-impact summary and by
+`DeliveryCacheService.invalidateReferrers`), `preview` (the listing label,
+derived from the effective schema's `x-quillet.preview`), `boundSchema` (the
+component the stored body was written under) and `review` (a translation's
+review record). `boundSchema` is not decoration: a row bound to nothing is
+stored raw and delivered raw, which is the `<script>` route the v1 spec §8.5
+closes, and `ImportCommitService.deriveFields` exists precisely because a
+restore that copied these instead of deriving them would put back a `refs[]`
+that disagrees with the body beside it.
+
+**Ruling:** a clone derives `refs`, `publishedRefs`, `assets`, `preview` and
+`boundSchema` in a second pass over the whole environment, after every row has
+landed and before the environment is inserted — the shape and the reasoning of
+`ImportCommitService.deriveFields`, which is extracted into a reusable
+`deriveDerivedFields(session, ctx, rows)` in `documents/derived-fields.ts` and
+called by both. A key's binding comes from its **default-locale** row, as
+`effectiveSchemaOf` says. `review` is **not** copied: it records that somebody
+looked at a translation beside its source in *that* environment, and a clone has
+had no such review. `createdBy` on the row is the actor who cloned.
+
+### R8 — `metadataChanged` cannot be `isModified()` at save time
+
+> §5.3: "One refinement to `writeInSession`: `WriteOutcome` gains
+> `metadataChanged: boolean` (`document.isModified()` before the save, after
+> `applyMetadata`)".
+
+**Today:** between `applyMetadata(document, input)` and `document.save(...)`,
+`writeInSession` assigns `document.refs`, `document.assets`,
+`document.preview` and `document.boundSchema`. Assigning an array marks its path
+modified in Mongoose whatever the contents, so `isModified()` immediately before
+the save is `true` for **every** write and the flag would say "metadata moved"
+on every unchanged re-promotion.
+
+**Ruling:** `metadataChanged` is captured on the line immediately after
+`applyMetadata(document, input)`, beside the existing `searchableMoved`, and
+before any derived assignment — `const metadataChanged = document.isModified()`.
+A unit test pins it: two identical promotions of the same body and the same
+title answer `unchanged` the second time.
+
+### R9 — The view is `DocumentVersionView`
+
+> §3.3: "`VersionView` gains `promotedFrom: { env: string, version: number } |
+> null`".
+
+**Today:** the type is `DocumentVersionView` in `documents/views.ts` and the
+contract is `documentVersionViewSchema` in `documents/views.schema.ts`, a
+`z.strictObject`. There is no `VersionView`.
+
+**Ruling:** read §3.3 as `DocumentVersionView`/`documentVersionViewSchema`
+throughout. `promotedFrom` is added to both, `openapi.json` is regenerated and
+the byte-for-byte drift test is the evidence, and
+`apps/dashboard/src/api/schema.d.ts` is regenerated in the same commit.
+
+### R10 — There is no orphan sweep, and there does not need to be
+
+> §6.2: "…which `npm run migrate` reports as a warning naming the project and
+> count, and which the environment-deletion ticket's sweep removes (it deletes
+> by `envId`, and an id with no environment is exactly what it deletes)."
+> §8.8 repeats it.
+
+**Today:** the environment-deletion route has landed.
+`EnvironmentDeletionService.remove` deletes `documents` and `document_versions`
+by `{ projectId, envId }` **of the environment it is deleting**, revokes its
+keys, cancels its queued deliveries and inserts an `environment.deleted` row. It
+sweeps nothing it was not asked about, and no other code path does either.
+
+**Ruling:** the clone's own compensating `deleteMany({ envId })` on any failure
+is the cleanup, and it is enough — the environment row is inserted last, so
+until it exists nothing can read those rows. `migrate.ts` gains the orphan
+**warning** of §6.2 (a `distinct('envId')` over `documents` checked against
+`environments`, one line per project, never a delete), and the sentence about a
+sweep removing them is withdrawn.
+
+### R11 — Deleting an environment must take its promotion records with it
+
+> §3.1: "`(projectId, _id)` — a project-wide sweep, used by the
+> environment-deletion ticket to drop the records of an environment it removes."
+
+**Today:** that ticket has landed and knows nothing about a `promotions`
+collection that does not exist yet. Left as it is, deleting `staging` would
+leave every record of a promotion into it behind for ever, and the listing route
+is keyed on `toEnvId`, so nothing would ever read them again.
+
+**Ruling:** this slice adds the delete. Inside
+`EnvironmentDeletionService.remove`'s transaction, beside the documents and
+versions: `promotions.deleteMany({ $or: [{ toEnvId }, { fromEnvId }] })`, and
+`DeletedCounts` gains `promotions: number`. A record whose *source* is deleted
+is dropped rather than kept, which is a change from §7's "a record whose source
+environment has since been deleted still answers, with `from` the key it stored"
+— that sentence now covers only a source deleted while the record's **target**
+survives, which is still the common case and still works because `fromKey` is
+stored as a string. Records of a promotion **into** a deleted environment are
+records of content that no longer exists.
+
+### R12 — The migration is one line, because `migrate` is generic now
+
+> §12: "`npm run migrate` builds the two `promotions` indexes before new pods
+> take traffic."
+
+**Today:** `apps/api/scripts/migrate.ts` runs `syncEveryIndex(connection)`,
+which calls `model.syncIndexes()` for **every** model registered on the
+connection — "so a collection added in a later slice is migrated without anybody
+remembering to come back to this file."
+
+**Ruling:** declaring the two indexes on `PromotionSchema` and registering the
+model is the whole of the migration. No code is added to `migrate.ts` for it;
+the only edit that file takes in this slice is R10's orphan warning.
+
+### R13 — The nav has no Schemas item
+
+> §9.1: "**Promote** in `ProjectNav`, between Schemas and Settings".
+
+**Today:** `ProjectNav` has exactly four items — Content (`FileText`), Media
+(`Image`), Components (`Boxes`), Settings (`Settings`). Schemas are reached
+through Components.
+
+**Ruling:** **Promote** (`ArrowRightLeft`) goes between **Components** and
+**Settings**. Everything else in §9.1 stands.
+
+### R14 — `missingRefs` is read off `refs[]`, which is wider than `$ref`
+
+> §4.2: "`missingRefs` — the keys the source head's `refs[]` names that are
+> neither live in the target nor under any prefix of this compare's scope."
+
+**Today:** `refs[]` is `refKeysOf([...collectReferences(body), ...linkRefsOf(body, links)])`
+— the `{ "$ref": … }` walk **plus** the link paths the pages slice added, which
+are keys a body names through a schema's declared link properties.
+
+**Ruling:** the sentence is right and its *reason* is wider than §8.2 says:
+reading the stored `refs[]` is what makes `missingRefs` cover links as well as
+`$ref`s, and computing it from `collectReferences` would silently under-report.
+`missingRefs` reads the source row's `refs[]` and nothing else, which is also
+why compare's projection must select it.
+
+### R15 — `previewUrl` is per environment and is never copied
+
+**The spec is silent:** draft preview did not exist. `Environment.previewUrl` is
+"where the customer's own site turns a preview token into a page", explicitly on
+the environment "because a preview is a read of *one* environment's drafts: a
+staging site and a production site are two deployments, and one address for both
+would open a draft of `staging` on the machine serving `prod`."
+
+**Ruling:** a clone **never** copies `previewUrl`; a cloned environment starts at
+`null`, which is the state the mint route refuses, and an owner sets it on the
+Environments tab as for any other environment. A promotion never reads or writes
+it. The Clone dialog says nothing about preview, and §9.8's copy is unchanged.
+
+### R16 — A promotion announces `SEARCHABLE_CHANGED` like a push does
+
+**The spec is silent:** the event did not exist. §5.2 step 2 already lists
+`searchable` among the metadata a promotion copies, and `writeInSession` reports
+`searchableMoved` on the outcome; `SyncService.announce` raises
+`announceSearchable(...)` for **every** status including `unchanged`, because
+re-pushing an identical body with a different flag reports `unchanged` and has
+still moved it.
+
+**Ruling:** `PromotionService.announce` does the same, for the same reason and
+with the same helper, ahead of the status branches. A promotion that copies a
+`searchable: false` from `staging` onto a live page in `prod` takes it out of
+the index, which is the honest outcome.
+
+### R17 — `main` in the copy is an example, not a default
+
+The default environment key is `prod` now
+(`DEFAULT_ENVIRONMENT_KEY`), and a project is created with whatever
+environments its owner asked for. Every sentence in §9 that reads `main` or
+`staging` interpolates the environment's key; the examples above are examples.
+
+### Not changed by this re-validation
+
+- The transaction boundary of §5.2 (validate → read source → folder policy →
+  bases → writes → deletions → publish → record, all or none) is exactly the
+  shape `SyncService.bulk` and `PublishingService.apply` still have, including
+  the three-attempt lost-race loop around a fresh session per attempt.
+- `sync/bulk`'s vocabulary — the scope, the three states of `baseHash`, the five
+  statuses, `base_mismatch`/`in_use`/`batch_forbidden` — is unchanged in the
+  code and is still the right thing to reuse.
+- The 20 000-document bound, the 500-entry batch cap, the 500-document clone
+  chunk and the per-actor rate limit stand as written.
+- §13's CLI remains out of scope: nothing in these rulings forecloses
+  `quillet promote`, and no CLI work is planned for this slice.
