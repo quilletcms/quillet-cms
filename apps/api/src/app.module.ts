@@ -20,6 +20,7 @@ import { LocalesModule } from './locales/locales.module'
 import { PreviewCoreModule } from './preview/preview-core.module'
 import { PreviewModule } from './preview/preview.module'
 import { ProjectsModule } from './projects/projects.module'
+import { SearchCoreModule } from './search/search-core.module'
 import { SyncModule } from './sync/sync.module'
 import { WebhooksCoreModule } from './webhooks/webhooks-core.module'
 import { WebhooksModule } from './webhooks/webhooks.module'
@@ -45,6 +46,7 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     SyncModule,
     PreviewCoreModule,
     PreviewModule,
+    SearchCoreModule,
     WebhooksCoreModule,
     WebhooksModule,
     ImportModule,
