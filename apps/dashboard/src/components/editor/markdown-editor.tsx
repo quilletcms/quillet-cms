@@ -29,6 +29,15 @@ export interface MarkdownEditorProps {
    * through the editor rather than onto any wrapper here.
    */
   contentAttributes?: Record<string, string>
+  /**
+   * The rendered document alone, without the text beside it (§3.3).
+   *
+   * Only the wide layout has two panes to choose between: narrow is already
+   * tabs, and its Preview tab is this same thing by another route. Read rather
+   * than held here because the toggle belongs in the document editor's
+   * toolbar, above both of them.
+   */
+  previewOnly?: boolean
 }
 
 /**
@@ -112,6 +121,7 @@ export function MarkdownEditor({
   readOnly,
   label,
   contentAttributes,
+  previewOnly = false,
 }: MarkdownEditorProps) {
   const narrow = useMediaQuery(NARROW)
 
@@ -139,6 +149,11 @@ export function MarkdownEditor({
       </Tabs>
     )
   }
+
+  // The whole width, and the text not merely narrowed but gone: a pane half a
+  // screen wide is what the person just asked to stop looking at, and the one
+  // they are reading is a rendered page rather than a column of markup.
+  if (previewOnly) return <Preview value={value} className="min-h-0 flex-1" />
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
