@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { useAsset } from '@/api/hooks/assets'
+import { assetUrlTransform } from '@/lib/asset-path'
 import { ASSET, assetUseOf, type AssetUseValue } from '@/lib/asset-use'
 import { isObject } from '@/lib/json-schema-problems'
 import { COMPONENT_KEY, type FieldSpec, type Role } from '@/lib/schema-form/field-spec'
@@ -220,9 +221,16 @@ function roleText(
           // Sanitised with the default schema, which is the SDK's
           // `renderMarkdown` pipeline and not a precaution: the pane whose job
           // is to say what a reader will see must not be the one place a
-          // `javascript:` link works or a `<script>` survives.
+          // `javascript:` link works or a `<script>` survives. `urlTransform`
+          // is that same gate with the asset-path resolution after it, so a
+          // picture stored as `/d/v1/<slug>/assets/<id>` is drawn from the API
+          // rather than from whatever origin this pane happens to sit on.
           <div className="qp-prose">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeSanitize]}
+              urlTransform={assetUrlTransform}
+            >
               {text}
             </ReactMarkdown>
           </div>
