@@ -187,6 +187,7 @@ export const searchQuerySchema = z.object({
   // is the one that measures the string a search actually runs on.
   q: z
     .string('Enter something to search for.')
+    .trim()
     .max(MAX_QUERY_LENGTH, `Use at most ${MAX_QUERY_LENGTH} characters.`)
     .meta({
       description:

@@ -11,12 +11,14 @@ export type MergeCandidate = {
 /**
  * The two locales' hits as one ordered list (spec §6.4).
  *
- * `translated` is the set of keys that have **any** entry in the requested
- * locale, and a fallback hit whose key is in it is dropped. That is the
- * load-bearing step, and it is about *existence* rather than about matching: a
- * key whose German page exists but does not match the query must not be
- * answered with its English text, because a reader clicking that hit is served
- * the German page, which does not contain what the snippet promised.
+ * `translated` is the set of keys that have a **published** translation in the
+ * requested locale — a live `documents` row, not a search entry, because a
+ * translation hidden from search still exists — and a fallback hit whose key is
+ * in it is dropped. That is the load-bearing step, and it is about the page
+ * rather than about matching: a key whose German page exists but does not match
+ * the query (or is not searchable) must not be answered with its English text,
+ * because a reader clicking that hit is served the German page, which does not
+ * contain what the snippet promised.
  *
  * The two lists' scores are **not strictly comparable** — different stemmers
  * over different text, and `textScore` has no absolute meaning anyway — and
