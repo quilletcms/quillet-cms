@@ -139,7 +139,7 @@ The duplication is held honest by a **shared test vector**: `heading-slugs.json`
 All string leaves, in document order, joined with a single space, with three exclusions:
 
 - An object carrying `$ref` or `$asset` is skipped **whole**. A reference's value is another document's key and is indexed under that document; an asset pointer is an id.
-- A leaf that matches this deployment's asset URL shape (the one `markdown-asset-references.ts` already knows) or is a 24-character hex string is dropped. Neither is a word anybody searches for, and both are identifiers a public answer should not be quoting back.
+- A leaf that matches this deployment's asset reference shape (the one `markdown-asset-references.ts` already knows — the absolute URL *and* the origin-less `/d/v1/<slug>/assets/<id>` a Markdown body now writes) or is a 24-character hex string is dropped. Neither is a word anybody searches for, and both are identifiers a public answer should not be quoting back. The anchored test (`^…$`, "is this leaf a reference") keeps working for the relative form because its boundary is a look-behind and not a consumed character.
 - `MAX_JSON_DEPTH` and `MAX_JSON_STRING_LEAVES` (§3.4).
 
 Deliberately **not** consulted: the schema. A schema could mark a field non-searchable through `x-quillet`, and it is tempting, but it means the index depends on the *published schema in force at index time* — so publishing a schema would have to reindex every document bound to it, and a schema still in draft would make the index disagree with what a reader is served. `searchable` is the flag this slice honours, at document and folder level, and it is enough. Recorded in §13 as a thing a later slice may add.
@@ -481,7 +481,7 @@ Nothing new. No environment variable, no index build step beyond Mongoose's own 
 
 - Markdown extraction: sections split at `h2` and `h3` and not at `h1` or `h4`; code fences and inline code kept; image alt excluded; a document with no headings gives one entry; the document entry holds every section's text; the caps cut at a whitespace boundary and never mid-codepoint; the 51st section produces no entry and its text is still in the document entry.
 - `heading-slug.ts` against `heading-slugs.json`, the same vector the SDK's test asserts (§4.2), including the duplicate-suffix pass.
-- JSON extraction: string leaves in order; `$ref` and `$asset` objects skipped whole; asset URLs and hex ids dropped; depth and leaf caps.
+- JSON extraction: string leaves in order; `$ref` and `$asset` objects skipped whole; asset URLs and hex ids dropped — both the absolute form and the origin-less path, while another host's URL that merely *ends* with that path is kept; depth and leaf caps.
 - `languageFor`: every mapped subtag, a region subtag ignored (`de-AT` → `german`), an unmapped one → `none`, a malformed one → `none`.
 - `terms(q)` and `snippet(text, terms)`: the window, the ellipses, a term at the start, a term past the window, no match → the opening, a negated term not centred on, a phrase's words centred on.
 - The merge (§6.4) as a pure function over two hit lists and a key set.

@@ -855,9 +855,12 @@ view it always was. A document that uses Markdown the visual editor cannot
 represent — raw HTML, footnotes, math — opens in Source with a sentence saying
 so, and loses nothing: it is never parsed, never rewritten and never reported as
 changed. An image inserted from the media library is written as the asset's
-public delivery URL, which the API then records as a reference, so deleting a
-file a Markdown document uses is refused and "Used by" names the document.
-Private files cannot be used: their URLs are signed and expire.
+delivery _path_ — `/d/v1/<project>/assets/<id>`, with no host in front of it, so
+a body keeps its pictures when the CMS moves or a backup is restored somewhere
+else; a site resolves it against wherever it reaches the CMS, which is what the
+SDK already does for everything else. The API records it as a reference either
+way, so deleting a file a Markdown document uses is refused and "Used by" names
+the document. Private files cannot be used: their URLs are signed and expire.
 
 And the browser tab is named after the page rather than after the product:
 "landing/hero · Handbook · Quillet" for an open document, "Projects · Quillet"
