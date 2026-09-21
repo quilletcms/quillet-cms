@@ -4,6 +4,7 @@ import type { Model } from 'mongoose'
 import { PRIVATE_IN_MARKDOWN } from '../src/assets/markdown-asset-references'
 import { ConfigService } from '../src/config/config.module'
 import { AssetsService } from '../src/assets/assets.service'
+import { contentHash } from '../src/documents/content-hash'
 import { COULD_NOT_SAVE } from '../src/documents/inputs'
 import { MAX_INLINED_ASSETS } from '../src/documents/resolved'
 import {
@@ -150,6 +151,33 @@ describe('assets named by a Markdown body', () => {
     // of it.
     expect(served.body.content).toBe(body)
     expect(served.body._meta.assets).toEqual([{ path: '', id: hero.id }])
+  })
+
+  it('leaves the content hash and the ETag exactly where they were', async () => {
+    // `_meta.assets` is a report *beside* the body, so it may not reach the
+    // identity of the body. The hash is over the resolved payload — key,
+    // locale, type and content, and nothing from `_meta` — the ETag is that
+    // hash, and an `If-None-Match` carrying it still answers 304. If the
+    // report had leaked into either, every page holding a picture would have
+    // stopped being cacheable the day this landed.
+    const { prod, media, slug, deliver } = await fixture()
+    const hero = (await media.upload('pixel.png').expect(201)).body
+    const body = `![A hero](${urlOf(slug, hero.id)})\n`
+    await prod.put('guides/intro', 'en-US', { type: 'md', content: body }).expect(200)
+    await prod.publish([{ key: 'guides/intro', locale: 'en-US' }]).expect(200)
+
+    const served = await deliver.content('guides/intro', { locale: 'en-US' }).expect(200)
+    expect(served.body._meta.assets).toEqual([{ path: '', id: hero.id }])
+    expect(served.body._meta.contentHash).toBe(
+      contentHash({ key: 'guides/intro', locale: 'en-US', type: 'md', content: body }),
+    )
+    const etag = served.headers.etag as string
+    expect(etag).toBe(`W/"${served.body._meta.contentHash}"`)
+
+    await deliver
+      .content('guides/intro', { locale: 'en-US' })
+      .set('If-None-Match', etag)
+      .expect(304)
   })
 
   it('reports them on a preview read too, where the body is still a draft', async () => {
