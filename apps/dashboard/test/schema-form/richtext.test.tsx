@@ -255,6 +255,21 @@ describe('a rich text field', () => {
     expect(within(dialog).getByRole('button', { name: 'Apply' })).toBeDisabled()
   })
 
+  it('gives the keyboard back to the Link button when the dialog is dismissed', async () => {
+    // The dialog is unmounted by its own closing, so Radix's focus scope never
+    // restores and the keyboard would land on `<body>` — nowhere at all for
+    // anybody working without a pointer, and no way back into the strip.
+    const user = userEvent.setup()
+    await openWithHello()
+
+    await user.click(screen.getByRole('button', { name: 'Link' }))
+    expect(await screen.findByRole('dialog', { name: 'Link' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Link' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Link' })).toHaveFocus()
+  })
+
   it('links the selected words to an address the API will keep', async () => {
     const user = userEvent.setup()
     const editor = await openWithHello()

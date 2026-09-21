@@ -241,6 +241,26 @@ function Toolbar({ editor }: { editor: Editor | null }) {
   const [linking, setLinking] = useState(false)
   /** Thirteen: the twelve marks and the link, which opens a dialog. */
   const { onKeyDown, item } = useRovingToolbar(MARKS.length + 1)
+  const linkRoving = item(MARKS.length)
+  const linkButton = useRef<HTMLButtonElement | null>(null)
+  /** Whether the dialog that just closed was dismissed rather than applied. */
+  const restoreFocus = useRef(false)
+
+  /**
+   * The keyboard back on the button the dialog was opened from.
+   *
+   * The same arrangement `markdown-toolbar.tsx` keeps, for the same reason and
+   * in the same words: the dialog is unmounted by its own closing, so Radix's
+   * focus scope never restores and a dismissal leaves the keyboard on `<body>`
+   * — nowhere at all for anybody working without a pointer. Only on a
+   * dismissal, which the dialog reports, because Apply and Remove put the
+   * caret back in the text and TipTap does that a frame later.
+   */
+  useEffect(() => {
+    if (linking || !restoreFocus.current) return
+    restoreFocus.current = false
+    linkButton.current?.focus()
+  }, [linking])
 
   return (
     <>
@@ -276,14 +296,29 @@ function Toolbar({ editor }: { editor: Editor | null }) {
           disabled={editor === null}
           onClick={() => setLinking(true)}
           className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          {...item(MARKS.length)}
+          {...linkRoving}
+          // After the spread, and calling through to the strip's own ref: this
+          // button is both a member of the roving toolbar and the place the
+          // dialog's focus goes home to.
+          ref={(element) => {
+            linkButton.current = element
+            linkRoving.ref(element)
+          }}
         >
           <LinkIcon aria-hidden="true" className="size-4" />
         </button>
       </div>
       {/* Mounted only while it is open, so its box starts on the address the
           selection had and nothing has to be pushed into it afterwards. */}
-      {linking ? <LinkDialog editor={editor} onClose={() => setLinking(false)} /> : null}
+      {linking ? (
+        <LinkDialog
+          editor={editor}
+          onClose={(reason) => {
+            restoreFocus.current = reason === 'dismissed'
+            setLinking(false)
+          }}
+        />
+      ) : null}
     </>
   )
 }
