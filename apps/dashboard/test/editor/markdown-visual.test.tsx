@@ -200,8 +200,11 @@ describe('a Markdown document', () => {
     await userEvent.click(surface)
     // Pasted rather than typed, for the reason `richtext.test.tsx` gives: a
     // keystroke through ProseMirror in jsdom is a race, and a paste is one
-    // event down the same path.
-    await userEvent.paste(' $x = 1$')
+    // event down the same path. No space on either end of it: where the caret
+    // lands after a click is jsdom's business, and a space at the edge of a
+    // paragraph is one the parser drops — a spelling difference, which is a
+    // second thing for this test to be about.
+    await userEvent.paste('$x = 1$')
 
     await waitFor(() => expect(surface).toHaveTextContent('$x = 1$'))
     // Half a formula, or a price list, or a template — whichever it is, it is
@@ -511,6 +514,29 @@ describe('a Markdown document', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByRole('button', { name: 'Link' })).not.toHaveFocus()
+  })
+
+  it('says nothing about spelling above a document nobody has written yet', async () => {
+    // `''` is what the API stores for a new Markdown document. A round trip
+    // that answered `'\n'` would call every one of them non-canonical, so the
+    // first thing a writer met on a blank page was a warning about spelling
+    // that is not there.
+    open('')
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('leaves an emptied document empty rather than one newline long', async () => {
+    // Typing a word and deleting it again is not an edit that adds a byte.
+    const onChange = vi.fn()
+    mount(<Editing initial={''} onEdit={onChange} />)
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(surface)
+    await userEvent.paste('x')
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('x\n'))
+
+    await userEvent.keyboard('{Backspace}')
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(''))
   })
 
   it('remembers the mode per document', async () => {

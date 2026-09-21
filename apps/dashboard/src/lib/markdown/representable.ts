@@ -129,6 +129,29 @@ export function representabilityOf(markdown: string): Representability {
 }
 
 /**
+ * The cheap half of the answer, for a body the visual editor is holding and
+ * wrote itself.
+ *
+ * Everything above it has already been decided: such a body is in the editor,
+ * so whether Visual can be *offered* is not a live question, and the tab gate
+ * does not ask it while Visual is on screen. The one thing still read is
+ * `canonical`, which is the round trip alone — so the two renders the full
+ * check makes, which are two more `micromark` parses of the whole body, are
+ * not made. On a 40 KB document that is the difference between a keystroke
+ * costing tens of milliseconds and costing a few.
+ *
+ * The `try` is the same promise the full check makes: a serialiser that cannot
+ * hold a body answers in the notice's words and never as a crash.
+ */
+export function canonicalityOf(markdown: string): Representability {
+  try {
+    return { representable: true, canonical: roundTrip(markdown) === markdown }
+  } catch {
+    return { representable: false, what: 'Markdown this editor does not know' }
+  }
+}
+
+/**
  * The first construct in the tree the dialect has no room for.
  *
  * Depth-first through `children`, because an inline token's offenders live
