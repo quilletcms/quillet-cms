@@ -1,9 +1,9 @@
 import MarkdownIt from 'markdown-it'
 import { MarkdownParser, type ParseSpec } from 'prosemirror-markdown'
 import type Token from 'markdown-it/lib/token.mjs'
+import type { Delimiter } from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import type { Node } from '@tiptap/pm/model'
 import { markdownSchema } from './extensions'
-import { maskCodeSpans } from './mask'
 import { taskLists } from './task-lists'
 
 /**
@@ -36,33 +36,63 @@ export function markdownIt(): MarkdownIt {
  * `remark-gfm` — the renderer this dialect is defined against — reads a single
  * tilde pair as `<del>`, and markdown-it's own rule insists on two. Left alone
  * the tildes would arrive as text and be written back escaped, turning a
- * struck-through phrase into literal tildes on the page: the body quietly
- * changed, which is the one thing the round trip must never do.
+ * struck-through phrase into literal tildes on the page.
  *
- * Doubling the tildes before the inline parser runs, rather than adding a
- * delimiter rule, because markdown-it's own strikethrough already knows which
- * runs may open and close; this only has to spell the run the way it expects.
- * Code spans are masked first so `` `~x~` `` stays code.
+ * A delimiter rule rather than a rewrite of the source, because the question
+ * "does this tilde open anything?" is the one thing a rewrite cannot answer:
+ * `~/dir`, `~5` and a `~` inside a link destination all open nothing, and
+ * doubling them blindly turned a home directory into strikethrough. Here
+ * `scanDelims` decides it — a `~` opens only when it is left-flanking and
+ * closes only when it is right-flanking — and the rule runs inside the inline
+ * pipeline, so a tilde in a code span has already been eaten by the backtick
+ * rule and one in a link destination is never reached by any inline rule at
+ * all. markdown-it's own `strikethrough` postProcess then pairs what this
+ * pushed, since it pairs by marker and does not care who pushed it.
  */
-const SINGLE_TILDE = /(?<![~\\])~(?!~)([^~\n]+?)(?<![~\\])~(?!~)/g
-
 function singleTildeStrike(md: MarkdownIt): void {
-  md.core.ruler.before('inline', 'quillet_single_tilde', (state) => {
-    for (const token of state.tokens) {
-      if (token.type !== 'inline' || !token.content.includes('~')) continue
-      const masked = maskCodeSpans(token.content)
-      let shift = 0
-      let match: RegExpExecArray | null
-      SINGLE_TILDE.lastIndex = 0
-      while ((match = SINGLE_TILDE.exec(masked)) !== null) {
-        const at = match.index + shift
-        const end = at + match[0].length
-        token.content = `${token.content.slice(0, at)}~${token.content.slice(at, end)}~${token.content.slice(end)}`
-        shift += 2
-      }
-    }
+  md.inline.ruler.before('strikethrough', 'quillet_single_tilde', (state, silent) => {
+    if (silent || state.src.charCodeAt(state.pos) !== TILDE) return false
+    const scanned = state.scanDelims(state.pos, true)
+    // Two or more is the built-in rule's business, and it must stay its own so
+    // `~~x~~` keeps parsing exactly as it always did.
+    if (scanned.length !== 1) return false
+
+    const token = state.push('text', '', 0)
+    token.content = '~'
+    state.delimiters.push({
+      marker: TILDE,
+      // Zero for the same reason the built-in uses zero: the "rule of three"
+      // is an emphasis rule and a tilde is not emphasis.
+      length: 0,
+      token: state.tokens.length - 1,
+      end: -1,
+      open: scanned.can_open,
+      close: scanned.can_close,
+    })
+    state.pos += 1
+    return true
+  })
+
+  // GFM pairs a tilde run only with a run of its own length, and markdown-it's
+  // pairing does not know that — left alone it would close `~~x~` on the lone
+  // tilde. Run after the pairing and before the rule that acts on it, and undo
+  // any pair whose two ends do not match.
+  md.inline.ruler2.after('balance_pairs', 'quillet_single_tilde', (state) => {
+    unpairMismatched(state.tokens, state.delimiters)
+    for (const meta of state.tokens_meta) if (meta) unpairMismatched(state.tokens, meta.delimiters)
     return false
   })
+}
+
+const TILDE = 0x7e
+
+function unpairMismatched(tokens: Token[], delimiters: Delimiter[]): void {
+  for (const delimiter of delimiters) {
+    if (delimiter.marker !== TILDE || delimiter.end === -1) continue
+    const opener = tokens[delimiter.token]?.content ?? ''
+    const closer = tokens[delimiters[delimiter.end].token]?.content ?? ''
+    if (opener.length !== closer.length) delimiter.end = -1
+  }
 }
 
 /**
@@ -172,15 +202,22 @@ export const TOKENS: Record<string, ParseSpec> = {
 }
 
 /**
- * Whether the list is tight, read the way markdown-it records it: the first
- * item's `paragraph_open` is `hidden` when the list has no blank lines in it.
+ * Whether the list is tight, which markdown-it records on the items' own
+ * paragraphs: a tight item's `paragraph_open` is `hidden`, a loose one's is not.
+ *
+ * Read from the paragraphs rather than from the token after the list opens,
+ * because an item can begin with something that is not a paragraph at all —
+ * `- - a` opens a nested list first — and a list with no paragraphs of its own
+ * has no blank lines to keep, so it is tight.
  */
-function listIsTight(tokens: Token[], i: number): boolean {
-  while (++i < tokens.length) {
-    const type = tokens[i].type
-    if (type !== 'list_item_open' && type !== 'task_item_open') return tokens[i].hidden
+function listIsTight(tokens: Token[], from: number): boolean {
+  const level = tokens[from].level
+  for (let i = from + 1; i < tokens.length && tokens[i].level > level; i++) {
+    if (tokens[i].level === level + 2 && tokens[i].type === 'paragraph_open' && !tokens[i].hidden) {
+      return false
+    }
   }
-  return false
+  return true
 }
 
 /** `text-align:right` → `right`, and nothing → `null` (the default column). */

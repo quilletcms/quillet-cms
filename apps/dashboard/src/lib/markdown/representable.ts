@@ -108,12 +108,15 @@ export function representabilityOf(markdown: string): Representability {
  * rule could not hold names itself on the token it marked.
  */
 function firstUnrepresentable(tokens: Token[]): string | null {
-  for (const token of tokens) {
+  for (const [index, token] of tokens.entries()) {
     const marked = token.attrGet?.(UNREPRESENTABLE_ATTR)
     if (marked) return marked
     const named = UNREPRESENTABLE_NAMES[token.type]
     if (named) return named
     if (token.type === 'text' && TAG.test(token.content)) return 'raw HTML'
+    if (ITEM_OPENS.has(token.type) && BLOCK_FIRST.has(tokens[index + 1]?.type)) {
+      return 'a list item that starts with a code block or quote'
+    }
     if (token.children) {
       const nested = firstUnrepresentable(token.children)
       if (nested !== null) return nested
@@ -121,3 +124,16 @@ function firstUnrepresentable(tokens: Token[]): string | null {
   }
   return null
 }
+
+/**
+ * An item whose first block is not a paragraph, which the schema cannot hold.
+ *
+ * `listItem` is `paragraph block*`, so ProseMirror fills in a paragraph the
+ * writer never typed and the quote or the fence is pushed onto a line of its
+ * own underneath the marker — the item comes apart. A nested list is the one
+ * thing that survives it (`- - a`), because the empty paragraph can be left
+ * unwritten and the inner list stays on the marker's line; a quote or a fence
+ * cannot, so the document is declined instead of rearranged.
+ */
+const ITEM_OPENS = new Set(['list_item_open', 'task_item_open'])
+const BLOCK_FIRST = new Set(['fence', 'code_block', 'blockquote_open'])

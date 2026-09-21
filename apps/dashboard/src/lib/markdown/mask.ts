@@ -11,22 +11,25 @@
 
 /** Fenced blocks and code spans, replaced by spaces. */
 export function maskCode(source: string): string {
-  const lines = source.split('\n')
   const out: string[] = []
   let fence: string | null = null
-  for (const line of lines) {
-    const body = line.replace(/^ {0,3}/, '')
+  for (const line of source.split('\n')) {
+    // A fence inside a quote is still a fence: the `>` markers and the
+    // indentation come off before the line is read as one, or a `$` in a quoted
+    // code block would be refused as arithmetic nobody wrote.
+    const body = line.replace(/^(?:\s*>)*\s{0,3}/, '')
     if (fence === null) {
       const opened = /^(`{3,}|~{3,})/.exec(body)
-      if (opened) {
-        fence = opened[1]
-        out.push(' '.repeat(line.length))
-      } else {
+      if (opened === null) {
         out.push(line)
+        continue
       }
-      continue
+      fence = opened[1]
+    } else if (body.startsWith(fence) && /^(`+|~+)\s*$/.test(body)) {
+      fence = null
     }
-    if (body.startsWith(fence[0].repeat(fence.length)) && /^(`+|~+)\s*$/.test(body)) fence = null
+    // A fence that is never closed masks the rest of the document, which is
+    // what a reader does with it too.
     out.push(' '.repeat(line.length))
   }
   return maskCodeSpans(out.join('\n'))
