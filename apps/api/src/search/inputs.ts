@@ -19,3 +19,12 @@ export const REINDEX_BATCH = 100
  * a large environment from being an in-memory sort of the environment.
  */
 export const SEARCH_WINDOW = 200
+
+/** How many rebuilds one environment may buy in an hour (§5.5). */
+export const SEARCH_REINDEX_PER_HOUR = 5
+
+/** The heading on a 422 from the rebuild route. */
+export const COULD_NOT_REBUILD = 'Could not rebuild the search index.'
+
+/** What a rebuild of a project with search off is told. */
+export const TURN_SEARCH_ON = 'Turn search on for this project first.'

@@ -95,4 +95,18 @@ export const copy = {
    * merely broken.
    */
   selectAPictureFirst: 'Select a picture first.',
+  /** The search settings' sentences, which are the spec's own (§9). */
+  search: {
+    label: "Let sites search this project's published content.",
+    help: 'A site asks the delivery API a question and is told which published pages answer it. Pages marked not searchable, and folders marked not searchable in their published settings, are never included.',
+    turnOffTitle: 'Turn search off?',
+    turnOff:
+      "Turning search off deletes this project's search index. Turning it back on rebuilds it.",
+    turnOffConfirm: 'Turn search off',
+    rebuild: 'Rebuild search index',
+    rebuildHelp:
+      'The index keeps itself up to date as you publish. Rebuild it if a search result looks out of date.',
+    indexed: (documents: number) => `Indexed ${documents} documents.`,
+    rebuildRateLimited: 'You can rebuild the index five times an hour. Try again later.',
+  },
 } as const
