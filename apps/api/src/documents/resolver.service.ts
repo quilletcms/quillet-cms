@@ -4,6 +4,7 @@ import type { Model } from 'mongoose'
 import { AssetUrls } from '../assets/asset-urls'
 import { collectAssetReferences } from '../assets/asset-references'
 import { AssetsService } from '../assets/assets.service'
+import { collectMarkdownAssetReferences } from '../assets/markdown-asset-references'
 import { toInlinedAsset, type AssetRow } from '../assets/views'
 import { ConfigService } from '../config/config.module'
 import { collectReferences, refusedReference } from '../schemas/references'
@@ -260,6 +261,32 @@ export class ResolverService {
     ctx: ResolveContext,
     resolved: ResolvedDocument,
   ): Promise<ResolvedDocument> {
+    // A string body is reported, never rewritten: `md` delivery serves the
+    // exact bytes the CLI pushed (§5), and `_meta.assets` is a list beside it
+    // so an SDK can preload the images a page uses without the API touching
+    // the text. The hash is not recomputed for the same reason — nothing in
+    // the payload moved.
+    if (typeof resolved.content === 'string') {
+      const named = collectMarkdownAssetReferences(
+        resolved.content,
+        this.urls.matcherFor(ctx.projectSlug),
+      )
+      const rows = await this.assets.byIds(
+        ctx.projectId,
+        named.map((reference) => reference.id),
+      )
+      const present = new Set(rows.map((row) => row._id))
+      return {
+        ...resolved,
+        _meta: {
+          ...resolved._meta,
+          assets: named.map(({ path, id }) =>
+            present.has(id) ? { path, id } : { path, id, missing: true as const },
+          ),
+        },
+      }
+    }
+
     const references = collectAssetReferences(resolved.content)
     if (references.length === 0) return { ...resolved, _meta: { ...resolved._meta, assets: [] } }
 

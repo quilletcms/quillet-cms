@@ -103,7 +103,10 @@ export function AssetUsedBy({ slug, asset, defaultEnv }: AssetUsedByProps) {
                 >
                   {`${referrer.env} · ${referrer.key} · ${referrer.locale}`}
                 </Link>
-                {referrer.paths.map((path) => (
+                {/* A Markdown body is one string and its reference's path is
+                    the body itself, which the API reports as `''`: an empty
+                    monospace line under the document's name is furniture. */}
+                {referrer.paths.filter(Boolean).map((path) => (
                   <span
                     key={path}
                     className="truncate pl-2 font-mono text-xs text-muted-foreground"
