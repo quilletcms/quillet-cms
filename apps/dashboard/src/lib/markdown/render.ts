@@ -69,16 +69,16 @@ export function renderEqual(a: Node, b: Node): boolean {
  *
  * - `position` and `data` record where a node came from in *this* source, so
  *   two spellings of the same page never match while they are there.
- * - react-markdown rewrites `href` and `src` through `defaultUrlTransform`
- *   after its rehype plugins, so this runs it too, in the same place. It is
- *   fidelity rather than a fix: the default sanitize schema already deletes a
- *   destination whose protocol it does not know, and its `href` protocols are
- *   the same six `defaultUrlTransform` allows, so today the pass changes
- *   nothing. It is here so that if the two lists ever part — react-markdown's
- *   is a regular expression, the schema's a list — the check follows the page
- *   rather than the sanitizer. (react-markdown walks every attribute in
- *   `html-url-attributes`; the schema admits URLs on `href` and `src` alone,
- *   so those two are the whole of it.)
+ * - react-markdown rewrites every URL-bearing attribute through
+ *   `defaultUrlTransform` after its rehype plugins, so this runs it too, in the
+ *   same place and over the four such attributes the default sanitize schema
+ *   admits: `href`, `src`, `cite` and `longDesc`. It is fidelity rather than a
+ *   fix: the schema already deletes a destination whose protocol it does not
+ *   know, and for `href` its six protocols are exactly the six
+ *   `defaultUrlTransform` allows, while for the other three it is stricter — so
+ *   today the pass changes nothing. It is here so that if the two lists ever
+ *   part — react-markdown's is a regular expression, the schema's a list — the
+ *   check follows the page rather than the sanitizer.
  * - a soft wrap is a newline in the source and a space on the page, and the
  *   serialiser writes the paragraph on one line. HTML collapses runs of
  *   whitespace, so this does too — except inside `<pre>`, where it does not and
@@ -102,14 +102,23 @@ function normalise(node: Node, inPre: boolean): Node {
 /** The whitespace HTML shows as one space. */
 const WHITESPACE = /[ \t\n\r\f]+/g
 
-/** The properties react-markdown hands to `defaultUrlTransform`. */
-const URL_PROPERTIES = ['href', 'src']
+/**
+ * The properties react-markdown hands to `defaultUrlTransform`.
+ *
+ * It walks all of `html-url-attributes`; these four are its intersection with
+ * what the default sanitize schema lets through — `href` on a link, `src` on an
+ * image, `cite` on a quote and `longDesc` on an image. Markdown alone reaches
+ * only the first two; the other two are here because the schema would pass them
+ * and react-markdown would transform them.
+ */
+const URL_PROPERTIES = ['href', 'src', 'cite', 'longDesc']
 
 function withSafeUrls(properties: Record<string, unknown>): Record<string, unknown> {
   const out = { ...properties }
   for (const property of URL_PROPERTIES) {
     if (Object.hasOwn(out, property)) {
-      out[property] = defaultUrlTransform(String(out[property] ?? ''))
+      // `|| ''` rather than `?? ''`, which is what react-markdown writes.
+      out[property] = defaultUrlTransform(String(out[property] || ''))
     }
   }
   return out

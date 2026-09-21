@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { representabilityOf } from '@/lib/markdown/representable'
 
 /**
@@ -12,23 +12,32 @@ import { representabilityOf } from '@/lib/markdown/representable'
  * that CI noise cannot flake it and tight enough that a return to a quadratic
  * scan would fail it.
  *
- * Round 5's report said the same call took 4.5–7 s in a worker already warmed
- * by the rest of the markdown corpus, and a re-review could not reproduce that,
- * measuring 0.8 s warm. Both are right, and which one you get depends on one
- * thing: whether the worker has answered a *large* body before. Measured here,
- * after one pass over the whole corpus — first call on the 200 KB prose body
- * 4.65 s, second call on the same body 0.92 s, the dense body 0.85 s. The cost
- * is micromark meeting a 200 KB input in code V8 has just specialised for a few
- * hundred small ones, and it is paid once.
+ * What the bound is not a promise about: round 5's report said the same call
+ * took 4.5–7 s in a worker already warmed by the rest of the markdown corpus,
+ * and a re-review could not reproduce that, measuring 0.8 s warm. Both are
+ * right, and which one you get depends on one thing — whether the worker has
+ * answered a *large* body before. Measured after one pass over the whole
+ * corpus: first call on the 200 KB prose body 4.65 s, second call on the same
+ * body 0.92 s, the dense body 0.85 s. The cost is micromark meeting a 200 KB
+ * input in code V8 has just specialised for a few hundred small ones, and it is
+ * paid once per worker.
  *
- * So the bound below is honest only because this file runs in a worker of its
- * own: it is a regression guard against a return to quadratic scanning, not a
- * promise about the first big document of a session. 5 s rather than 3 s leaves
- * CI's noise somewhere to go.
+ * Which is why `beforeAll` answers a body of the same shape first, outside the
+ * timed section. A bound that has to cover that once-per-worker warm-up would
+ * have to be 8 s, and a bound of 8 s guards nothing. Paying it up front leaves
+ * the assertions measuring the steady state — which is also the state the
+ * editor is in from the second keystroke on, and the only one a regression in
+ * this check could hide in.
  */
+const PROSE = 'see ~/dir '.repeat(20000)
+
+beforeAll(() => {
+  representabilityOf(PROSE)
+})
+
 describe('the check answers a large document quickly', () => {
   it.each([
-    ['200 KB of prose with a tilde in every path', 'see ~/dir '.repeat(20000)],
+    ['200 KB of prose with a tilde in every path', PROSE],
     ['a tilde every third character', '~a '.repeat(66000)],
   ])('answers for %s', (_name, markdown) => {
     const started = performance.now()
@@ -36,6 +45,6 @@ describe('the check answers a large document quickly', () => {
     const took = performance.now() - started
     // Both are prose whose tildes pair with nothing: accepted, respelled.
     expect(answer).toEqual({ representable: true, canonical: false })
-    expect(took).toBeLessThan(5000)
+    expect(took).toBeLessThan(2000)
   })
 })
