@@ -1,7 +1,7 @@
 import type Token from 'markdown-it/lib/token.mjs'
 import { maskCode } from './mask'
 import { markdownIt } from './parse'
-import { renderMarkdown } from './render'
+import { renderEqual, renderTree } from './render'
 import { roundTrip } from './round-trip'
 import { UNREPRESENTABLE_ATTR } from './task-lists'
 
@@ -112,18 +112,20 @@ export function representabilityOf(markdown: string): Representability {
   }
   if (DEFINITION.test(masked)) return { representable: false, what: 'a definition list' }
 
-  let written: string
   try {
-    written = roundTrip(markdown)
+    const written = roundTrip(markdown)
+    // The rendering is inside the `try` with the round trip on purpose: a
+    // pipeline that cannot hold this body is the same answer as a serialiser
+    // that cannot, and neither may reach the writer as a crash.
+    if (!renderEqual(renderTree(written), renderTree(markdown))) {
+      return { representable: false, what: WOULD_CHANGE }
+    }
+    return { representable: true, canonical: written === markdown }
   } catch {
     // A token with no spec, which is the same answer in different words: the
     // parser could not hold it, so the editor must not be offered.
     return { representable: false, what: 'Markdown this editor does not know' }
   }
-  if (renderMarkdown(written) !== renderMarkdown(markdown)) {
-    return { representable: false, what: WOULD_CHANGE }
-  }
-  return { representable: true, canonical: written === markdown }
 }
 
 /**

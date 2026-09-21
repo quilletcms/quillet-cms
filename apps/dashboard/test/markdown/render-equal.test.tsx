@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from '@/lib/markdown/render'
+import { renderEqual, renderTree } from '@/lib/markdown/render'
 import { representabilityOf } from '@/lib/markdown/representable'
 import { roundTrip } from '@/lib/markdown/round-trip'
 import { ADVERSARIAL, CANONICAL, REARRANGED, REFUSED } from './corpus'
@@ -7,12 +7,24 @@ import { ADVERSARIAL, CANONICAL, REARRANGED, REFUSED } from './corpus'
 /**
  * The pipeline itself, not a copy of it.
  *
- * The check under test answers §2 by rendering both sides and comparing them,
- * so this corpus has to ask the question with the same function — a second
- * helper here would be a second definition of "renders the same", free to
- * agree with the editor about a document while disagreeing about the reason.
+ * The check under test answers §2 by rendering both sides and comparing the
+ * sanitised trees, so this corpus has to ask the question with the same two
+ * functions — a second helper here would be a second definition of "renders the
+ * same", free to agree with the editor about a document while disagreeing about
+ * the reason.
+ *
+ * `renderEqual` gives the verdict; `toEqual` is reached only when it says no,
+ * and only so a failure prints which node differs instead of `false`.
  */
-const html = renderMarkdown
+function expectSamePage(a: string, b: string): void {
+  if (renderEqual(renderTree(a), renderTree(b))) return
+  expect(renderTree(a)).toEqual(renderTree(b))
+  throw new Error('renderEqual says these render differently, but the trees compare equal')
+}
+
+function expectDifferentPage(a: string, b: string): void {
+  expect(renderEqual(renderTree(a), renderTree(b))).toBe(false)
+}
 
 /**
  * The wider corpus: Markdown that is *not* how the serialiser writes it.
@@ -57,7 +69,7 @@ const WIDER = [
 describe('a normalised body renders the same as the body it came from', () => {
   for (const markdown of WIDER) {
     it(JSON.stringify(markdown), () => {
-      expect(html(roundTrip(markdown))).toBe(html(markdown))
+      expectSamePage(roundTrip(markdown), markdown)
     })
   }
 
@@ -65,21 +77,56 @@ describe('a normalised body renders the same as the body it came from', () => {
   // other half of the guarantee: byte-identical *and* unchanged on the page.
   for (const [name, markdown] of Object.entries({ ...CANONICAL, ...ADVERSARIAL })) {
     it(`renders ${name} unchanged`, () => {
-      expect(html(roundTrip(markdown))).toBe(html(markdown))
+      expectSamePage(roundTrip(markdown), markdown)
     })
   }
 
   it.each(Object.entries(REFUSED))('never round-trips %s', (_name, { markdown, what }) => {
     expect(representabilityOf(markdown)).toEqual({ representable: false, what })
     // The refusal earns itself: the round trip really would change the page.
-    expect(html(roundTrip(markdown))).not.toBe(html(markdown))
+    expectDifferentPage(roundTrip(markdown), markdown)
   })
 
   it.each(Object.entries(REARRANGED))(
     'refuses %s although the page survives',
     (_name, { markdown, what }) => {
       expect(representabilityOf(markdown)).toEqual({ representable: false, what })
-      expect(html(roundTrip(markdown))).toBe(html(markdown))
+      expectSamePage(roundTrip(markdown), markdown)
     },
   )
+})
+
+/**
+ * What the tree comparison normalises, and what it must not.
+ *
+ * These four are the whole of the difference between "the same tree" and "the
+ * same page", so each is pinned from both sides: the collapse that makes a soft
+ * wrap a space, the one place that collapse may not reach, the URL rewrite
+ * react-markdown does after its rehype plugins, and a break that is not a space
+ * however the whitespace falls.
+ */
+describe('the page, not the tree', () => {
+  it('reads a soft wrap as the space it draws', () => {
+    expectSamePage(
+      'One sentence\nwrapped over two lines.\n',
+      'One sentence wrapped over two lines.\n',
+    )
+  })
+
+  it('keeps the whitespace inside a code block', () => {
+    expectDifferentPage('```\na  b\n```\n', '```\na b\n```\n')
+  })
+
+  it('blanks a javascript: destination on both sides alike', () => {
+    // The sanitizer deletes the destination and `defaultUrlTransform` would
+    // blank whatever it left, so both sides lose it the same way: a link that
+    // goes nowhere, and not a different page from the other link that goes
+    // nowhere — but a different page from one that is drawn.
+    expectSamePage('[a](javascript:alert(1))\n', '[a](javascript:other())\n')
+    expectDifferentPage('[a](javascript:alert(1))\n', '[a](https://example.com)\n')
+  })
+
+  it('keeps a hard break apart from a space', () => {
+    expectDifferentPage('a  \nb\n', 'a b\n')
+  })
 })
