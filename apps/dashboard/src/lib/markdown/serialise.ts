@@ -198,9 +198,18 @@ const serializer = new MarkdownSerializer(NODE_SERIALISERS, MARK_SERIALISERS, {
  * construct depends on invisible whitespace surviving an editor, a linter or a
  * copy-paste, and the one place whitespace *is* content is a fenced block,
  * which is why nothing walks over the whole document looking for it.
+ *
+ * An empty document is `''`, not `'\n'`. A file ends in a newline once; a file
+ * with nothing in it has no line to end. The difference is the one every new
+ * Markdown document meets: `''` is what the API stores for a document nobody
+ * has written yet, and a round trip that answered `'\n'` would make every one
+ * of them non-canonical and put a notice about spelling above an empty page.
+ * It is also what makes typing a word and deleting it again leave `''` rather
+ * than a body that is one newline long.
  */
 export function serialiseMarkdown(doc: Node): string {
-  return `${serializer.serialize(doc, { tightLists: true }).replace(/\n+$/, '')}\n`
+  const written = serializer.serialize(doc, { tightLists: true }).replace(/\n+$/, '')
+  return written === '' ? '' : `${written}\n`
 }
 
 /**

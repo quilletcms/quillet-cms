@@ -199,6 +199,16 @@ describe('one serialisation per marker', () => {
     )
   })
 
+  it('writes an empty document as an empty string, not a newline', () => {
+    // A file ends in a newline once; a file with nothing in it has no line to
+    // end. `''` is what the API stores for a document nobody has written yet,
+    // so a round trip answering `'\n'` would make every new Markdown document
+    // non-canonical and put a notice about spelling above an empty page.
+    expect(write()).toBe('')
+    expect(write(para())).toBe('')
+    expect(roundTrip('')).toBe('')
+  })
+
   it.each([
     ['an apostrophe', "It's Tom's."],
     ['quotation marks', 'She said "no".'],

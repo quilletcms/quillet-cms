@@ -72,7 +72,7 @@ The exact markers the serialiser emits, which `src/lib/markdown/serialise.ts` ho
 | Thematic break | `---` alone on its line |
 | Table | leading and trailing `\|`; every cell padded with one space either side to the column's widest cell; the delimiter row `---`, `:--`, `:-:` or `--:` padded to the same width |
 | Hard break | a single `\` at end of line, then the newline |
-| Document | exactly one trailing `\n`, and no trailing spaces on any line |
+| Document | exactly one trailing `\n`, and no trailing spaces on any line; an empty document is `''` |
 
 Escaping: a character that would otherwise open markup is escaped with `\` — `*`, `_`, `` ` ``, `[`, `]`, `<`, `&`, a leading `#`, a leading `-`/`+`/digit-dot at the start of a line, and `|` inside a table cell. Nothing else is escaped, so ordinary prose comes back out as it went in.
 
