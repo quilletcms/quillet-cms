@@ -44,6 +44,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/references/{key}',
   '/api/v1/projects/{project}/envs/{env}/schemas',
   '/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate',
+  '/api/v1/projects/{project}/envs/{env}/search/reindex',
   '/api/v1/projects/{project}/envs/{env}/sync/bulk',
   '/api/v1/projects/{project}/envs/{env}/sync/diff',
   '/api/v1/projects/{project}/envs/{env}/translations/{key}',

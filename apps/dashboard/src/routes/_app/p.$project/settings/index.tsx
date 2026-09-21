@@ -2,6 +2,7 @@ import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { ApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
 import { ProjectForm } from '@/components/settings/project-form'
+import { SearchPanel } from '@/components/settings/search-panel'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -59,5 +60,10 @@ function ProjectSettings() {
       />
     )
   }
-  return <ProjectForm project={project} />
+  return (
+    <div className="flex flex-col gap-8">
+      <ProjectForm project={project} />
+      <SearchPanel project={project} />
+    </div>
+  )
 }

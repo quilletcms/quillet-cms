@@ -25,6 +25,7 @@ import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
+import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
   createdWebhookViewSchema,
@@ -346,6 +347,14 @@ describe('the documented response shapes', () => {
     expect(found.status).toBe(200)
     expect(found.body.hits.length).toBeGreaterThan(0)
     expectMatches(searchResultSchema, found.body)
+  })
+
+  it('answers the rebuild as `SearchReindexView` describes', async () => {
+    const rebuilt = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/envs/prod/search/reindex`)
+      .set('Cookie', owner.cookie)
+    expect(rebuilt.status).toBe(200)
+    expectMatches(searchReindexViewSchema, rebuilt.body)
   })
 
   it('answers asset routes as `AssetView` and `AssetPage` describe', async () => {
