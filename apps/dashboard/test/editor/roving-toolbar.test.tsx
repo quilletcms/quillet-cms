@@ -63,6 +63,22 @@ describe('the toolbar’s one tab stop', () => {
     expect(screen.getByRole('button', { name: 'Control 2' })).toHaveFocus()
   })
 
+  it('wraps past the end onto a control that cannot take focus', async () => {
+    // The wrap and the skip together: from the last control, one arrow right
+    // goes round to the first — which is disabled — and has to keep walking
+    // rather than stopping on it. The two are separate arms of the loop, and a
+    // skip that only worked inside the strip would leave the one stop on a
+    // dead button every time somebody arrowed off the end.
+    render(<Strip disabledAt={0} />)
+    screen.getByRole('button', { name: 'Control 2' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+
+    const landed = screen.getByRole('button', { name: 'Control 1' })
+    expect(landed).toHaveFocus()
+    expect(landed).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('button', { name: 'Control 2' })).toHaveAttribute('tabindex', '-1')
+  })
+
   it('leaves focus where it is when nothing in the strip can take it', () => {
     // Every control disabled is the state the Markdown toolbar is in before
     // its editor exists. Nothing to land on is not a reason to throw an

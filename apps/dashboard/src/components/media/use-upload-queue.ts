@@ -100,8 +100,8 @@ interface Options {
    * expires, which is the failure the pin exists to prevent (§3.2).
    *
    * So a mismatch is a refusal here rather than a decision: the row fails with
-   * `copy.privateNotInMarkdown`, carries no `existing`, and therefore offers
-   * no button. Without the option the mismatch is what it has always been —
+   * the API's own sentence followed by `copy.privateNotInMarkdown`, carries no
+   * `existing`, and therefore offers no button. Without the option the mismatch is what it has always been —
    * the Media page and the form field's picker still ask.
    */
   lockVisibility?: 'public'
@@ -211,8 +211,14 @@ export function useUploadQueue({ slug, onUploaded, lockVisibility }: Options) {
                   existing: error.visibilityMismatch.asset,
                 }
               : {
+                  // Both halves: the API's sentence names the file and the
+                  // visibility it already has, which is the fact somebody
+                  // needs to go and change, and the rule after it says why
+                  // that matters here. The rule alone would read as a refusal
+                  // of the file they picked rather than of the one the
+                  // project already holds.
                   status: 'failed',
-                  message: copy.privateNotInMarkdown,
+                  message: `${error.message} ${copy.privateNotInMarkdown}`,
                   retryable: false,
                 },
           )

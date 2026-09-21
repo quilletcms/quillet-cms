@@ -87,4 +87,12 @@ export const copy = {
    */
   privateNotInMarkdown:
     "Private files can't be used in Markdown; make it public or use a component field.",
+  /**
+   * Why **Image description** does nothing yet (§3.2).
+   *
+   * The control refuses with `aria-disabled` rather than `disabled` so it can
+   * be reached and say this; a refusal nobody can read is a control that is
+   * merely broken.
+   */
+  selectAPictureFirst: 'Select a picture first.',
 } as const

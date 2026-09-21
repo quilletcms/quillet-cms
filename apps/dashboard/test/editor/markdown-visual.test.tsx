@@ -478,6 +478,39 @@ describe('a Markdown document', () => {
     )
   })
 
+  it('gives the keyboard back to the Link button when the dialog is dismissed', async () => {
+    // The dialog is unmounted by its closing, so Radix's focus scope never
+    // restores anything — without a restore of our own the keyboard lands on
+    // `<body>`, which is nowhere, and the way back into the toolbar is a
+    // guess. Escape rather than Cancel because it is the press that leaves no
+    // button under the pointer to have moved focus by itself.
+    open(DOC)
+    const link = await screen.findByRole('button', { name: 'Link' })
+    await userEvent.click(link)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Link' })).toHaveFocus()
+  })
+
+  it('leaves the caret in the body when a link has just been applied', async () => {
+    // The other half of the restore, and why it is conditional: Apply puts the
+    // caret back where the writing is, and a toolbar that took focus after it
+    // would make every link end with a trip back into the text.
+    open('Plain.\n')
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(surface)
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await userEvent.click(screen.getByRole('button', { name: 'Link' }))
+    await userEvent.type(await screen.findByLabelText('Address'), 'https://example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Link' })).not.toHaveFocus()
+  })
+
   it('remembers the mode per document', async () => {
     open(DOC)
     await userEvent.click(await screen.findByRole('tab', { name: 'Source' }))

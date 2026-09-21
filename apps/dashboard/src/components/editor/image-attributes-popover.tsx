@@ -5,6 +5,7 @@ import { Captions } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { copy } from '@/lib/copy'
 import { TOOLBAR_BUTTON, type RovingItem } from './use-roving-toolbar'
 
 /** One picture in the body, and where it sits. */
@@ -70,6 +71,10 @@ export function ImageAttributesPopover({
 }: { editor: Editor | null } & RovingItem) {
   const [open, setOpen] = useState(false)
   const picture = pictureAt(editor)
+  // The reason, for the one control in the strip whose refusal is about where
+  // the cursor is rather than about the document. Generated because a Markdown
+  // body and a rich text field can be on screen together.
+  const reasonId = useId()
 
   return (
     <Popover
@@ -90,12 +95,21 @@ export function ImageAttributesPopover({
           type="button"
           aria-label="Image description"
           aria-disabled={picture === null ? true : undefined}
+          // Announced with the refusal rather than instead of it: "Image
+          // description, dimmed" says only that nothing will happen, and this
+          // says what to do about it.
+          aria-describedby={picture === null ? reasonId : undefined}
           className={TOOLBAR_BUTTON}
           {...roving}
         >
           <Captions aria-hidden="true" className="size-4" />
         </button>
       </PopoverTrigger>
+      {picture === null ? (
+        <span id={reasonId} className="sr-only">
+          {copy.selectAPictureFirst}
+        </span>
+      ) : null}
       {/* Mounted only while it is open and only over a picture, so the boxes
           start on that picture's own words and nothing has to be pushed into
           them when the selection moves. */}
