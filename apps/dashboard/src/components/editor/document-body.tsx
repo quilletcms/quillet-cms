@@ -28,6 +28,18 @@ const IGNORE = () => {}
 interface DocumentBodyProps {
   type: DocumentType
   value: string
+  /**
+   * The body, changed.
+   *
+   * **Whatever comes out of here must come back in through `value` byte for
+   * byte.** The Markdown editor recognises its own bytes coming home to tell a
+   * keystroke apart from a body arriving from elsewhere — a reload, a conflict
+   * resolved, a version restored — and it rebuilds its editing surface for the
+   * second. A parent that trimmed or re-serialised the string on the way
+   * through would turn every keystroke into one of those, and a caret with it.
+   * `useDocumentDraft`'s `setDraft` stores it as given;
+   * `markdown-document-editor.tsx` says the rest.
+   */
   onChange?: (value: string) => void
   /** JSON only: the parse, every time the text changes. */
   onValidity?: (valid: boolean, parsed?: unknown) => void

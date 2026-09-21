@@ -27,6 +27,24 @@ const MarkdownVisual = lazy(async () => ({
 const REMEMBERED = 20
 
 export interface MarkdownDocumentEditorProps {
+  /**
+   * The Markdown this document holds, and the string it is written back
+   * through.
+   *
+   * **The parent must echo what `onChange` gave it, byte for byte.** This
+   * editor tells a keystroke from a body arriving out of nowhere — a reload, a
+   * conflict resolved, a version restored — by recognising its own bytes
+   * coming home through the draft, and a body it does not recognise is a
+   * document opening: the check is run again and the editing surface is
+   * rebuilt. A parent that trimmed, normalised or re-serialised the string on
+   * the way through would make every keystroke look like a restore, which is a
+   * surface rebuilt and a caret lost per letter typed. `useDocumentDraft`'s
+   * `setDraft` stores the string as given, which is what makes this hold.
+   *
+   * Recognising the bytes rather than guessing at them is deliberate: a
+   * comparison that tolerated a difference would be a comparison that
+   * sometimes calls a real restore a keystroke, and that one is silent.
+   */
   value: string
   onChange: (value: string) => void
   /** Shown rather than edited — the default locale beside an untranslated one. */
@@ -95,17 +113,31 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
     [onChange],
   )
 
-  // Which opening this is: the document it was, the body it was, and a count
-  // that makes every one of them a new `key` even when the same document is
-  // opened twice on two different bodies.
-  const [opened, setOpened] = useState(() => ({ identity, body: value, at: 0 }))
-  if (identity !== opened.identity || (value !== opened.body && !said.includes(value))) {
+  // Which opening this is: the document it was, the body as it stood on the
+  // last render, and a count that makes every opening a new `key` even when
+  // the same document is opened twice.
+  //
+  // `seen` is the *previous render's* body and not the body this editor
+  // opened on, which is the difference between noticing a restore and missing
+  // one: a writer who takes the raw HTML out of a body and is then handed the
+  // original back by a restore is being given a body that equals the one this
+  // editor opened on, and that is an opening like any other. Compared against
+  // what it opened on, it would look like nothing had happened at all — and
+  // the raw HTML would sit inside the visual editor as literal text.
+  const [opened, setOpened] = useState(() => ({ identity, seen: value, at: 0 }))
+  if (identity !== opened.identity || value !== opened.seen) {
+    // A document opens when the slot names a different one, or when a body
+    // this editor never wrote replaces the one on screen. Anything else is
+    // the writer's own keystroke coming home through the draft, which moves
+    // `seen` and nothing else.
+    //
     // Adjusting state while rendering, which React re-runs before it renders
     // any child — so nothing below ever sees a body from one document under
     // the key of another.
+    const opening = identity !== opened.identity || !said.includes(value)
+    setOpened({ identity, seen: value, at: opening ? opened.at + 1 : opened.at })
+    if (opening) setSaid([])
     if (identity !== opened.identity) setPreviousMode(null)
-    setOpened({ identity, body: value, at: opened.at + 1 })
-    setSaid([])
   }
 
   return (
@@ -172,9 +204,10 @@ function MarkdownDocument({
   useEffect(() => onModeChange(mode), [mode, onModeChange])
 
   // Whether Visual could be entered *now* — the one thing the live body is
-  // allowed to decide, and never from inside Visual. What Visual writes is
-  // representable by construction as far as raw HTML goes, but a writer can
-  // certainly type `$x = 1$` into it, and throwing them out of the editor
+  // allowed to decide. The answer is asked of every body, because the note
+  // below needs it anyway, but it is only ever *acted* on from Source. What
+  // Visual writes cannot be raw HTML, its schema has no room for it; a writer
+  // can certainly type `$x = 1$` into it, and throwing them out of the editor
   // they are typing in over a half-written formula is the whole thing the
   // opening answer exists to prevent. From Source it is not optional:
   // `parseMarkdown` throws on a token it has no spec for, so a tab left
@@ -184,11 +217,13 @@ function MarkdownDocument({
   // One sentence or none, both about the body as it stands now. The refusal
   // is the disabled tab's explanation, so it comes and goes with the tab: a
   // sentence saying the editor cannot represent this body, beside a Visual tab
-  // somebody can click, would be the screen contradicting itself. The
-  // respelling note is a warning about what the next keystroke will do, so it
-  // goes when that keystroke has done it — a note still promising to rewrite
-  // `*` bullets that are already `-` is a note nobody can act on. Neither is
-  // shown on a body nobody can edit, and neither ever moves the mode.
+  // somebody can click, would be the screen contradicting itself. It is shown
+  // on a read-only body too, because why the document is in Source is worth
+  // knowing whether or not it can be written to. The respelling note is a
+  // warning about what the next keystroke will do, so it goes when that
+  // keystroke has done it — a note still promising to rewrite `*` bullets that
+  // are already `-` is a note nobody can act on — and it is *not* shown where
+  // there will be no keystroke. Neither ever moves the mode.
   const notice =
     refusal !== null
       ? unrepresentableNotice(refusal)
