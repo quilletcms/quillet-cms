@@ -155,4 +155,63 @@ describe('one serialisation per marker', () => {
       '````\n```\n````\n',
     )
   })
+
+  it('writes an empty fence as two lines, not three', () => {
+    expect(write(nodes.codeBlock.create(null))).toBe('```\n```\n')
+  })
+
+  it('pads a code span whose content would lose a space', () => {
+    // CommonMark strips one space from each end of a span that has one at both,
+    // so a span that means ` x ` has to say it twice.
+    expect(write(para(text(' x ', 'code')))).toBe('`  x  `\n')
+    expect(write(para(text('x', 'code')))).toBe('`x`\n')
+    expect(write(para(text('a`b', 'code')))).toBe('`` a`b ``\n')
+  })
+
+  it('right-aligns ordered markers to the widest in the list', () => {
+    const list = nodes.orderedList.create(
+      null,
+      Array.from({ length: 10 }, (_, i) => item(String(i + 1))),
+    )
+    expect(write(list)).toBe(
+      ' 1. 1\n 2. 2\n 3. 3\n 4. 4\n 5. 5\n 6. 6\n 7. 7\n 8. 8\n 9. 9\n10. 10\n',
+    )
+  })
+
+  it('leaves a blank line between the items of a list that is not tight', () => {
+    const loose = nodes.bulletList.create({ tight: false }, [item('One'), item('Two')])
+    expect(write(loose)).toBe('- One\n\n- Two\n')
+    const tight = nodes.bulletList.create({ tight: true }, [item('One'), item('Two')])
+    expect(write(tight)).toBe('- One\n- Two\n')
+  })
+
+  it('escapes a pipe inside a table cell and nowhere else', () => {
+    expect(write(para(markdownSchema.text('a | b')))).toBe('a | b\n')
+    const cell = (type: string, value: string) =>
+      nodes[type].create({ align: null }, para(markdownSchema.text(value)))
+    const table = nodes.table.create(null, [
+      nodes.tableRow.create(null, [cell('tableHeader', 'A')]),
+      nodes.tableRow.create(null, [cell('tableCell', 'a | b')]),
+    ])
+    expect(write(table)).toBe('| A      |\n| ------ |\n| a \\| b |\n')
+    expect(roundTrip('| A      |\n| ------ |\n| a \\| b |\n')).toBe(
+      '| A      |\n| ------ |\n| a \\| b |\n',
+    )
+  })
+
+  it.each([
+    ['an apostrophe', "It's Tom's."],
+    ['quotation marks', 'She said "no".'],
+    ['parentheses', 'A note (an aside) here.'],
+    ['a percent and a plus', '100% + 1!'],
+    ['a sentence-final number', 'Version 1. Then 2.'],
+    ['snake case', 'call snake_case_name twice'],
+    ['a URL with an underscore', 'See https://example.com/a_b_c for more.'],
+    ['an ampersand and a comparison', 'Tom & Jerry, 3 < 4'],
+    ['an email address', 'Write to a@b.com today.'],
+    ['a hash mid-line', 'See issue #12 please.'],
+  ])('leaves %s exactly as it is', (_name, prose) => {
+    // "Nothing else is escaped, so ordinary prose comes back out as it went in."
+    expect(write(para(markdownSchema.text(prose)))).toBe(`${prose}\n`)
+  })
 })

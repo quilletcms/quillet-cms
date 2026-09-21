@@ -1,7 +1,9 @@
 import MarkdownIt from 'markdown-it'
 import { MarkdownParser, type ParseSpec } from 'prosemirror-markdown'
+import type Token from 'markdown-it/lib/token.mjs'
 import type { Node } from '@tiptap/pm/model'
 import { markdownSchema } from './extensions'
+import { maskCodeSpans } from './mask'
 import { taskLists } from './task-lists'
 
 /**
@@ -23,8 +25,44 @@ import { taskLists } from './task-lists'
 export function markdownIt(): MarkdownIt {
   return new MarkdownIt('commonmark', { html: false, linkify: false, typographer: false })
     .enable(['table', 'strikethrough'])
+    .use(singleTildeStrike)
     .use(taskLists)
     .use(tableCells)
+}
+
+/**
+ * `~one~` as strikethrough, which GFM has and `markdown-it` does not.
+ *
+ * `remark-gfm` — the renderer this dialect is defined against — reads a single
+ * tilde pair as `<del>`, and markdown-it's own rule insists on two. Left alone
+ * the tildes would arrive as text and be written back escaped, turning a
+ * struck-through phrase into literal tildes on the page: the body quietly
+ * changed, which is the one thing the round trip must never do.
+ *
+ * Doubling the tildes before the inline parser runs, rather than adding a
+ * delimiter rule, because markdown-it's own strikethrough already knows which
+ * runs may open and close; this only has to spell the run the way it expects.
+ * Code spans are masked first so `` `~x~` `` stays code.
+ */
+const SINGLE_TILDE = /(?<![~\\])~(?!~)([^~\n]+?)(?<![~\\])~(?!~)/g
+
+function singleTildeStrike(md: MarkdownIt): void {
+  md.core.ruler.before('inline', 'quillet_single_tilde', (state) => {
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || !token.content.includes('~')) continue
+      const masked = maskCodeSpans(token.content)
+      let shift = 0
+      let match: RegExpExecArray | null
+      SINGLE_TILDE.lastIndex = 0
+      while ((match = SINGLE_TILDE.exec(masked)) !== null) {
+        const at = match.index + shift
+        const end = at + match[0].length
+        token.content = `${token.content.slice(0, at)}~${token.content.slice(at, end)}~${token.content.slice(end)}`
+        shift += 2
+      }
+    }
+    return false
+  })
 }
 
 /**
@@ -78,15 +116,24 @@ export const TOKENS: Record<string, ParseSpec> = {
     noCloseToken: true,
   },
   code_block: { block: 'codeBlock', getAttrs: () => ({ language: null }), noCloseToken: true },
-  bullet_list: { block: 'bulletList' },
+  bullet_list: {
+    block: 'bulletList',
+    getAttrs: (_token, tokens, i) => ({ tight: listIsTight(tokens, i) }),
+  },
   ordered_list: {
     block: 'orderedList',
-    getAttrs: (token) => ({ start: Number(token.attrGet('start') ?? 1) }),
+    getAttrs: (token, tokens, i) => ({
+      start: Number(token.attrGet('start') ?? 1),
+      tight: listIsTight(tokens, i),
+    }),
   },
   list_item: { block: 'listItem' },
   // Renamed out of `bullet_list` / `list_item` by `task-lists.ts`, which is
   // where the docblock on the split lives.
-  task_list: { block: 'taskList' },
+  task_list: {
+    block: 'taskList',
+    getAttrs: (_token, tokens, i) => ({ tight: listIsTight(tokens, i) }),
+  },
   task_item: {
     block: 'taskItem',
     getAttrs: (token) => ({ checked: token.attrGet('data-checked') === 'true' }),
@@ -122,6 +169,18 @@ export const TOKENS: Record<string, ParseSpec> = {
     getAttrs: (token) => ({ href: token.attrGet('href'), title: token.attrGet('title') }),
   },
   code_inline: { mark: 'code', noCloseToken: true },
+}
+
+/**
+ * Whether the list is tight, read the way markdown-it records it: the first
+ * item's `paragraph_open` is `hidden` when the list has no blank lines in it.
+ */
+function listIsTight(tokens: Token[], i: number): boolean {
+  while (++i < tokens.length) {
+    const type = tokens[i].type
+    if (type !== 'list_item_open' && type !== 'task_item_open') return tokens[i].hidden
+  }
+  return false
 }
 
 /** `text-align:right` → `right`, and nothing → `null` (the default column). */

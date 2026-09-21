@@ -28,6 +28,12 @@ export const CANONICAL: Record<string, string> = {
   code: '```ts\nconst a = 1\n```\n',
   codeNoLanguage: '```\nplain\n```\n',
   codeWithBackticks: '````\n```\n````\n',
+  // Whitespace inside a fence is content, not formatting: it survives.
+  codeTrailingSpace: '```\nkeep   \n```\n',
+  codeEmpty: '```\n```\n',
+  // A code span whose content starts and ends in a space carries one pad space
+  // either side, which is the spelling that survives its own round trip.
+  codeSpanSpaces: '`  x  `\n',
   rule: 'Above.\n\n---\n\nBelow.\n',
   // Column one is four wide because `Name` is: a column is as wide as its
   // widest cell, and the delimiter is the plain `:--` widened to match — never
@@ -36,6 +42,14 @@ export const CANONICAL: Record<string, string> = {
   table:
     '| Name | Size | Note  |\n| :--- | ---: | :---: |\n| One  |    1 | first |\n| Two  |   22 | next  |\n',
   tableDefaultAlign: '| A | B |\n| --- | --- |\n| 1 | 2 |\n',
+  looseBullets: '- One\n\n- Two\n',
+  looseOrdered: '1. One\n\n2. Two\n',
+  looseQuoted: '> - One\n>\n> - Two\n',
+  // Ten items, so the markers are right-aligned to the widest and the
+  // continuation indent grows with them.
+  orderedTen:
+    ' 1. One\n 2. Two\n 3. Three\n 4. Four\n 5. Five\n' +
+    ' 6. Six\n 7. Seven\n 8. Eight\n 9. Nine\n10. Ten\n',
   hardBreak: 'One line\\\nand the next.\n',
   escapes: 'A literal \\*star\\*, a \\[bracket\\] and a \\`tick\\`.\n',
   leadingHash: '\\# Not a heading.\n',
@@ -43,4 +57,26 @@ export const CANONICAL: Record<string, string> = {
     '# Guide\n\nAn *intro* paragraph with [a link](https://example.com).\n\n' +
     '## Steps\n\n1. First\n2. Second\n\n- [ ] Check this\n- [x] Checked\n\n' +
     '> A note.\n\n```sh\nnpm run build\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n---\n\nDone.\n',
+}
+
+/**
+ * Markdown the serialiser does *not* write, kept for the questions byte
+ * equality cannot answer: does it settle in one pass, and does it still render
+ * the same thing?
+ */
+export const ADVERSARIAL: Record<string, string> = {
+  starBullets: '* One\n* Two\n\n_italic_\n',
+  plusBullets: '+ One\n+ Two\n',
+  parenOrdered: '1) One\n2) Two\n',
+  setext: 'Setext\n======\n',
+  indented: '  - indented item\n',
+  unpaddedTable: 'A | B\n--- | ---\n1 | 2\n',
+  extraBoxSpace: '- [ ]  Extra space after the box\n',
+  tildeFence: '~~~js\nconst a = 1\n~~~\n',
+  trailingSpaceBreak: 'Trailing spaces  \nhard break\n',
+  softWrap: 'One sentence\nwrapped over two lines.\n',
+  singleTilde: 'A ~struck~ word.\n',
+  paddedCodeSpan: '` x `\n',
+  blankFence: '```\n\n```\n',
+  looseNested: '- One\n\n  - One a\n\n- Two\n',
 }

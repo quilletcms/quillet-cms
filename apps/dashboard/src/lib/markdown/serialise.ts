@@ -67,6 +67,8 @@ const NODE_SERIALISERS: Record<
     state.closeBlock(node)
   },
   bulletList(state, node) {
+    // `renderList` reads `node.attrs.tight` in preference to the serialiser's
+    // option, which is how a loose list keeps its blank lines.
     state.renderList(node, MARKERS.bulletIndent, () => `${MARKERS.bullet} `)
   },
   orderedList(state, node) {
@@ -95,10 +97,14 @@ const NODE_SERIALISERS: Record<
   codeBlock(state, node) {
     // Never an indented block, and a fence wider than the widest run inside it
     // — a body holding ``` is why `MARKERS.fence` is a minimum, not a constant.
+    // An empty block writes its two fences and nothing between them: the blank
+    // line a naive `text('')` leaves behind is a line of content nobody typed.
     const fence = fenceFor(node.textContent)
     state.write(fence + ((node.attrs.language as string | null) ?? '') + '\n')
-    state.text(node.textContent, false)
-    state.write('\n')
+    if (node.textContent) {
+      state.text(node.textContent, false)
+      state.write('\n')
+    }
     state.write(fence)
     state.closeBlock(node)
   },
@@ -180,11 +186,39 @@ const serializer = new MarkdownSerializer(NODE_SERIALISERS, MARK_SERIALISERS, {
  */
 export function serialiseMarkdown(doc: Node): string {
   const out = serializer.serialize(doc, { tightLists: true })
-  return `${out
+  return `${stripTrailing(out).replace(/\n+$/, '')}\n`
+}
+
+/**
+ * Trailing whitespace off every line the document *writes*, and off none that
+ * it *quotes*.
+ *
+ * Two spaces at the end of a sentence are invisible and a hard break is `\`
+ * here precisely so nothing depends on them — but two spaces at the end of a
+ * line of code are the writer's, and stripping them would change a body the
+ * editor only opened. So the walk tracks the fence it is inside, exactly as a
+ * reader does: a run of backticks closes the block only when it is at least as
+ * long as the one that opened it, which is why the fence a code block holds is
+ * always written wider than any run inside it.
+ */
+function stripTrailing(markdown: string): string {
+  let fence: string | null = null
+  return markdown
     .split('\n')
-    .map((line) => line.replace(/[ \t]+$/, ''))
+    .map((line) => {
+      const body = line.replace(/^[>\s]*/, '')
+      if (fence === null) {
+        const opened = /^`{3,}/.exec(body)
+        if (opened) fence = opened[0]
+        return line.replace(/[ \t]+$/, '')
+      }
+      if (/^`+$/.test(body.trimEnd()) && body.trimEnd().length >= fence.length) {
+        fence = null
+        return line.replace(/[ \t]+$/, '')
+      }
+      return line
+    })
     .join('\n')
-    .replace(/\n+$/, '')}\n`
 }
 
 /** ` "A title"`, or nothing at all — the optional tail of a link or an image. */
@@ -199,12 +233,21 @@ function fenceFor(code: string): string {
   return '`'.repeat(Math.max(MARKERS.fence.length, longest + 1))
 }
 
-/** The backtick run that can hold this text, with a pad when it starts or ends in one. */
+/**
+ * The backtick run that can hold this text, padded where it needs to be.
+ *
+ * A span is padded when its content would otherwise touch a backtick, and also
+ * when it starts or ends in a space: CommonMark strips one space from each end
+ * of a span that has one at both, so `` ` x ` `` means `x` and a span that
+ * really means ` x ` has to say so twice. Without the second pad the span would
+ * lose a space on every save rather than settling in one pass.
+ */
 function backticksFor(node: Node, side: number): string {
-  const runs = node.isText ? ((node.text ?? '').match(/`+/g) ?? []) : []
-  const longest = runs.reduce((max, run) => Math.max(max, run.length), 0)
+  const text = node.isText ? (node.text ?? '') : ''
+  const longest = (text.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0)
   const ticks = MARKERS.code.repeat(longest + 1)
-  if (longest === 0) return ticks
+  const pad = longest > 0 || (/^[ \n]/.test(text) && /[ \n]$/.test(text))
+  if (!pad) return ticks
   return side > 0 ? ` ${ticks}` : `${ticks} `
 }
 
