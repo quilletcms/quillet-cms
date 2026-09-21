@@ -54,7 +54,7 @@ New **dashboard** dependency, version re-read with `npm view <pkg> version` on 2
 
 > **R10 — There is no orphan sweep, and there does not need to be.** The clone's own compensating `deleteMany({ envId })` on any failure is the cleanup. `migrate.ts` gains the orphan **warning** of §6.2, never a delete, and the sentence about a sweep removing them is withdrawn.
 
-> **R11 — Deleting an environment must take its promotion records with it.** Inside `EnvironmentDeletionService.remove`'s transaction, beside the documents and versions: `promotions.deleteMany({ $or: [{ toEnvId }, { fromEnvId }] })`, and `DeletedCounts` gains `promotions: number`.
+> **R11 — Deleting an environment must take its promotion records with it.** Inside `EnvironmentDeletionService.remove`'s transaction, beside the documents and versions: `promotions.deleteMany({ toEnvId })`, and `DeletedCounts` gains `promotions: number`, counting only those. A record whose *source* is deleted is kept — §7's "a record whose source environment has since been deleted still answers" stands unchanged, because `fromKey` is stored as a string and the audit routes render it without a lookup.
 
 > **R12 — The migration is one line, because `migrate` is generic now.** Declaring the two indexes on `PromotionSchema` and registering the model is the whole of the migration.
 
@@ -201,7 +201,7 @@ The data model of §3, and the one refinement to `writeInSession` that §5.3 ask
 - Test: `apps/api/test/documents.e2e-spec.ts` (one new case), `apps/api/test/environments.e2e-spec.ts` (one new case)
 
 **Interfaces:**
-- Produces: `Promotion` / `PromotionSchema` / `PromotionDocument` (collection `promotions`); `VersionOrigin = { kind: 'promote' | 'clone'; fromEnvKey: string; fromVersion: number; promotionId: Types.ObjectId }`; `DocumentVersion.origin: VersionOrigin | null`; `DocumentVersionView.promotedFrom: { env: string; version: number } | null`; `WriteOutcome.metadataChanged: boolean`; `DeletedCounts.promotions: number`.
+- Produces: `Promotion` / `PromotionSchema` / `PromotionDocument` (collection `promotions`); `VersionOrigin = { kind: 'promote' | 'clone'; fromEnvKey: string; fromVersion: number; promotionId: Types.ObjectId }`; `DocumentVersion.origin: VersionOrigin | null`; `DocumentVersionView.promotedFrom: { env: string; version: number; kind: 'promote' | 'clone' } | null`; `WriteOutcome.metadataChanged: boolean`; `DeletedCounts.promotions: number`.
 - Consumes: nothing from earlier tasks.
 
 - [ ] **Step 1: Write the failing tests**
@@ -474,16 +474,22 @@ In `apps/api/src/documents/views.ts`, inside `DocumentVersionView`, after `unpub
    *
    * The ids stay off the wire for the reason every other view keeps them off:
    * an environment id is an internal handle, and the key is the thing a person
-   * recognises.
+   * recognises. `kind` travels too, because §9.9 asks the history to say
+   * "Promoted from staging (v7)" for one and "Cloned from main (v3)" for the
+   * other, and nothing else on the view can tell them apart.
    */
-  promotedFrom: { env: string; version: number } | null
+  promotedFrom: { env: string; version: number; kind: 'promote' | 'clone' } | null
 ```
 
 …and in `toVersionView`, after `unpublishedAt: version.unpublishedAt,`:
 
 ```ts
     promotedFrom: version.origin
-      ? { env: version.origin.fromEnvKey, version: version.origin.fromVersion }
+      ? {
+          env: version.origin.fromEnvKey,
+          version: version.origin.fromVersion,
+          kind: version.origin.kind,
+        }
       : null,
 ```
 
@@ -492,9 +498,9 @@ In `apps/api/src/documents/views.schema.ts`, inside `documentVersionViewSchema`'
 ```ts
     /** Where this version was copied from, or `null` for one a save wrote. */
     promotedFrom: z
-      .strictObject({ env: z.string(), version: z.number() })
+      .strictObject({ env: z.string(), version: z.number(), kind: z.enum(['promote', 'clone']) })
       .nullable()
-      .meta({ description: 'The environment and version this was promoted or cloned from.' }),
+      .meta({ description: 'The environment, version and kind this was promoted or cloned from.' }),
 ```
 
 - [ ] **Step 6: Capture `metadataChanged` where it is still true (R8)**
@@ -555,12 +561,14 @@ import { Promotion, type PromotionDocument } from '../promotion/schemas/promotio
 
 ```ts
         // Records of a promotion **into** this environment are records of
-        // content that no longer exists, and records of one **out of** it point
-        // at a source nothing can read (R11). Both go, in the transaction that
-        // takes the environment, so a refused delete leaves the audit trail
-        // whole.
+        // content that no longer exists, so those go (R11) — in the same
+        // transaction that takes the environment, so a refused delete leaves
+        // the audit trail whole. A record of a promotion **out of** it is
+        // kept: its source is gone, but `fromKey` is stored as a string and
+        // the audit routes render it without a lookup, so it still answers
+        // "from staging" after staging is gone.
         const promotions = await this.promotions.deleteMany(
-          { $or: [{ toEnvId: environment._id }, { fromEnvId: environment._id }] },
+          { toEnvId: environment._id },
           { session },
         )
 ```
@@ -4190,7 +4198,7 @@ Create `apps/api/test/promotion-audit.e2e-spec.ts` with these cases, each writte
 2. `answers summaries without entries, and the one record with them` — a listing row has `counts` and no `entries` key at all; `GET …/promotions/{id}` has `entries` with one row per request entry, in request order.
 3. `pages by keyset` — `limit=1` twice, `nextCursor` carrying the walk, `null` at the end.
 4. `refuses a record that belongs to another environment` — the `staging` promotion's id, asked for on `prod`, answers 404 `{ error: 'not_found', message: 'No such promotion.' }`.
-5. `still answers when the source environment has been deleted` — delete `staging` after promoting *out of* it into `prod`; the `prod` listing still holds the record and still reads `from: 'staging'`, because `fromKey` is a string. (R11 deletes records naming the environment on either side, so this case asserts the **target-side** record is gone and a record whose source survives is not — write it as: promote `staging → prod`, delete `staging`, the `prod` listing is now empty, and the sentence in R11 is what says why.)
+5. `still answers when the source environment has been deleted` — promote `staging → prod`, delete `staging`; the `prod` listing still holds the record and `GET …/promotions/{id}` still reads `from: 'staging'`, because `fromKey` is a string and R11's sweep deletes only by `toEnvId` — a record's *target* surviving is what keeps it, regardless of its source.
 6. `counts the records it removed with the environment` — the `deleted.promotions` count from `DELETE …/environments/staging` equals the number of records naming it.
 7. `lets a viewer read the trail and refuses an environment-bound key` — a viewer gets 200 on both routes; a key bound to `staging` gets 403 on `prod`.
 
@@ -4416,7 +4424,7 @@ into, so asking for one on another environment's route is a 404."
 
 Create `apps/api/test/clone.e2e-spec.ts` with these cases, each written out in full:
 
-1. `copies every published document as version 1` — `prod` holds three published documents and one draft-only; `POST …/environments { key: 'preview', cloneFrom: 'prod' }` answers 201 with the `EnvironmentView`, and every copied document has exactly one version, `publishedAt` set, `message: 'Cloned from prod'` and `promotedFrom: { env: 'prod', version: <the source number> }`.
+1. `copies every published document as version 1` — `prod` holds three published documents and one draft-only; `POST …/environments { key: 'preview', cloneFrom: 'prod' }` answers 201 with the `EnvironmentView`, and every copied document has exactly one version, `publishedAt` set, `message: 'Cloned from prod'` and `promotedFrom: { env: 'prod', version: <the source number>, kind: 'clone' }`.
 2. `leaves a document nobody could read behind` — the draft-only document is absent from the clone; `GET …/documents/<key>` on `preview` answers 404.
 3. `copies the draft as a second version with includeDrafts` — a document published at v1 and edited to v2 in `prod` becomes v1 (published) and v2 (draft) in `preview`, with `currentVersionId` on v2 and `publishedVersionId` on v1; and the draft-only document from case 2 is now present, unpublished, at v1.
 4. `recomputes refs, assets and the binding from the head it copied` — a page whose *draft* dropped a `$ref` its published version holds: cloned without drafts, the row's `refs` matches the published body; a Markdown page naming an image by the relative path `/d/v1/<slug>/assets/<id>` has that id in `assets` (R6); a document bound to a folder default has `boundSchema` set, proved by `GET …/documents/<key>` on `preview` reporting the same `effectiveSchema` as the source (R7).
@@ -4855,7 +4863,7 @@ In `apps/dashboard/src/components/versions/version-list.tsx`, under the message 
             ) : null}
 ```
 
-`promotedFrom` carries no `kind` on the wire (§3.3 is `{ env, version }`), so this reads **`Promoted from <env> (v<n>)`** unconditionally — the clone wording of §9.9 needs a `kind` the view does not have. **Ruling to record in the spec in this commit:** `DocumentVersionView.promotedFrom` gains `kind: 'promote' | 'clone'`, because §9.9 asks the history to say "Cloned from main (v3)" and nothing else on the view can. Add it to `views.ts`, `views.schema.ts` and `toVersionView` in this task's commit, regenerate `openapi.json` and `schema.d.ts`, and amend §3.3 in the spec in the same commit.
+`promotedFrom.kind` is already on the wire (§3.3, Task 1 Step 5), so this needs nothing new from the API — only the two sentences above, drawn from a field that already exists.
 
 - [ ] **Step 6: "Compare with draft" in the viewer**
 
@@ -4877,9 +4885,7 @@ Design §9.4. @codemirror/merge rather than a text-diff library and a renderer
 written for it — the renderer is what MergeView already is, and it is the
 family the editor already pins, so the bundle keeps one CodeMirror. Built as
 a component rather than part of the Promote screen because the version viewer
-gains it too (§9.9): the two places that show two bodies show them one way.
-promotedFrom gains a kind, because §9.9 asks the history to say 'Cloned from'
-and nothing else on the view could."
+gains it too (§9.9): the two places that show two bodies show them one way."
 ```
 
 ---
@@ -5095,7 +5101,7 @@ A "Promoting between environments" section continuing the transcript: clone `pro
 
 - [ ] **Step 4: The spec's confirmations**
 
-Open a `## Confirmed at implementation` section at the end of the spec, gathering the rulings made while implementing — at minimum the `promotedFrom.kind` of Task 8 Step 5, whichever shape `publishTransition` / `assertPublishableBatch` took in Task 5 Step 4, and anything a reviewer asked for. Rulings made *during* a task were already written in that task's commit; this section only gathers them.
+Open a `## Confirmed at implementation` section at the end of the spec, gathering the rulings made while implementing — at minimum whichever shape `publishTransition` / `assertPublishableBatch` took in Task 5 Step 4, and anything a reviewer asked for. Rulings made *during* a task were already written in that task's commit; this section only gathers them.
 
 - [ ] **Step 5: The full verification**
 
@@ -5134,7 +5140,7 @@ Do **not** push. Report the branch, the commits and the verification output; the
 
 ## Self-review
 
-**Spec coverage.** §1 concepts → Tasks 3–7. §3.1 `promotions` → Task 1. §3.2 `origin` → Task 1. §3.3 the view → Task 1 (+ the `kind` ruling in Task 8). §4 compare → Tasks 2–3. §5.1–§5.4 promote → Task 4. §5.5 publish → Task 5. §6 clone → Task 7. §7 audit → Task 6. §8.1–§8.10 edge cases → Task 4's suite (deletions, references, schemas, locales, `_index`, type conflicts, the source race, assets) and Task 7's (§8.8's orphan). §9.1–§9.4 → Tasks 8–9. §9.5–§9.7 → Task 10. §9.8 → Task 11. §9.9 → Task 8. §9.10 layout → Task 12's states suite. §10 security and limits → Task 3 (the guard and the two variables), Task 4 (folder policy, the bounds), Task 5 (`content:publish`). §11 testing → every task's own suite plus Task 12. §12 deployment → Task 3 (config, chart, `.env.example`) and Task 7 (migrate). §13 CLI → deliberately out of scope, said in the header. §14's table → every row lands in a task above. §15's criteria → Task 12 Step 5.
+**Spec coverage.** §1 concepts → Tasks 3–7. §3.1 `promotions` → Task 1. §3.2 `origin` → Task 1. §3.3 the view → Task 1. §4 compare → Tasks 2–3. §5.1–§5.4 promote → Task 4. §5.5 publish → Task 5. §6 clone → Task 7. §7 audit → Task 6. §8.1–§8.10 edge cases → Task 4's suite (deletions, references, schemas, locales, `_index`, type conflicts, the source race, assets) and Task 7's (§8.8's orphan). §9.1–§9.4 → Tasks 8–9. §9.5–§9.7 → Task 10. §9.8 → Task 11. §9.9 → Task 8. §9.10 layout → Task 12's states suite. §10 security and limits → Task 3 (the guard and the two variables), Task 4 (folder policy, the bounds), Task 5 (`content:publish`). §11 testing → every task's own suite plus Task 12. §12 deployment → Task 3 (config, chart, `.env.example`) and Task 7 (migrate). §13 CLI → deliberately out of scope, said in the header. §14's table → every row lands in a task above. §15's criteria → Task 12 Step 5.
 
 **Re-validation coverage.** R1 → Task 4 Step 6 and Task 5 Step 4. R2 → Task 5 Step 3. R3 → Task 4 Step 9. R4 → Task 7 Step 4. R5 → Task 3's compare suite (assets absent). R6 → Task 7's case 4. R7 → Task 7 Step 3. R8 → Task 1 Step 6. R9 → Task 1 Step 5. R10 → Task 7 Step 6. R11 → Task 1 Step 7 and Task 6's case 6. R12 → Task 1 Step 8. R13 → Task 9 Step 5. R14 → Task 2's `missingRefsOf`. R15 → Task 7's case 12. R16 → Task 4 Step 9. R17 → every sentence in Tasks 9–11 interpolates the key.
 

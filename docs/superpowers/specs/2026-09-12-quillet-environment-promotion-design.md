@@ -58,7 +58,7 @@ Set only by a promotion or a clone, `null` for every version a save writes. `fro
 
 ### 3.3 One additive field on `VersionView`
 
-`VersionView` gains `promotedFrom: { env: string, version: number } | null` — `origin` without the ids. The history list draws it (§9.9). Nothing else on the view changes; `GET …/versions/{key}` is otherwise as it was.
+`VersionView` gains `promotedFrom: { env: string, version: number, kind: promote | clone } | null` — `origin` without the ids. `kind` is what lets the history list say "Promoted from staging (v7)" for one and "Cloned from main (v3)" for the other (§9.9). Nothing else on the view changes; `GET …/versions/{key}` is otherwise as it was.
 
 ### 3.4 What does not change
 
@@ -706,14 +706,14 @@ is keyed on `toEnvId`, so nothing would ever read them again.
 
 **Ruling:** this slice adds the delete. Inside
 `EnvironmentDeletionService.remove`'s transaction, beside the documents and
-versions: `promotions.deleteMany({ $or: [{ toEnvId }, { fromEnvId }] })`, and
-`DeletedCounts` gains `promotions: number`. A record whose *source* is deleted
-is dropped rather than kept, which is a change from §7's "a record whose source
-environment has since been deleted still answers, with `from` the key it stored"
-— that sentence now covers only a source deleted while the record's **target**
-survives, which is still the common case and still works because `fromKey` is
-stored as a string. Records of a promotion **into** a deleted environment are
-records of content that no longer exists.
+versions: `promotions.deleteMany({ toEnvId })`, and `DeletedCounts` gains
+`promotions: number`, counting only those. A record whose *source* is deleted
+is kept, not dropped — §7's "a record whose source environment has since been
+deleted still answers, with `from` the key it stored" stands exactly as
+written, because `fromKey` is stored as a string and the audit routes render
+it without a lookup. Records of a promotion **into** a deleted environment are
+records of content that no longer exists, and those are the only ones this
+sweep removes.
 
 ### R12 — The migration is one line, because `migrate` is generic now
 
