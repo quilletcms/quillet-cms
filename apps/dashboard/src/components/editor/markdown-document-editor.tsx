@@ -1,5 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
+import {
+  representabilityOf,
+  unrepresentableNotice,
+  type Representability,
+} from '@/lib/markdown/representable'
 import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -25,6 +29,13 @@ const MarkdownVisual = lazy(async () => ({
  * the same bound, and the same reason, as `markdown-visual.tsx`'s.
  */
 const REMEMBERED = 20
+
+/** One of this editor's own emissions, and the surface that made it. */
+interface Said {
+  body: string
+  /** Which editor was on screen when it was written; `null` before one is. */
+  from: MarkdownMode | null
+}
 
 export interface MarkdownDocumentEditorProps {
   /**
@@ -77,8 +88,8 @@ export interface MarkdownDocumentEditorProps {
  * says so with a `key`. A remount rather than an effect per piece of it,
  * because a list of resets is a list with one forgotten in it.
  *
- * Two things count as opening. Another key or another locale in this slot is
- * plainly a different document. And so is a body this editor never wrote: a
+ * Three things count as opening. Another key or another locale in this slot
+ * is plainly a different document. So is a body this editor never wrote: a
  * reload, a conflict resolved, a version restored into the draft. That second
  * one is why `said` exists — the writer's own keystrokes come back through
  * `value` a render or two later by way of the draft, and those are not a new
@@ -86,6 +97,12 @@ export interface MarkdownDocumentEditorProps {
  * restore that brings back raw HTML would land inside a visual editor the
  * writer had chosen for the body it replaced, with the tab still enabled and
  * nothing said about it.
+ *
+ * And so, third, is a body Visual cannot hold arriving into Visual from the
+ * *other* surface — even one this editor itself wrote, a keystroke earlier,
+ * in Source. Being recognised is not a licence to land anywhere: `said`
+ * answers who wrote these bytes, and the question Visual is asking is whether
+ * it can hold them.
  *
  * The comparison is made while rendering rather than in an effect, and `said`
  * is state for that reason alone: by the time an effect could look, the visual
@@ -96,22 +113,35 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
   const { value, onChange, slug, documentKey, locale } = props
   const identity = `${slug}\u0000${documentKey}\u0000${locale}`
 
-  // What was on screen when the last opening happened, so a body replacing
-  // another moves nobody between editors unless it must: a writer reading a
-  // refused body in Source stays in Source when a clean one is restored, and
-  // only a body Visual cannot hold takes anybody out of Visual. Cleared when
+  // What is on screen, reported back up by the document below and therefore
+  // current rather than one opening behind. Two readers: the next opening, so
+  // a body replacing another moves nobody between editors unless it must — a
+  // writer reading a refused body in Source stays in Source when a clean one
+  // is restored — and the opening test below, which has to know whether a
+  // body Visual cannot hold is a body arriving *into Visual*. Cleared when
   // the *document* changes, because another key or another locale is not the
   // reading somebody was in the middle of.
   const [previousMode, setPreviousMode] = useState<MarkdownMode | null>(null)
 
-  const [said, setSaid] = useState<string[]>([])
+  // What this editor has said, and which of its two surfaces said it. The
+  // surface matters because the two make different promises: bytes Visual
+  // wrote are bytes Visual was holding a moment ago, while bytes Source wrote
+  // are only bytes somebody typed — Source is where raw HTML gets in.
+  const [said, setSaid] = useState<Said[]>([])
   const report = useCallback(
     (next: string) => {
-      setSaid((before) => [next, ...before].slice(0, REMEMBERED))
+      setSaid((before) => [{ body: next, from: previousMode }, ...before].slice(0, REMEMBERED))
       onChange(next)
     },
-    [onChange],
+    [onChange, previousMode],
   )
+
+  // The body as it stands, asked once per body and asked here rather than in
+  // the document below because both of them read it now: the opening test
+  // needs it before the document is rendered, and the tab gate and the notice
+  // need it after. One `representabilityOf` per body either way — it is
+  // handed down rather than asked twice.
+  const live = useMemo(() => representabilityOf(value), [value])
 
   // Which opening this is: the document it was, the body as it stood on the
   // last render, and a count that makes every opening a new `key` even when
@@ -126,15 +156,41 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
   // the raw HTML would sit inside the visual editor as literal text.
   const [opened, setOpened] = useState(() => ({ identity, seen: value, at: 0 }))
   if (identity !== opened.identity || value !== opened.seen) {
-    // A document opens when the slot names a different one, or when a body
-    // this editor never wrote replaces the one on screen. Anything else is
-    // the writer's own keystroke coming home through the draft, which moves
-    // `seen` and nothing else.
+    // A document opens when the slot names a different one, when a body this
+    // editor never wrote replaces the one on screen, or when a body Visual
+    // cannot hold arrives into Visual from the other surface.
+    //
+    // That third clause is there because `report` is the `onChange` of both
+    // of them: raw HTML typed into Source is in `said` like anything else, so
+    // a restore handing that body back after the writer has moved on to
+    // Visual would be read as their own typing, and the raw HTML would sit
+    // inside TipTap as literal text under a tab still offering to edit it.
+    // Being recognised is not a licence to land anywhere — `said` answers who
+    // wrote these bytes, and Visual is asking whether it can hold them.
+    //
+    // Which is why the clause asks *which* surface wrote them, and not only
+    // whether Visual is the one on screen. Both other readings are wrong in a
+    // way a test pins. A body Visual itself wrote is one Visual was holding a
+    // moment ago, however the check reads it on the way back — somebody
+    // typing `$x = 1$` into a paragraph has written something that parses as
+    // math, and throwing them out of the editor they are typing in over a
+    // half-written formula is the whole thing the opening answer exists to
+    // prevent. And while Source is on screen a refused body is that writer's
+    // own typing too, so remounting would cost a caret per letter of the
+    // `<div>` they are halfway through; the live check has already disabled
+    // the tab, and nothing else has to happen.
+    //
+    // Anything else is the writer's own keystroke coming home through the
+    // draft, which moves `seen` and nothing else.
     //
     // Adjusting state while rendering, which React re-runs before it renders
     // any child — so nothing below ever sees a body from one document under
     // the key of another.
-    const opening = identity !== opened.identity || !said.includes(value)
+    const echo = said.find((one) => one.body === value)
+    const opening =
+      identity !== opened.identity ||
+      echo === undefined ||
+      (!live.representable && previousMode === 'visual' && echo.from !== 'visual')
     setOpened({ identity, seen: value, at: opening ? opened.at + 1 : opened.at })
     if (opening) setSaid([])
     if (identity !== opened.identity) setPreviousMode(null)
@@ -144,6 +200,7 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
     <MarkdownDocument
       key={`${opened.identity}\u0000${opened.at}`}
       {...props}
+      live={live}
       onChange={report}
       previousMode={previousMode}
       onModeChange={setPreviousMode}
@@ -152,6 +209,8 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
 }
 
 interface MarkdownDocumentProps extends MarkdownDocumentEditorProps {
+  /** Whether the body as it stands can be held visually, asked once per body. */
+  live: Representability
   /** What was on screen when this document replaced another, if it did. */
   previousMode: MarkdownMode | null
   /** Told what is on screen, so the opening after this one can carry it. */
@@ -186,14 +245,14 @@ function MarkdownDocument({
   slug,
   documentKey,
   locale,
+  live,
   previousMode,
   onModeChange,
 }: MarkdownDocumentProps) {
-  // The body as it stands, asked once per body. Every render but the first is
-  // the writer's own editing: an outside replacement remounts this component,
-  // so "the first render" and "the opening" are the same moment.
-  const live = useMemo(() => representabilityOf(value), [value])
-
+  // `live` is the body as it stands. Every render but the first is the
+  // writer's own editing: an outside replacement remounts this component, so
+  // "the first render" and "the opening" are the same moment.
+  //
   // Which is what makes this the answer for the body that was opened. A state
   // rather than a second call, so it stays behind while `live` moves on — and
   // the mode this document replaced is frozen for the same reason: it is a
