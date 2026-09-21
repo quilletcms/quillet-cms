@@ -240,6 +240,66 @@ describe('a Markdown document', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('reopens when a restore puts back the very body the editor opened on', async () => {
+    // The shape a comparison against the *opening* body cannot see: the raw
+    // HTML is taken out, Visual is entered, and then a restore hands the
+    // original back. It equals what this editor opened on and is nothing it
+    // ever wrote, so it is a body arriving from outside like any other.
+    function Restorable() {
+      const [value, setValue] = useState(RAW)
+      return (
+        <>
+          <button type="button" onClick={() => setValue(RAW)}>
+            Restore v1
+          </button>
+          {editor(value, setValue)}
+        </>
+      )
+    }
+    const { container } = render(<Restorable />)
+    expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    retype(container, '# Title\n')
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled'),
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }))
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore v1' }))
+
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent("can't represent (raw HTML)")
+    // And the raw HTML is text in the Source editor rather than text inside
+    // TipTap, which is the thing the notice exists to promise.
+    expect(screen.getByRole('textbox', { name: 'Document content' }).textContent).toContain(
+      '<div>raw</div>',
+    )
+  })
+
+  it('does not rebuild the surface when the draft echoes what it wrote', async () => {
+    // The invariant `MarkdownDocumentEditorProps.value` documents: the draft
+    // hands back exactly the string it was given, so a keystroke is recognised
+    // rather than mistaken for a body arriving from outside. Were it not, this
+    // editor would rebuild its surface — and lose the caret, the selection and
+    // the undo history — once per letter typed.
+    const edits = vi.fn()
+    render(<Editing initial={'Plain.\n'} onEdit={edits} />)
+    const before = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(before)
+    await userEvent.paste('!')
+
+    await waitFor(() => expect(edits).toHaveBeenCalled())
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toBe(before)
+  })
+
   it('leaves somebody in Visual when a body Visual can hold arrives', async () => {
     const onChange = vi.fn()
     const { rerender } = render(editor(DOC, onChange))
