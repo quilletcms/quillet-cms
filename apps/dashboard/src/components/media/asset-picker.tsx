@@ -247,6 +247,8 @@ function PickerBody({
    * gone simply goes with it.
    */
   const [active, setActive] = useState<string | null>(null)
+  /** Why this file cannot be taken, for a caller that refuses some of them. */
+  const refusedBy = (asset: AssetView) => refusal?.(asset) ?? null
   const uploadButton = useRef<HTMLButtonElement>(null)
   // The folder a pending upload would land in, or `undefined` for no dialog.
   // Only a destination: the dialog opens empty and files are chosen inside it,
@@ -260,8 +262,17 @@ function PickerBody({
     slug,
     onUploaded: (asset) => {
       setActive(asset.id)
-      onUploaded?.(asset)
+      // The one file that can arrive here and still be refused: an upload the
+      // project already held, handed back as the file it already is. The
+      // highlight is harmless — `Choose` refuses it like any other tile — but
+      // a caller that takes an upload as its answer would be given a file its
+      // own rule says it cannot have, so it is not told about this one.
+      if (refusedBy(asset) === null) onUploaded?.(asset)
     },
+    // What the Upload tab pinned, told to the queue as well: the dialog's
+    // toggle is only half the answer, because the mismatch that comes back
+    // from the API offers the file with the *other* visibility.
+    lockVisibility: uploadDefaults?.lockVisibility,
   })
   // Whether the dialog has nothing left to report: every row home, none
   // failed and none waiting for a decision. Only then is a caller that takes
@@ -317,8 +328,6 @@ function PickerBody({
 
   const at = active === null ? -1 : items.findIndex((asset) => asset.id === active)
   const optionId = (index: number) => `${listId}-${index}`
-  /** Why this file cannot be taken, for a caller that refuses some of them. */
-  const refusedBy = (asset: AssetView) => refusal?.(asset) ?? null
 
   function choose(index: number) {
     const asset = items[index]

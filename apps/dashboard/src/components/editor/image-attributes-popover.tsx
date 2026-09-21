@@ -72,12 +72,24 @@ export function ImageAttributesPopover({
   const picture = pictureAt(editor)
 
   return (
-    <Popover open={open && picture !== null} onOpenChange={setOpen}>
+    <Popover
+      open={open && picture !== null}
+      // The refusal lives here rather than on the button's `disabled`, for the
+      // reason the picker's refused tile gives and the Visual tab gives before
+      // it: a `disabled` control is one the keyboard cannot reach, and a
+      // toolbar with one tab stop that lands on nothing is a toolbar somebody
+      // tabs straight past. `aria-disabled` announces the state and leaves the
+      // control reachable, and this is what makes the announcement true.
+      onOpenChange={(next) => {
+        if (picture === null) return
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
           aria-label="Image description"
-          disabled={picture === null}
+          aria-disabled={picture === null ? true : undefined}
           className={TOOLBAR_BUTTON}
           {...roving}
         >

@@ -223,7 +223,13 @@ export function MarkdownToolbar({
   image,
 }: {
   editor: Editor | null
-  image?: (roving: RovingItem) => ReactNode
+  /**
+   * The Image control, given its place in the strip. Required rather than
+   * optional, because the keyboard order is counted from the controls the
+   * strip has: an optional slot would be a count that is right for one caller
+   * and one short for the other, and `End` would land on nothing.
+   */
+  image: (roving: RovingItem) => ReactNode
 }) {
   /** Whether the link dialog is open. */
   const [linking, setLinking] = useState(false)
@@ -279,7 +285,7 @@ export function MarkdownToolbar({
         >
           <LinkIcon aria-hidden="true" className="size-4" />
         </button>
-        {image?.(item(BEFORE_LINK.length + 2))}
+        {image(item(BEFORE_LINK.length + 2))}
         <ImageAttributesPopover editor={editor} {...item(BEFORE_LINK.length + 3)} />
         {AFTER_IMAGE.map((control, index) => (
           <ControlButton

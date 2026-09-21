@@ -87,6 +87,24 @@ interface Options {
   slug: string
   /** Every file that landed — new or already here — as it lands. */
   onUploaded?: (asset: AssetView, existed: boolean) => void
+  /**
+   * A visibility the caller has already decided, which is therefore not a
+   * question this queue may ask.
+   *
+   * It exists for the one answer the visibility mismatch offers: "use the file
+   * the project already has". That file is, by construction, the file with the
+   * *other* visibility — so for a caller pinned to `public` it is a private
+   * file, and handing one back would be this queue quietly answering a
+   * question with the one answer the caller said was not allowed. A Markdown
+   * body holding a private file's signed URL works until the signature
+   * expires, which is the failure the pin exists to prevent (§3.2).
+   *
+   * So a mismatch is a refusal here rather than a decision: the row fails with
+   * `copy.privateNotInMarkdown`, carries no `existing`, and therefore offers
+   * no button. Without the option the mismatch is what it has always been —
+   * the Media page and the form field's picker still ask.
+   */
+  lockVisibility?: 'public'
 }
 
 /**
@@ -110,7 +128,7 @@ interface Options {
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({ slug, onUploaded }: Options) {
+export function useUploadQueue({ slug, onUploaded, lockVisibility }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -176,13 +194,28 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
         // The bytes are already in the project, with the other visibility, and
         // this upload named the one it wanted. Nothing went wrong, so the row
         // stops and asks rather than failing: `useExisting` below is the yes.
+        //
+        // Unless the caller pinned the visibility, in which case there is
+        // nothing to ask: the file the project already holds is the one with
+        // the other visibility, and that is exactly the file the pin rules
+        // out. The row fails, in the sentence that says why, and carries no
+        // `existing` — so the panel draws no offer to take it.
         if (isApiError(error) && error.visibilityMismatch !== null) {
-          patch(row.id, {
-            status: 'mismatch',
-            message: error.message,
-            retryable: false,
-            existing: error.visibilityMismatch.asset,
-          })
+          patch(
+            row.id,
+            lockVisibility === undefined
+              ? {
+                  status: 'mismatch',
+                  message: error.message,
+                  retryable: false,
+                  existing: error.visibilityMismatch.asset,
+                }
+              : {
+                  status: 'failed',
+                  message: copy.privateNotInMarkdown,
+                  retryable: false,
+                },
+          )
           pump()
           return
         }
@@ -248,6 +281,10 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
 
   /** The person chose the file the project already holds: the row is done, as a dedup is. */
   function useExisting(id: string) {
+    // Belt to the braces above: with a pinned visibility no row ever reaches
+    // `mismatch`, and this says out loud that the answer is not available
+    // rather than leaving it to that being true.
+    if (lockVisibility !== undefined) return
     const row = queue.current.find((row) => row.id === id)
     if (!row || row.status !== 'mismatch' || !row.existing) return
     patch(id, { status: 'duplicate', progress: 100, message: null })
