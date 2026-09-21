@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Editor } from '@tiptap/react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEditorState, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import {
   ArrowDown,
@@ -236,6 +236,22 @@ export function MarkdownToolbar({
   /** The style select, the link, and the two image controls. */
   const count = BEFORE_LINK.length + AFTER_IMAGE.length + 4
   const { onKeyDown, item } = useRovingToolbar(count)
+  // The strip is a view of the *selection*, not only of the text. Whether Bold
+  // is pressed, which heading the select shows and whether there is a picture
+  // to describe are all answers about where the cursor is — and TipTap 3 does
+  // not re-render on a transaction unless something asks it to, so without
+  // this the strip is drawn once and then frozen: clicking a picture leaves
+  // Image description refusing, and a caret walked out of a bold run leaves
+  // Bold announcing itself as pressed.
+  //
+  // Subscribed here rather than through `useEditor`'s own
+  // `shouldRerenderOnTransaction`, which re-renders the *surface*: that hook
+  // rebuilds its options object every render and TipTap answers a changed
+  // `editorProps` with `setOptions` → `view.updateState`, so a render per
+  // transaction becomes a transaction per render. Measured, not guessed — it
+  // is an infinite loop the moment a picture is clicked. Only the strip needs
+  // redrawing, and the two controls drawn outside this module are its children.
+  useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber })
   const linkRoving = item(BEFORE_LINK.length + 1)
   const linkButton = useRef<HTMLButtonElement | null>(null)
   /** Whether the dialog has been open, so a first render restores nothing. */
@@ -344,13 +360,29 @@ export function MarkdownToolbar({
  * Seven more buttons in a toolbar that are dead for every document without a
  * table in it is seven more things to read past; on the table they appear when
  * they mean something and say which table they are about.
+ *
+ * `memo`, and not as a micro-optimisation. `BubbleMenu` registers a
+ * ProseMirror plugin from an effect and registering one dispatches a
+ * transaction, so a render of this component is a transaction — and the strip
+ * above now redraws on every transaction. Rendered again each time, the two
+ * would feed each other: React stops at "Maximum update depth exceeded", which
+ * is what a real browser showed the moment a picture was clicked. Nothing here
+ * depends on the selection anyway — none of `TABLE_CONTROLS` has an `active`,
+ * and whether the menu is on screen at all is the plugin's own question, asked
+ * of every view update — so the answer is that this is drawn once per editor.
  */
-function TableMenu({ editor }: { editor: Editor }) {
+const TableMenu = memo(function TableMenu({ editor }: { editor: Editor }) {
   const roving = useRovingToolbar(TABLE_CONTROLS.length)
+  // Stable, so the plugin is registered once rather than on every render this
+  // component does make.
+  const shouldShow = useCallback(
+    ({ editor: current }: { editor: Editor }) => current.isActive('table'),
+    [],
+  )
   return (
     <BubbleMenu
       editor={editor}
-      shouldShow={({ editor: current }) => current.isActive('table')}
+      shouldShow={shouldShow}
       role="toolbar"
       aria-label="Table"
       aria-orientation="horizontal"
@@ -367,4 +399,4 @@ function TableMenu({ editor }: { editor: Editor }) {
       ))}
     </BubbleMenu>
   )
-}
+})
