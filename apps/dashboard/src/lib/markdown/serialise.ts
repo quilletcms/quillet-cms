@@ -136,8 +136,7 @@ const NODE_SERIALISERS: Record<
     state.write(`![${state.esc(String(node.attrs.alt ?? ''))}](${src}${title(node.attrs.title)})`)
   },
   text(state, node) {
-    const reading = state as MarkdownSerializerState & { atBlockStart: boolean }
-    state.text(looseTildes(state.esc(node.text ?? '', reading.atBlockStart)), false)
+    state.text(node.text ?? '')
   },
   table: serialiseTable,
   // Reached only through `serialiseTable`, which renders a cell's blocks with
@@ -202,26 +201,6 @@ const serializer = new MarkdownSerializer(NODE_SERIALISERS, MARK_SERIALISERS, {
  */
 export function serialiseMarkdown(doc: Node): string {
   return `${serializer.serialize(doc, { tightLists: true }).replace(/\n+$/, '')}\n`
-}
-
-/**
- * The tildes the library escaped that open nothing, put back.
- *
- * `esc` escapes every `~` it sees, which turns a home directory into `\~/dir`
- * and an approximation into `\~5` — prose the writer would not recognise. A
- * tilde is only ever markup as one end of a pair, and escaping either end
- * breaks the pair, so only a tilde that could *close* one is kept escaped:
- * that is a tilde with a non-space behind it, which is GFM's right-flanking
- * rule read the cheap way. `~x~` typed as text still comes back as `~x\~`,
- * and a home directory comes back as itself.
- */
-const ESCAPED_TILDE = /\\~/g
-
-function looseTildes(escaped: string): string {
-  return escaped.replace(ESCAPED_TILDE, (match, at: number) => {
-    const before = at === 0 ? '' : escaped[at - 1]
-    return before === '' || /\s/.test(before) ? '~' : match
-  })
 }
 
 /**

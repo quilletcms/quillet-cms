@@ -1,7 +1,6 @@
 import MarkdownIt from 'markdown-it'
 import { MarkdownParser, type ParseSpec } from 'prosemirror-markdown'
 import type Token from 'markdown-it/lib/token.mjs'
-import type { Delimiter } from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import type { Node } from '@tiptap/pm/model'
 import { markdownSchema } from './extensions'
 import { taskLists } from './task-lists'
@@ -25,74 +24,8 @@ import { taskLists } from './task-lists'
 export function markdownIt(): MarkdownIt {
   return new MarkdownIt('commonmark', { html: false, linkify: false, typographer: false })
     .enable(['table', 'strikethrough'])
-    .use(singleTildeStrike)
     .use(taskLists)
     .use(tableCells)
-}
-
-/**
- * `~one~` as strikethrough, which GFM has and `markdown-it` does not.
- *
- * `remark-gfm` — the renderer this dialect is defined against — reads a single
- * tilde pair as `<del>`, and markdown-it's own rule insists on two. Left alone
- * the tildes would arrive as text and be written back escaped, turning a
- * struck-through phrase into literal tildes on the page.
- *
- * A delimiter rule rather than a rewrite of the source, because the question
- * "does this tilde open anything?" is the one thing a rewrite cannot answer:
- * `~/dir`, `~5` and a `~` inside a link destination all open nothing, and
- * doubling them blindly turned a home directory into strikethrough. Here
- * `scanDelims` decides it — a `~` opens only when it is left-flanking and
- * closes only when it is right-flanking — and the rule runs inside the inline
- * pipeline, so a tilde in a code span has already been eaten by the backtick
- * rule and one in a link destination is never reached by any inline rule at
- * all. markdown-it's own `strikethrough` postProcess then pairs what this
- * pushed, since it pairs by marker and does not care who pushed it.
- */
-function singleTildeStrike(md: MarkdownIt): void {
-  md.inline.ruler.before('strikethrough', 'quillet_single_tilde', (state, silent) => {
-    if (silent || state.src.charCodeAt(state.pos) !== TILDE) return false
-    const scanned = state.scanDelims(state.pos, true)
-    // Two or more is the built-in rule's business, and it must stay its own so
-    // `~~x~~` keeps parsing exactly as it always did.
-    if (scanned.length !== 1) return false
-
-    const token = state.push('text', '', 0)
-    token.content = '~'
-    state.delimiters.push({
-      marker: TILDE,
-      // Zero for the same reason the built-in uses zero: the "rule of three"
-      // is an emphasis rule and a tilde is not emphasis.
-      length: 0,
-      token: state.tokens.length - 1,
-      end: -1,
-      open: scanned.can_open,
-      close: scanned.can_close,
-    })
-    state.pos += 1
-    return true
-  })
-
-  // GFM pairs a tilde run only with a run of its own length, and markdown-it's
-  // pairing does not know that — left alone it would close `~~x~` on the lone
-  // tilde. Run after the pairing and before the rule that acts on it, and undo
-  // any pair whose two ends do not match.
-  md.inline.ruler2.after('balance_pairs', 'quillet_single_tilde', (state) => {
-    unpairMismatched(state.tokens, state.delimiters)
-    for (const meta of state.tokens_meta) if (meta) unpairMismatched(state.tokens, meta.delimiters)
-    return false
-  })
-}
-
-const TILDE = 0x7e
-
-function unpairMismatched(tokens: Token[], delimiters: Delimiter[]): void {
-  for (const delimiter of delimiters) {
-    if (delimiter.marker !== TILDE || delimiter.end === -1) continue
-    const opener = tokens[delimiter.token]?.content ?? ''
-    const closer = tokens[delimiters[delimiter.end].token]?.content ?? ''
-    if (opener.length !== closer.length) delimiter.end = -1
-  }
 }
 
 /**

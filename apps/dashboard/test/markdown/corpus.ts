@@ -52,10 +52,12 @@ export const CANONICAL: Record<string, string> = {
     ' 6. Six\n 7. Seven\n 8. Eight\n 9. Nine\n10. Ten\n',
   hardBreak: 'One line\\\nand the next.\n',
   escapes: 'A literal \\*star\\*, a \\[bracket\\] and a \\`tick\\`.\n',
-  // A tilde is markup only as one end of a pair, so prose keeps its own.
-  homeDirectories: 'Look in ~/dir and ~/other\n',
-  approximations: 'approx ~5 and ~10\n',
+  // A tilde the parser never reads as a delimiter: inside a link destination,
+  // inside a code span, doubled intraword, or already spelled out by the writer.
   tildeInHref: '[a](https://e.com/~bob/~alice)\n',
+  tildeInCodeSpan: 'Type `~x~` please.\n',
+  tildeIntraword: 'x~~y~~z\n',
+  tildeAfterStrike: '~~x~~\\~y\n',
   // An item that opens with a nested list has no paragraph of its own, and the
   // one ProseMirror fills in is not written.
   nestedFirst: '- - a\n- b\n',
@@ -84,19 +86,68 @@ export const ADVERSARIAL: Record<string, string> = {
   tildeFence: '~~~js\nconst a = 1\n~~~\n',
   trailingSpaceBreak: 'Trailing spaces  \nhard break\n',
   softWrap: 'One sentence\nwrapped over two lines.\n',
-  singleTilde: 'A ~struck~ word.\n',
   paddedCodeSpan: '` x `\n',
   blankFence: '```\n\n```\n',
   looseNested: '- One\n\n  - One a\n\n- Two\n',
-  tildePair: '~x~\n',
-  tildePhrase: 'a ~b c~ d\n',
-  tildeWrapped: '~b\nc~\n',
+  // Prose with tildes in it: nothing pairs, so nothing is markup — the
+  // serialiser escapes them all the same, which is a spelling change and not a
+  // change to the page.
+  homeDirectories: 'Look in ~/dir and ~/other today.\n',
+  approximations: 'It costs approx ~5 and ~10 dollars.\n',
+  tildeSpaced: '~ x ~\n',
+  tildeLoose: 'a ~ b ~ c\n',
+  tildeInsideStrike: '~~a~ b~~\n',
   // A paragraph opening with a code span wide enough to look like a fence,
   // beside a fence whose whitespace is content and a list item with none.
   wideSpanBesideFence: '```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n',
   quotedTildeFence: '> ~~~\n> $x = 1$\n> ~~~\n',
   quotedOpenFence: '> ```\n> $x = 1$\n',
   quotedCommentFence: '> ~~~\n> <!-- n -->\n> ~~~\n',
-  itemOpeningFence: '- ```\n  x\n  ```\n- b\n',
-  itemOpeningQuote: '- > q\n- b\n',
+}
+
+/**
+ * Documents the editor declines, and the word its notice uses.
+ *
+ * Declined because the round trip would change the page: there is no node for
+ * half a task list, a numbered list of checkboxes or a lone tilde pair, so
+ * every one of these comes back as something a reader would see is different.
+ */
+export const REFUSED: Record<string, { markdown: string; what: string }> = {
+  mixedTasks: { markdown: '- [ ] a\n- b\n', what: 'a list that mixes tasks and plain items' },
+  numberedTasks: { markdown: '1. [ ] a\n2. [x] b\n', what: 'a numbered task list' },
+  tildePair: { markdown: '~x~\n', what: 'single-tilde strikethrough' },
+  tildePhrase: { markdown: 'a ~b c~ d\n', what: 'single-tilde strikethrough' },
+  tildeSentence: { markdown: 'A ~struck~ word.\n', what: 'single-tilde strikethrough' },
+  tildeMixedRuns: { markdown: '~a~ and ~~b~~ together\n', what: 'single-tilde strikethrough' },
+  tildeCell: {
+    markdown: '| A |\n| --- |\n| ~x~ |\n',
+    what: 'single-tilde strikethrough',
+  },
+}
+
+/**
+ * Documents the editor declines although the page survives the round trip.
+ *
+ * `listItem` is `paragraph block*`, so an item opening with anything else gains
+ * a paragraph nobody typed. The serialiser declines to write that paragraph, so
+ * the bytes come back — but the editor would show it and one keystroke would
+ * make it real, which is why these are declined rather than opened.
+ */
+export const REARRANGED: Record<string, { markdown: string; what: string }> = {
+  itemOpeningFence: {
+    markdown: '- ```\n  x\n  ```\n- b\n',
+    what: 'a list item that starts with a code block or quote',
+  },
+  itemOpeningQuote: {
+    markdown: '- > q\n- b\n',
+    what: 'a list item that starts with a code block or quote',
+  },
+  itemOpeningHeading: {
+    markdown: '- # h\n- b\n',
+    what: 'a list item that starts with a code block or quote',
+  },
+  itemOpeningTable: {
+    markdown: '- | a |\n  | - |\n  | 1 |\n- b\n',
+    what: 'a list item that starts with a code block or quote',
+  },
 }
