@@ -28,7 +28,9 @@ import TaskList from '@tiptap/extension-task-list'
  * `underline` is off because Markdown has no underline and StarterKit's would
  * be a mark with nothing to serialise it to. `Link` is `openOnClick: false`:
  * this is an editor, and following a link out of a half-written document is
- * never what a click in one meant.
+ * never what a click in one meant — and `autolink: false`, because the parser
+ * beside it is `linkify: false` and two answers to "is this bare URL a link"
+ * is a body that changes the first time somebody opens it.
  */
 /**
  * Whether a list's items are separated by a blank line, which Markdown has and
@@ -61,7 +63,19 @@ export const MARKDOWN_EXTENSIONS: Extensions = [
     underline: false,
     trailingNode: false,
   }),
-  Link.configure({ openOnClick: false, protocols: ['http', 'https', 'mailto', 'tel'] }),
+  Link.configure({
+    openOnClick: false,
+    // `protocols` **adds** schemes to linkify's own list rather than replacing
+    // it, so naming four there allowed every default one beside them. The
+    // guard that actually refuses is `isAllowedUri`, and this is the whole of
+    // it: an address relative to the site — a fragment, a root-relative path,
+    // `./` or `../` — or one of the four schemes the API accepts, which is
+    // `link-address.ts`'s `SCHEMES` and the same list the link dialog refuses
+    // against. Everything else, `javascript:` first among them, is not a link,
+    // whether it was typed, pasted or parsed out of a stored body.
+    isAllowedUri: (url) => /^(?:#|\/|\.{1,2}\/)/.test(url) || /^(?:https?|mailto|tel):/i.test(url),
+    autolink: false,
+  }),
   Image.configure({ inline: true, allowBase64: false }),
   Table.configure({ resizable: false }),
   TableRow,
