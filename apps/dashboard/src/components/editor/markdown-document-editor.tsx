@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
 import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
@@ -11,12 +11,20 @@ import { useMarkdownMode, type MarkdownMode } from './use-markdown-mode'
  * Behind a `lazy()` of its own, inside this file rather than in
  * `document-body.tsx`: a document that opens in Source — every document this
  * editor refuses, and every one whose writer prefers the text — never fetches
- * ProseMirror at all. Radix unmounts the panel that is not on screen, so the
- * import is not reached until somebody is actually looking at Visual.
+ * `@tiptap/react`, the toolbar or the table menu. Radix unmounts the panel
+ * that is not on screen, so the import is not reached until somebody is
+ * actually looking at Visual. The round-trip library itself is not deferred,
+ * because the representability check below reads it on every document.
  */
 const MarkdownVisual = lazy(async () => ({
   default: (await import('./markdown-visual')).MarkdownVisual,
 }))
+
+/**
+ * How many of this editor's own emissions to recognise on the way back in —
+ * the same bound, and the same reason, as `markdown-visual.tsx`'s.
+ */
+const REMEMBERED = 20
 
 export interface MarkdownDocumentEditorProps {
   value: string
@@ -46,20 +54,43 @@ export interface MarkdownDocumentEditorProps {
 /**
  * A Markdown document, in whichever of its two editors it belongs in (§3.1).
  *
+ * Everything below is decided when a document *opens* — which mode, which
+ * notice, which remembered preference — so the document it was decided for has
+ * to be the one on screen. A `key` rather than an effect per piece of that,
+ * because a list of resets is a list with one forgotten in it: another key or
+ * another locale in this slot is a different body, and a different body is a
+ * fresh editor.
+ */
+export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
+  return (
+    <MarkdownDocument
+      key={`${props.slug}\u0000${props.documentKey}\u0000${props.locale}`}
+      {...props}
+    />
+  )
+}
+
+/**
+ * One document, from the moment it opens to the moment it is replaced.
+ *
  * Two named views of one body, so a tablist — and `Visual` first, because
  * writing prose is what the screen is for and the text is the escape hatch.
  * Which one a document opens in is one question asked of two different things:
  * what the writer last chose, which is a preference, and whether the visual
  * schema can hold this body at all, which is a fact. The fact wins.
  *
- * The check reads the bytes on screen rather than the bytes the editor opened
- * with. Somebody who pastes a `<div>` into Source has made the document
- * unrepresentable and has to be told before they reach for Visual, and a body
- * whose `*` bullets Visual has just rewritten is canonical now, so its notice
- * goes away by itself. It costs a Markdown parse per change, which is the same
- * order as the serialisation Visual already does on every transaction.
+ * **The mode is decided once, and then only by a click.** The check runs on
+ * the body this editor opened, not on the body as it is being typed. A writer
+ * deleting the last `<` of a `<div>` in Source would otherwise be thrown into
+ * Visual mid-keystroke, and a writer typing `$x = 1$` or `[^1]` in Visual would
+ * be thrown into Source under a notice about a document they are halfway
+ * through writing. What a live check may do is enable or disable the Visual
+ * *tab* — so the raw HTML coming out makes the tab available, and clicking it
+ * is still the writer's move to make. A body written in Visual that reads as
+ * math by the time it is saved opens in Source the next time, which is where
+ * that answer belongs: at the opening.
  */
-export function MarkdownDocumentEditor({
+function MarkdownDocument({
   value,
   onChange,
   readOnly,
@@ -68,17 +99,55 @@ export function MarkdownDocumentEditor({
   documentKey,
   locale,
 }: MarkdownDocumentEditorProps) {
-  const check = representabilityOf(value)
-  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, check.representable)
+  // What this editor has said, so a body arriving through `value` can be told
+  // from the writer's own keystrokes coming home a render later by way of the
+  // draft. Bounded and a ref, exactly as the visual surface's own list is.
+  const reported = useRef<string[]>([])
+  const report = useCallback(
+    (next: string) => {
+      reported.current = [next, ...reported.current].slice(0, REMEMBERED)
+      onChange(next)
+    },
+    [onChange],
+  )
 
-  // One sentence or none. The respelling note is not shown on a body nobody
-  // can edit: "the first time you edit" is a promise about a keystroke that
+  // The body this editor opened on, and the answer for it. Replaced only when
+  // a body it has never written arrives — a reload, a conflict resolution, a
+  // version restored into the draft — because that is a different document to
+  // open, and never for an edit the writer made.
+  const [opened, setOpened] = useState(() => ({ body: value, check: representabilityOf(value) }))
+  useEffect(() => {
+    if (value === opened.body || reported.current.includes(value)) return
+    reported.current = []
+    setOpened({ body: value, check: representabilityOf(value) })
+  }, [value, opened.body])
+
+  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, opened.check.representable)
+
+  // Whether Visual could be entered *now*, which is the one thing the live
+  // body is allowed to decide. Asked only from Source: what Visual writes is
+  // representable by construction — its schema has no room for anything else
+  // — so a parse per keystroke to confirm it would be a cost with no question
+  // behind it. From Source it is not optional: `parseMarkdown` throws on a
+  // token it has no spec for, so a tab left enabled over raw HTML would be a
+  // tab that breaks the editor when it is pressed.
+  const live = useMemo(() => (mode === 'visual' ? null : representabilityOf(value)), [mode, value])
+  const refusal = live !== null && !live.representable ? live.what : null
+
+  // One sentence or none. The refusal is the disabled tab's explanation, so
+  // it comes and goes with the tab rather than with the mode: a sentence
+  // saying the editor cannot represent this body, sitting beside a Visual tab
+  // somebody can now click, would be the screen contradicting itself. The
+  // respelling note is about the body as it opened, which is the only body it
+  // is a true statement about — and it is not shown on one nobody can edit,
+  // because "the first time you edit" is a promise about a keystroke that
   // read-only makes impossible.
-  const notice = !check.representable
-    ? unrepresentableNotice(check.what)
-    : check.canonical || readOnly
-      ? null
-      : copy.markdownRespelling
+  const notice =
+    refusal !== null
+      ? unrepresentableNotice(refusal)
+      : !readOnly && opened.check.representable && !opened.check.canonical
+        ? copy.markdownRespelling
+        : null
 
   return (
     <Tabs
@@ -90,7 +159,7 @@ export function MarkdownDocumentEditor({
       // it and leaves it reachable, and this is what makes the announcement
       // true.
       onValueChange={(next) => {
-        if (next === 'visual' && !check.representable) return
+        if (next === 'visual' && refusal !== null) return
         setMode(next as MarkdownMode)
       }}
       className="flex min-h-0 flex-1 flex-col"
@@ -105,7 +174,7 @@ export function MarkdownDocumentEditor({
         }
       >
         <TabsList>
-          <TabsTrigger value="visual" aria-disabled={check.representable ? undefined : true}>
+          <TabsTrigger value="visual" aria-disabled={refusal === null ? undefined : true}>
             Visual
           </TabsTrigger>
           <TabsTrigger value="source">Source</TabsTrigger>
@@ -115,7 +184,7 @@ export function MarkdownDocumentEditor({
         <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
           <MarkdownVisual
             value={value}
-            onChange={onChange}
+            onChange={report}
             readOnly={readOnly}
             label={label}
             slug={slug}
@@ -127,7 +196,7 @@ export function MarkdownDocumentEditor({
             thinner view of the document, it is the one the dashboard has
             always had (§3.1), and what a body renders as is exactly what
             somebody editing its markup by hand needs beside them. */}
-        <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />
+        <MarkdownEditor value={value} onChange={report} readOnly={readOnly} label={label} />
       </TabsContent>
     </Tabs>
   )

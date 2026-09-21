@@ -203,17 +203,17 @@ export function DocumentEditor({
   const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
   const narrow = useMediaQuery(NARROW)
 
+  // Whether the content column has taken the whole width (§3.3). Per session
+  // and not stored: it is a thing somebody does to look at one document more
+  // closely, not a preference about how the editor opens.
+  const [expanded, setExpanded] = useState(false)
+
   // The click-through between the form and the preview: which block
   // a click in the preview last pointed the form at, and which block a hover
   // on the form is pointing the preview at. Held here, the one ancestor both
   // `SchemaForm` and `PreviewPane` already sit under, rather than in either —
   // neither panel is the other's parent, so nothing lower down could hold a
   // fact both of them need to agree on.
-  // Whether the content column has taken the whole width (§3.3). Per session
-  // and not stored: it is a thing somebody does to look at one document more
-  // closely, not a preference about how the editor opens.
-  const [expanded, setExpanded] = useState(false)
-
   const [activeBlock, setActiveBlock] = useState<string | null>(null)
   const [hoveredFormBlock, setHoveredFormBlock] = useState<string | null>(null)
 

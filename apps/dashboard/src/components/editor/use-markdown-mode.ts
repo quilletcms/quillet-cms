@@ -50,12 +50,19 @@ export interface MarkdownModeChoice {
  * have to say so on every visit, and because the same key in two locales is
  * two different bodies.
  *
- * **Representability outranks the memory.** A document holding something the
- * visual schema cannot hold opens in Source however firmly `visual` is written
- * down: somebody may have pasted raw HTML into Source and saved since, and the
- * stored preference is a preference while the check is a fact. The preference
- * is left alone rather than rewritten, so the document comes back to Visual on
- * its own the day the raw HTML comes out.
+ * **Representability outranks the memory, at the moment of opening.** A
+ * document holding something the visual schema cannot hold opens in Source
+ * however firmly `visual` is written down: somebody may have pasted raw HTML
+ * into Source and saved since, and the stored preference is a preference while
+ * the check is a fact. The preference is left alone rather than rewritten, so
+ * the document comes back to Visual on its own the day the raw HTML comes out.
+ *
+ * `representable` is therefore the answer for the body the editor *opened*,
+ * and it decides the default and nothing else. A mode picked here outranks it
+ * for the rest of the mount, which is what lets a writer who takes the raw
+ * HTML back out in Source click Visual and be taken there — and it is also why
+ * nothing the writer types can move them: the only thing that ever changes
+ * `mode` after the first render is a click on a tab.
  */
 export function useMarkdownMode(
   slug: string,
@@ -68,14 +75,25 @@ export function useMarkdownMode(
   // another one is a fresh mount and a fresh read rather than a key this has
   // to watch for changes.
   const [remembered, setRemembered] = useState<MarkdownMode | null>(() => read(storageKey))
+  // What was picked *on this document, this time*, as against what storage
+  // remembered from a previous visit. Two states rather than one because the
+  // representability answer may override the second and must never override
+  // the first: a refused document opens in Source, and a click on Visual after
+  // the refusal has been fixed is still a click on Visual.
+  const [chosen, setChosen] = useState<MarkdownMode | null>(null)
 
   const setMode = useCallback(
     (next: MarkdownMode) => {
+      setChosen(next)
       setRemembered(next)
       write(storageKey, next)
     },
     [storageKey],
   )
 
-  return { mode: representable ? (remembered ?? 'visual') : 'source', setMode, remembered }
+  return {
+    mode: chosen ?? (representable ? (remembered ?? 'visual') : 'source'),
+    setMode,
+    remembered,
+  }
 }

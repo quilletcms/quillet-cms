@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { MARKDOWN_EXTENSIONS } from '@/lib/markdown/extensions'
 import { parseMarkdown } from '@/lib/markdown/parse'
@@ -76,9 +76,14 @@ export function MarkdownVisual({
   // The bytes this editor last agreed with: what it was given, or what it last
   // reported. The second of the three no-op rules compares against it.
   const last = useRef(value)
+  // Parsed once. `useEditor` rebuilds its options object on every render and
+  // reads `content` only when it creates the editor, so a call written inline
+  // would be a full Markdown parse per keystroke whose answer is thrown away.
+  // Every later body arrives through `setMarkdown`.
+  const [opening] = useState(() => parseMarkdown(value).toJSON())
   const editor = useEditor({
     extensions: [...MARKDOWN_EXTENSIONS, MarkdownIO],
-    content: parseMarkdown(value).toJSON(),
+    content: opening,
     editable: !readOnly,
     editorProps: {
       // On the element that actually has the textbox role, which is the

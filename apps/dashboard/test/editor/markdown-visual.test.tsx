@@ -1,17 +1,25 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
 import { MarkdownDocumentEditor } from '@/components/editor/markdown-document-editor'
 import { readOnlyLabel } from '@/components/editor/content-label'
 
 const DOC = '# Guide\n\nAn intro.\n\n- One\n- Two\n'
 
-function editor(value: string, onChange: (next: string) => void) {
+const RAW = '# Title\n\n<div>raw</div>\n'
+
+function editor(
+  value: string,
+  onChange: (next: string) => void,
+  where: { documentKey?: string; locale?: string } = {},
+) {
   return (
     <MarkdownDocumentEditor
       slug="acme"
-      documentKey="guides/intro"
-      locale="en-US"
+      documentKey={where.documentKey ?? 'guides/intro'}
+      locale={where.locale ?? 'en-US'}
       value={value}
       onChange={onChange}
       expanded={false}
@@ -23,6 +31,29 @@ function editor(value: string, onChange: (next: string) => void) {
 function open(value: string, onChange = vi.fn()) {
   render(editor(value, onChange))
   return onChange
+}
+
+/**
+ * The editor with a draft behind it, so an edit comes back through `value` the
+ * way the real screen returns it — which is the only way to tell a keystroke
+ * apart from a body arriving from somewhere else.
+ */
+function Editing({ initial }: { initial: string }) {
+  const [value, setValue] = useState(initial)
+  return editor(value, setValue)
+}
+
+/**
+ * Replaces the Source text the way a person would, at the level jsdom can
+ * reach: CodeMirror listens for DOM mutations a real browser makes and jsdom
+ * makes none, so the change goes in through the view it would have produced.
+ * The same helper the route tests use.
+ */
+function retype(container: HTMLElement, text: string) {
+  const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+  act(() => {
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
+  })
 }
 
 describe('a Markdown document', () => {
@@ -106,6 +137,89 @@ describe('a Markdown document', () => {
     expect(
       (await screen.findByRole('textbox', { name: 'Document content' })).textContent,
     ).toContain('<div>raw</div>')
+  })
+
+  it('reports nothing for a body it will respell until somebody edits it', async () => {
+    // The no-op guarantee is not about canonical bodies only: opening `*`
+    // bullets in Visual parses and serialises them, and neither is an edit.
+    // The respelling happens on the first keystroke, which is somebody's.
+    const onChange = open('* One\n* Two\n')
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }))
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('offers Visual once the raw HTML is out, and takes nobody there', async () => {
+    const { container } = render(<Editing initial={RAW} />)
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true')
+
+    retype(container, '# Title\n')
+
+    // Available now — and still Source, because a writer deleting the last
+    // `<` of a `<div>` has not asked to change editor.
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled'),
+    )
+    expect(screen.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
+
+    // And the tab works when it is pressed, which is what enabling it promised.
+    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }))
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    expect(within(surface).getByRole('heading', { level: 1, name: 'Title' })).toBeInTheDocument()
+  })
+
+  it('stays in Visual when what is being typed reads as something it refuses', async () => {
+    render(<Editing initial={'Plain.\n'} />)
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(surface)
+    // Pasted rather than typed, for the reason `richtext.test.tsx` gives: a
+    // keystroke through ProseMirror in jsdom is a race, and a paste is one
+    // event down the same path.
+    await userEvent.paste(' $x = 1$')
+
+    await waitFor(() => expect(surface).toHaveTextContent('$x = 1$'))
+    // Half a formula, or a price list, or a template — whichever it is, it is
+    // what somebody is in the middle of writing, and an editor that changed
+    // mode underneath them would be worse than any notice.
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('asks again about the document when the document under it changes', async () => {
+    // A mode remembered for the *other* document, which this one must not use
+    // and must not ignore once it is the one on screen.
+    window.localStorage.setItem('quillet.markdown-mode.acme.guides/other.en-US', 'source')
+    const onChange = vi.fn()
+    const { rerender } = render(editor(DOC, onChange))
+    expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+
+    // Another document in the same slot: everything settled at open — the
+    // remembered mode, and the check on the body — is settled again for it.
+    rerender(editor(DOC, onChange, { documentKey: 'guides/other' }))
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled')
+
+    // And again, on a body it refuses.
+    rerender(editor(RAW, onChange, { documentKey: 'guides/raw' }))
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent("can't represent (raw HTML)")
   })
 
   it('warns before rewriting a spelling it will normalise', async () => {
