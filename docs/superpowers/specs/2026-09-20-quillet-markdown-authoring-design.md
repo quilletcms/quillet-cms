@@ -8,6 +8,12 @@ A Markdown document opens in a **Visual** editor: a styled editing surface where
 
 Out of scope: rich text fields (`x-quillet.widget: richtext`, HTML) — unchanged; collaborative editing; comments; Markdown extensions beyond GFM; private assets inside Markdown; changing what delivery serves for `md` (still the string).
 
+Known limits of the Visual editor, each of them a place where what the surface can hold is wider than what §2's contract can spell:
+
+- A `data:` image source pasted into Visual draws on the surface and is written as `![](data:…)`, which `rehype-sanitize`'s default schema drops on the page — the picture is in the body and not on the site. A picture put in through the media library is a delivery URL and has no such problem.
+- A second paragraph typed into a table cell is flattened on save: a GFM cell is one line of inline content, so the serialiser joins what the schema let somebody type.
+- `colspan`, `rowspan` and column widths arriving in pasted HTML are flattened for the same reason: GFM has no syntax for any of them, and a table that kept them on screen would save as a table without them.
+
 ## 2. Concepts
 
 - **The Markdown contract.** GitHub-Flavored Markdown as `remark-parse` + `remark-gfm` read it and as `rehype-sanitize`'s default schema lets through (the SDK's `renderMarkdown`). The Visual editor reads and writes exactly that dialect: ATX headings (`#`–`######`), paragraphs, `**bold**`, `*italic*`, `~~strike~~`, inline `` `code` ``, links, images, ordered/unordered lists, task lists, fenced code blocks with a language, blockquotes, thematic breaks, GFM tables, hard breaks. Nothing else is emitted.
