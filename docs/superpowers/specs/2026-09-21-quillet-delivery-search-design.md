@@ -14,7 +14,7 @@ Also out of scope: fuzzy matching, prefix/as-you-type matching, synonyms, spelli
 
 - **Entry** — one row of the index: a stretch of one published document's text, in one locale, under one heading. A Markdown document produces one entry for the document as a whole plus one per `##`/`###` section; a `json` or `text` document produces one.
 - **Section** — what lies between one `h2`/`h3` heading and the next, whichever level. `anchor` is that heading's slug and is the fragment a site links to, which is why §4.2 exists: the slug the API indexes and the `id` the SDK renders have to be the same string or every deep link is broken.
-- **Searchable** — `row.searchable ?? <the folder's>`, exactly as `views.ts`'s `toDocumentView` resolves it, evaluated **when the entry is written**. A document that is not searchable has no entries at all, so nothing downstream has to remember to filter.
+- **Searchable** — `row.searchable ?? <the folder's>`, composed exactly as `views.ts`'s `toDocumentView` composes it, with the folder's half read from the **published** `_index` (§5.2), evaluated **when the entry is written**. A document that is not searchable has no entries at all, so nothing downstream has to remember to filter.
 - **Published only.** There is no draft in this index, ever. `?preview=` and `?at=` are refused rather than served (§6.5): a token that opens one document's draft is not a licence to search every draft in the environment, and "what was live at an instant" is a question an index that stores only the present cannot answer without lying.
 - **The index is a derived artefact.** Nothing in it is a source of truth, every row can be rebuilt from `documents` and `document_versions`, and the repair for any inconsistency is §5.5's rebuild.
 
@@ -160,13 +160,14 @@ A `json` document produces **one** entry, `sectionId: ''`, `heading: ''`. Its st
 
 | Event | What it does |
 |---|---|
-| `PUBLISH_CHANGED` | Rebuilds that `(key, locale)`'s entries, or deletes them (§5.2) |
-| `FOLDER_SETTINGS_CHANGED` | Re-evaluates `searchable` for the subtree under `path` (§5.3) |
+| `PUBLISH_CHANGED` | Rebuilds that `(key, locale)`'s entries, or deletes them (§5.2). An `_index` key instead re-evaluates `searchable` for the subtree under its folder (§5.3) |
 | `SEARCHABLE_CHANGED` | New (§5.4). Rebuilds or drops that one document-locale |
 | `DOCUMENTS_IMPORTED` | Drops the environment's entries, then rebuilds them (§5.5's pass, unawaited) |
 | `ENVIRONMENT_DELETED` | `deleteMany({ projectId, envId })` |
 | `PROJECT_LOCALES_CHANGED` | Deletes entries whose `locale` is no longer one of the project's, in every named environment; bumps each environment's generation |
 | `PROJECT_SEARCH_CHANGED` | New (§5.6). Drops the project's entries, or schedules the backfill |
+
+`FOLDER_SETTINGS_CHANGED` is deliberately **not** subscribed to. It is raised by `announceSettings` on a *save* of an `_index`, and a save moves that document's current version — which this slice does not read (§5.2). What moves the published version is a publish, an unpublish or a delete, and all three raise `PUBLISH_CHANGED` (§5.3).
 
 Every handler that changes anything ends by bumping the environment's delivery-cache generation (§6.6), including the ones the delivery cache listener does not hear.
 
@@ -180,21 +181,25 @@ There is **no project-deletion event**, because there is no route that deletes a
 
 1. `key` matching `_index` or `_schemas/…` → **no entry is ever written for it**. An `_index` is settings (and `parseDeliveryKey` already refuses to serve one); a schema is not content. A schema key stops here. An `_index` key stops here *for its own entries* and hands off to §5.3's subtree pass for the folder it belongs to, which is a different question about other documents.
 2. Read the document row for `(projectId, envId, key, locale)`. No row, `deletedAt` set, or `publishedVersionId` null → `deleteMany({ projectId, envId, key, locale })` and stop. That is the unpublish and the delete path, and it is the same path.
-3. Resolve `searchable`: the row's `searchable ?? effectiveSettings(projectId, envId, key, defaultLocale).searchable`. False → the same `deleteMany` and stop. The project row is read for its `defaultLocale`, which `effectiveSettings` requires and which is also what decides `settings.search.enabled` (§5.6) — a publish into a project with search off writes nothing at all, so the toggle is checked here as well as at the route.
+3. Resolve `searchable`: the row's `searchable ?? effectiveSettings(projectId, envId, key, defaultLocale, 'published').searchable`. False → the same `deleteMany` and stop. The project row is read for its `defaultLocale`, which `effectiveSettings` requires and which is also what decides `settings.search.enabled` (§5.6) — a publish into a project with search off writes nothing at all, so the toggle is checked here as well as at the route.
 4. Read the published version's `content` and `type`, extract (§4), and write **one `bulkWrite`**: an upsert per entry keyed on the unique index, plus one `deleteMany` of `{ projectId, envId, key, locale, sectionId: { $nin: [...the sectionIds just written] } }`. One round trip, and the delete is what retires a heading somebody removed.
 5. Bump the environment's generation.
 
-The **folder settings are read from the `_index`'s current version**, `source: 'current'`, not `published` — which is the opposite of what delivery does for `defaultSchema`. `searchable` is an editorial policy about whether content may be *found*, not part of what a published answer contains: an editor who switches search off for `docs/internal/` has said something that should take effect when they save it, and making them publish a folder's metadata to hide a page from the public web is the wrong way round. It also makes `FOLDER_SETTINGS_CHANGED`, which is raised on a save, the right event to hang §5.3 on.
+The **folder settings are read from the `_index`'s published version**, `source: 'published'` — the read `FoldersService.effectiveSettings` documents as "the only thing delivery may read", and search is a delivery surface. A folder's `searchable` is a fact about what the public web is served, not a private note an editor keeps, so it moves when the folder's metadata is published, exactly as `defaultSchema` and every other folder setting is meant to move for a reader. An editor who switches search off for `docs/internal/` publishes that `_index` to make it so, which is the same gesture they already make to change anything else a reader sees. The **document-level** flag is not this: `row.searchable` is a field on the row, it needs no publish, and §5.4's `SEARCHABLE_CHANGED` carries it the moment it is saved.
+
+That is also what decides which event §5.3 hangs on: publishing an `_index` raises `PUBLISH_CHANGED` and only that, where `FOLDER_SETTINGS_CHANGED` is raised by `announceSettings` on a save and therefore names a version this slice never reads.
+
+**One correction to the claim this ruling rests on.** No caller in the API passes `source: 'published'` today — `delivery-query.service.ts`'s `effectiveSchemas` and `resolver.service.ts`'s `folderDefaultFor` both call `effectiveSettingsFor` with the default, so delivery's own `defaultSchema` is in fact resolved from the *current* `_index`, despite `SettingsSource`'s docblock saying published is what delivery may read. This slice is the first caller of `'published'`. The binding here is to that documented contract, which is what the parameter exists for; delivery's schema read disagreeing with it is a bug of delivery's own, recorded in §13 rather than fixed here.
 
 References are **not** inlined. A page that `$ref`s a component is indexed with the `{ $ref }` object skipped, and the component is indexed under its own key. A reader searching for text that lives in a component finds the component, not the page that embeds it. Recorded in §13; inlining would mean every publish of a component reindexes its whole referrer closure, which is the shape `invalidateReferrers` already shows is a query rather than a lookup.
 
 ### 5.3 A folder's settings
 
-`FolderSettingsChangedEvent` carries `{ projectId, envId, path }` and says nothing about what moved, so the handler re-evaluates the whole subtree: every document row under `path` in the environment with `publishedVersionId` set, in batches of `REINDEX_BATCH` (100), through §5.2's steps 3–4. Entries appear for documents that just became searchable and vanish for the ones that stopped being.
+A `PUBLISH_CHANGED` whose `key` is an `_index` runs the **subtree pass** for the folder that `_index` belongs to — `indexFolderOf(key)`, the same helper `announceSettings` uses to name a folder. The event says nothing about what moved, so the handler re-evaluates the whole subtree: every document row under `path` in the environment with `publishedVersionId` set, in batches of `REINDEX_BATCH` (100), through §5.2's steps 3–4. Entries appear for documents that just became searchable and vanish for the ones that stopped being. No entry is written for the `_index` itself (§5.2's step 1).
 
-A `PUBLISH_CHANGED` for an `_index` key runs the **same** subtree pass, for the folder that `_index` belongs to. That is what covers the hole: deleting an `_index` raises `PUBLISH_CHANGED` and no `FOLDER_SETTINGS_CHANGED` (the latter is raised by a save), so a folder whose `searchable: false` was deleted would otherwise keep its subtree out of the index for ever.
+It is the same pass whether the `_index` was published, unpublished or deleted, and that is what closes every hole at once. Publishing an `_index` carrying `searchable: false` hides its subtree; unpublishing or deleting one puts the subtree back under whatever its remaining ancestors say — a delete announces itself through `announceLiveChange` and an unpublish through the publish path, and both raise `PUBLISH_CHANGED`. A *save* of an `_index` raises `FOLDER_SETTINGS_CHANGED`, moves no published version, and correctly moves nothing here.
 
-The pass is bounded by the folder, and at the project root that is the whole environment. It is awaited anyway, unlike the import's rebuild and the toggle-on backfill (§5.1), and the difference is what the caller is doing: saving a root `_index` with `searchable: false` is somebody deciding their content must stop being findable, and the 200 on that save should mean it has. It is a rare gesture made deliberately, where an import and a checkbox are neither.
+The pass is bounded by the folder, and at the project root that is the whole environment. It is awaited anyway, unlike the import's rebuild and the toggle-on backfill (§5.1), and the difference is what the caller is doing: publishing a root `_index` with `searchable: false` is somebody deciding their content must stop being findable, and the 200 on that publish should mean it has. It is a rare gesture made deliberately, where an import and a checkbox are neither.
 
 ### 5.4 `SEARCHABLE_CHANGED`
 
@@ -480,7 +485,7 @@ Nothing new. No environment variable, no index build step beyond Mongoose's own 
 
 1. Publish a Markdown page; a query for a word in its second section answers a hit whose `anchor` is that heading's slug and whose `key` is the page.
 2. Unpublish it; the same query answers nothing. Delete another; the same.
-3. `searchable: false` on `docs/internal/_index`, saved and not published, hides every page under it — and the sibling folder is untouched.
+3. `searchable: false` on `docs/internal/_index`, **published**, hides every page under it; the same `_index` merely *saved* hides nothing, and the sibling folder is untouched either way. Unpublishing that `_index` brings the subtree back.
 4. A document's own `searchable: false` on a published page removes it, with no publish in between (the §5.4 event).
 5. Restoring `searchable` to `inherit` brings it back.
 6. Fallback: a key published in `en-US` only is found by a `?locale=de-DE` query, with `fallbackLocale: 'en-US'`; publishing a `de-DE` translation that does **not** contain the query's terms makes that hit disappear rather than persist in English.
@@ -506,6 +511,8 @@ Nothing new. No environment variable, no index build step beyond Mongoose's own 
 - **No deep paging.** 200 results is the end of the list, and `total` says so (§6.2).
 - **References are not inlined** (§5.2). Text that lives in a component is found under the component's key, not under the page that embeds it.
 - **The schema cannot exclude a field** (§4.3). `searchable` is the only exclusion, at document and folder level.
+- **Delivery's own `defaultSchema` is still resolved from the *current* `_index`**, although `SettingsSource`'s docblock reserves `'published'` for delivery and no caller passed it before this slice (§5.2). Search reads `'published'`; making delivery's schema read agree is a fix for the slice that owns that read.
+- **A folder's `searchable` needs a publish** (§5.2). An editor who saves `searchable: false` on an `_index` and stops there has changed nothing the public sees, which is the same rule as every other folder setting and is worth saying in the dashboard's folder form one day.
 - **Only the languages Mongo's community build stems.** Everything else is indexed as whole words (§3.3), which is a worse answer and not a wrong one.
 - **A missed event needs a rebuild** (§5.7). There is no TTL and no self-healing.
 - **One index per collection**, which is why the dashboard's half gets its own (§3.1).
@@ -533,9 +540,9 @@ Rulings taken while drafting, each one a thing that could reasonably have gone t
 - **The document's own entry holds all of the text**, not its first paragraph: a query whose terms straddle two sections would otherwise match nothing (§4.1).
 - **`remark` in the API, not a regex stripper**: a stripper's failures are silent relevance bugs, and §2's Markdown contract is already defined as what `remark-parse` + `remark-gfm` read (§4.1).
 - **The slug algorithm is the documentation site's**, exported from the SDK as `headingSlug`/`headingSlugs`, duplicated in the API because the API may not depend on the SDK, and held together by a shared test vector — `renderMarkdown` emits ids only under a new `headingIds` option, default false, so no consumer's HTML moves (§4.2).
-- **Folder `searchable` is read from the `_index`'s *current* version**, unlike `defaultSchema`, which delivery reads published: hiding a page from search should take effect when it is saved (§5.2).
+- **Folder `searchable` is read from the `_index`'s *published* version**, `source: 'published'`, the read `SettingsSource` reserves for delivery: a folder's search policy is part of what the public web is served, so it takes effect when the folder's metadata is published. The document-level flag is a row field and stays immediate through `SEARCHABLE_CHANGED` (§5.2, §5.4).
 - **A new `SEARCHABLE_CHANGED` event**, rather than reusing `PUBLISH_CHANGED`, because nothing carries this today and reusing it would invalidate delivery caches for a change no delivery answer reflects (§5.4).
-- **A `PUBLISH_CHANGED` for an `_index` key runs the subtree pass**, which is what covers a deleted `_index` (no `FOLDER_SETTINGS_CHANGED` is raised for one) (§5.3).
+- **The subtree pass hangs on `PUBLISH_CHANGED` for an `_index` key**, and `FOLDER_SETTINGS_CHANGED` is not subscribed to at all: publishing is what moves the version this slice reads, and a publish, an unpublish and a delete of an `_index` all raise `PUBLISH_CHANGED` where a save raises only the other one (§5.3).
 - **`settings.search.enabled` is a reserved key inside the opaque `settings` bag**, validated as `{ enabled: boolean }` with a 422 on the dotted path, rather than a modelled column (§5.6).
 - **Turning the toggle off deletes the entries** rather than leaving them dormant, and the delete is awaited where the backfill is not (§5.1, §5.6).
 - **The reindex is synchronous, owner-only and rate-limited per environment**, not per credential — the cost belongs to the environment (§5.5).
