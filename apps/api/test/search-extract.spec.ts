@@ -1,11 +1,18 @@
+import { assetUrlMatcher } from '../src/assets/markdown-asset-references'
 import { MAX_SECTIONS_PER_DOCUMENT, collapse, truncateBytes } from '../src/search/plain-text'
 import { extractEntries } from '../src/search/extract'
 import { extractJson } from '../src/search/extract/json'
 import { extractMarkdown } from '../src/search/extract/markdown'
 
-/** The asset URL shape this deployment emits, as `AssetUrls.matcherFor` builds it. */
-const ASSET_URLS =
-  /https:\/\/cms\.example\.com\/d\/v1\/acme\/assets\/([a-z2-7]{26})(?![A-Za-z0-9_-])(?:\?[^\s)\]"'<>]*)?/g
+/**
+ * The asset references this deployment recognises, built the way
+ * `AssetUrls.matcherFor` builds them rather than spelled out again here: a
+ * hand-copied pattern is one that drifts the day the real one gains a form.
+ */
+const ASSET_URLS = assetUrlMatcher(
+  'https://cms.example.com/d/v1/acme/assets/',
+  '/d/v1/acme/assets/',
+)
 
 describe('collapse and truncateBytes', () => {
   it('collapses every run of whitespace to one space and trims the ends', () => {
@@ -171,6 +178,24 @@ describe('extractJson', () => {
       text: 'kept',
     }
     expect(extractJson(body, ASSET_URLS)).toBe('kept')
+  })
+
+  it('drops the origin-less form of one too, and keeps a foreign URL that ends with it', () => {
+    // The anchored test asks whether the leaf *is* a reference. The boundary
+    // the relative form carries is a look-behind, so `^…$` still answers for a
+    // leaf that is nothing but the path — and still refuses another host's.
+    expect(extractJson({ url: '/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa' }, ASSET_URLS)).toBe(
+      '',
+    )
+    expect(
+      extractJson({ url: '/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa?w=640' }, ASSET_URLS),
+    ).toBe('')
+    expect(
+      extractJson(
+        { url: 'https://other.example/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa' },
+        ASSET_URLS,
+      ),
+    ).toBe('https://other.example/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa')
   })
 
   it('stops at the depth cap and at the leaf cap', () => {

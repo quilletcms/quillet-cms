@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { cn } from 'cn'
+import { assetUrlTransform } from '@/lib/asset-path'
 import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { useIsDark } from '@/lib/theme'
@@ -88,6 +89,11 @@ export function MarkdownSource({
  * pipeline and not a precaution: without it a `<script>` in a body previews
  * here and vanishes on the site, so the one screen whose job is to say what
  * the reader will see would be the one screen that lies about it.
+ *
+ * `urlTransform` is react-markdown's own sanitising with one step after it: a
+ * picture is stored as `/d/v1/<slug>/assets/<id>`, which a browser resolves
+ * against the document it is drawn in, and this says out loud that the document
+ * it belongs to is the API's (`asset-path.ts`).
  */
 function Preview({ value, className }: { value: string; className?: string }) {
   return (
@@ -99,7 +105,11 @@ function Preview({ value, className }: { value: string; className?: string }) {
         className,
       )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeSanitize]}
+        urlTransform={assetUrlTransform}
+      >
         {value}
       </ReactMarkdown>
     </div>

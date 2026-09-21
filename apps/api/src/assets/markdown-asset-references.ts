@@ -21,26 +21,54 @@ export const PRIVATE_IN_MARKDOWN =
 const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
+ * What may sit immediately before the origin-less form for it to be ours.
+ *
+ * `https://other.example/d/v1/acme/assets/<id>` *ends* with the path this
+ * project's pictures are written as, and it is another host's picture. A
+ * look-behind rather than a consumed character, so the match still starts at
+ * the path itself — `extractJson` anchors this very pattern with `^…$` to ask
+ * whether a leaf *is* an asset reference, and a consumed delimiter would make
+ * that question unanswerable for the one leaf that matters.
+ *
+ * The list is what a body actually puts before a path: the start of the body,
+ * whitespace, a Markdown link's `(`, either quote, `<` for an autolink, and
+ * `=` for an attribute. Everything else — a letter, a dot, a colon, another
+ * slash — is the tail of somebody else's address.
+ */
+const BOUNDARY = `(?<=^|[\\s("'<=])`
+
+/**
  * The URLs this deployment emits for this project's assets, as a pattern.
  *
- * Built from a *prefix* the caller derives from `AssetUrls.urlOf`, never from
- * `BASE_URL` read a second time: `urlOf` is where the shape is decided — the
- * CDN origin or the base URL, the trailing slash, `/d/v1/<slug>/assets/` — and
- * a regular expression assembled from the same ingredients by different hands
- * is a regular expression that will one day disagree with it.
+ * Built from *prefixes* the caller derives from `AssetUrls.urlOf` and
+ * `AssetUrls.pathOf`, never from `BASE_URL` read a second time: those two are
+ * where the shape is decided — the CDN origin or the base URL, the trailing
+ * slash, `/d/v1/<slug>/assets/` — and a regular expression assembled from the
+ * same ingredients by different hands is a regular expression that will one day
+ * disagree with it.
  *
- * Two forms, which is all the API ever writes: the bare URL, and the same URL
- * with a query (`?exp=&sig=` on a signed one, `?w=` on a variant). The id
- * grammar is `ASSET_ID_PATTERN` without its anchors, and the look-ahead is why
+ * Two prefixes, because a body may name a picture either way. The absolute one
+ * is what the API itself writes and what every body written before this rule
+ * holds. The origin-less one is what the editor writes now (design §3.2): a
+ * body that names its images by path keeps rendering them when the CMS moves
+ * host or a backup is restored somewhere else, and — because it is matched here
+ * — keeps being tracked by "Used by" and the delete guard across that move.
+ * Only the relative half carries `BOUNDARY`; the absolute half begins with a
+ * scheme and needs no help telling itself apart from a suffix.
+ *
+ * Each of them in two forms, which is all the API ever writes: bare, and with a
+ * query (`?exp=&sig=` on a signed one, `?w=` on a variant). The id grammar is
+ * `ASSET_ID_PATTERN` without its anchors, and the look-ahead is why
  * `…/assets/<id>extra` is a different path rather than a match — 26 characters
  * followed by a 27th is not an id that happens to be long.
  *
  * The query stops at whitespace, `)`, `]`, a quote or an angle bracket, so a
  * Markdown image's closing parenthesis is not swallowed into it.
  */
-export function assetUrlMatcher(prefix: string): RegExp {
+export function assetUrlMatcher(absolutePrefix: string, relativePrefix: string): RegExp {
   const id = ASSET_ID_PATTERN.source.replace(/^\^/, '').replace(/\$$/, '')
-  return new RegExp(`${escape(prefix)}(${id})(?![A-Za-z0-9_-])(?:\\?[^\\s)\\]"'<>]*)?`, 'g')
+  const prefix = `(?:${escape(absolutePrefix)}|${BOUNDARY}${escape(relativePrefix)})`
+  return new RegExp(`${prefix}(${id})(?![A-Za-z0-9_-])(?:\\?[^\\s)\\]"'<>]*)?`, 'g')
 }
 
 /**

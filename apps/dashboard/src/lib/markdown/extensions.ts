@@ -1,10 +1,11 @@
-import { Extension, getSchema, type Extensions } from '@tiptap/core'
+import { Extension, getSchema, type Attributes, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import Link from '@tiptap/extension-link'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
+import { relativeAssetPath, resolveAssetPath } from '@/lib/asset-path'
 
 /**
  * Exactly the dialect of §2, as ProseMirror nodes and marks.
@@ -19,10 +20,11 @@ import TaskList from '@tiptap/extension-task-list'
  * an empty paragraph nobody typed, which would dirty the draft on open and add
  * a blank line to every body on save.
  *
- * `Image` is `inline: true` because a Markdown image *is* inline — `![a](b)`
- * can sit mid-sentence, and a block image would be a node the paragraph it was
- * parsed inside cannot hold, so every image in the document would be dropped on
- * the way in.
+ * `AssetImage` — `Image` with the asset-path resolution below — is
+ * `inline: true` because a Markdown image *is* inline — `![a](b)` can sit
+ * mid-sentence, and a block image would be a node the paragraph it was parsed
+ * inside cannot hold, so every image in the document would be dropped on the
+ * way in.
  *
  * `codeBlock` keeps its `language` attribute because a fence carries one;
  * `underline` is off because Markdown has no underline and StarterKit's would
@@ -55,6 +57,36 @@ const ListTightness = Extension.create({
   },
 })
 
+/**
+ * The image node, drawn from the API and stored as a path.
+ *
+ * What the document holds is `/d/v1/<slug>/assets/<id>` — that is what the
+ * serialiser writes into the body, and it reads `node.attrs.src` directly, so
+ * nothing here can reach it. This is only the `src` the browser is handed:
+ * relative would resolve against whatever document the surface is drawn in, and
+ * the picture belongs to the API (`asset-path.ts`).
+ *
+ * `parseHTML` is the same step backwards, and it is not symmetry for its own
+ * sake: a picture copied and pasted inside the editor goes out through the
+ * clipboard as HTML and comes back through this, so without the inverse the
+ * node would quietly turn absolute again and the body would be saved with an
+ * origin in it — exactly what this slice removed.
+ */
+const AssetImage = Image.extend({
+  addAttributes() {
+    const inherited = (this.parent?.() ?? {}) as Attributes
+    return {
+      ...inherited,
+      src: {
+        ...inherited.src,
+        parseHTML: (element: HTMLElement) => relativeAssetPath(element.getAttribute('src') ?? ''),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          typeof attributes.src === 'string' ? { src: resolveAssetPath(attributes.src) } : {},
+      },
+    }
+  },
+})
+
 export const MARKDOWN_EXTENSIONS: Extensions = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3, 4, 5, 6] },
@@ -76,7 +108,7 @@ export const MARKDOWN_EXTENSIONS: Extensions = [
     isAllowedUri: (url) => /^(?:#|\/|\.{1,2}\/)/.test(url) || /^(?:https?|mailto|tel):/i.test(url),
     autolink: false,
   }),
-  Image.configure({ inline: true, allowBase64: false }),
+  AssetImage.configure({ inline: true, allowBase64: false }),
   Table.configure({ resizable: false }),
   TableRow,
   TableHeader,
