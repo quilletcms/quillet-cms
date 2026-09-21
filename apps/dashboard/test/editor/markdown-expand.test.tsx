@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
 
 /** The seeded `md` document, and the address the editor opens it at. */
 const INTRO = '/p/acme/content/docs/intro?locale=en-US'
+
+/** The one button that says whether anything on this screen is unsaved. */
+const saveButton = () => screen.getByRole('button', { name: 'Save' })
 
 /**
  * The whole screen, through the real route.
@@ -38,6 +41,44 @@ describe('the width of a Markdown document', () => {
 
     await userEvent.click(collapse)
     expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
+    // A width is not an edit: nothing either toggle does reaches the body, so
+    // there is still nothing to save.
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('takes the aside out of reach without taking it out of the tree', async () => {
+    await openMarkdownDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+
+    // `hidden` is the whole mechanism: it is what takes the column out of the
+    // tab order and out of the accessibility tree, and it is why the form
+    // inside it is still mounted and still holding what somebody typed. Found
+    // through a field rather than by its role, because the role is exactly
+    // what it no longer has.
+    const title = screen.getByLabelText('Title')
+    expect(title.closest('aside')).toHaveAttribute('hidden')
+    expect(title).not.toBeVisible()
+    expect(screen.queryByRole('complementary', { name: 'About this document' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+  })
+
+  it('keeps an unsaved title through Expand and back', async () => {
+    // The aside holds a form somebody may be halfway through. Unmounting it
+    // would throw the typing away *and* report the document clean, which is
+    // the unsaved guard's whole answer — so Expand would quietly discard work.
+    await openMarkdownDocument()
+    await userEvent.type(await screen.findByLabelText('Title'), ' notes')
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
+    // Still there while it is out of sight, and still unsaved: a form that had
+    // been remounted would have told the editor the metadata was clean again.
+    expect(screen.getByLabelText('Title')).toHaveValue('Intro notes')
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Collapse' }))
+    expect(screen.getByLabelText('Title')).toHaveValue('Intro notes')
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
   })
 
   it('collapses on Escape, and gives focus back to the toggle', async () => {
@@ -64,6 +105,35 @@ describe('the width of a Markdown document', () => {
     expect(await screen.findByRole('button', { name: 'Expand' })).toHaveFocus()
   })
 
+  it('leaves Escape to whatever is open on top of the editor', async () => {
+    await openMarkdownDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Link' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    await userEvent.keyboard('{Escape}')
+
+    // One key, one thing: the dialog closes and the width stays, because a
+    // width is the bottom of the stack and the dialog is the top of it.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-pressed', 'true')
+    // Where focus lands once a dialog closes is that dialog's business; what
+    // this pins is that the editor did not reach out and take it.
+    expect(screen.getByRole('button', { name: 'Collapse' })).not.toHaveFocus()
+  })
+
+  it('ignores Escape pressed outside the editor', async () => {
+    await openMarkdownDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+
+    // The top bar is the document's, not the body's: `Escape` there is not a
+    // sentence about the editor, and the listener never hears it.
+    saveButton().focus()
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('offers Preview only in Source, and shows the rendered Markdown alone', async () => {
     await openMarkdownDocument('# Guide\n')
     await userEvent.click(await screen.findByRole('tab', { name: 'Source' }))
@@ -75,6 +145,8 @@ describe('the width of a Markdown document', () => {
     expect(screen.getByRole('region', { name: 'Preview' })).toBeVisible()
     // The source pane is gone, not merely narrow: "alone" is the point.
     expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+    // And taking a pane away is not an edit either — the body is untouched.
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('does not offer Preview only in Visual, where the surface is the preview', async () => {
