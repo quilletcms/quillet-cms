@@ -76,6 +76,18 @@ const REFUSED: [string, string][] = [
   ['1. [ ] a\n2. [x] b\n', 'a numbered task list'],
 ]
 
+/**
+ * The items the schema rearranges rather than holds.
+ *
+ * These *do* round-trip byte-for-byte — the empty paragraph ProseMirror fills
+ * in is never written — but the editor would show it and one keystroke would
+ * make it real, so the document is declined rather than opened.
+ */
+const REARRANGED: [string, string][] = [
+  ['- ```\n  x\n  ```\n- b\n', 'a list item that starts with a code block or quote'],
+  ['- > q\n- b\n', 'a list item that starts with a code block or quote'],
+]
+
 describe('a normalised body renders the same as the body it came from', () => {
   for (const markdown of WIDER) {
     it(JSON.stringify(markdown), () => {
@@ -95,5 +107,10 @@ describe('a normalised body renders the same as the body it came from', () => {
     expect(representabilityOf(markdown)).toEqual({ representable: false, what })
     // And the refusal earns itself: the round trip really would change the page.
     expect(html(roundTrip(markdown))).not.toBe(html(markdown))
+  })
+
+  it.each(REARRANGED)('refuses %j as %s although the bytes survive', (markdown, what) => {
+    expect(representabilityOf(markdown)).toEqual({ representable: false, what })
+    expect(html(roundTrip(markdown))).toBe(html(markdown))
   })
 })

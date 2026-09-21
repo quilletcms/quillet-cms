@@ -52,6 +52,15 @@ export const CANONICAL: Record<string, string> = {
     ' 6. Six\n 7. Seven\n 8. Eight\n 9. Nine\n10. Ten\n',
   hardBreak: 'One line\\\nand the next.\n',
   escapes: 'A literal \\*star\\*, a \\[bracket\\] and a \\`tick\\`.\n',
+  // A tilde is markup only as one end of a pair, so prose keeps its own.
+  homeDirectories: 'Look in ~/dir and ~/other\n',
+  approximations: 'approx ~5 and ~10\n',
+  tildeInHref: '[a](https://e.com/~bob/~alice)\n',
+  // An item that opens with a nested list has no paragraph of its own, and the
+  // one ProseMirror fills in is not written.
+  nestedFirst: '- - a\n- b\n',
+  nestedFirstOrdered: '1. - a\n2. b\n',
+  nestedOnly: '- - a\n',
   leadingHash: '\\# Not a heading.\n',
   everything:
     '# Guide\n\nAn *intro* paragraph with [a link](https://example.com).\n\n' +
@@ -79,4 +88,15 @@ export const ADVERSARIAL: Record<string, string> = {
   paddedCodeSpan: '` x `\n',
   blankFence: '```\n\n```\n',
   looseNested: '- One\n\n  - One a\n\n- Two\n',
+  tildePair: '~x~\n',
+  tildePhrase: 'a ~b c~ d\n',
+  tildeWrapped: '~b\nc~\n',
+  // A paragraph opening with a code span wide enough to look like a fence,
+  // beside a fence whose whitespace is content and a list item with none.
+  wideSpanBesideFence: '```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n',
+  quotedTildeFence: '> ~~~\n> $x = 1$\n> ~~~\n',
+  quotedOpenFence: '> ```\n> $x = 1$\n',
+  quotedCommentFence: '> ~~~\n> <!-- n -->\n> ~~~\n',
+  itemOpeningFence: '- ```\n  x\n  ```\n- b\n',
+  itemOpeningQuote: '- > q\n- b\n',
 }

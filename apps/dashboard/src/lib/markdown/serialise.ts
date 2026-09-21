@@ -52,11 +52,13 @@ const NODE_SERIALISERS: Record<
 > = {
   paragraph(state, node) {
     state.renderInline(node)
+    endLine(state)
     state.closeBlock(node)
   },
   heading(state, node) {
     state.write(`${state.repeat('#', node.attrs.level as number)} `)
     state.renderInline(node, false)
+    endLine(state)
     state.closeBlock(node)
   },
   blockquote(state, node) {
@@ -84,6 +86,17 @@ const NODE_SERIALISERS: Record<
     })
   },
   listItem(state, node) {
+    // `listItem` is `paragraph block*`, so ProseMirror fills an item that opens
+    // with something else — `- - a` opens with a nested list — with an empty
+    // paragraph of its own. Writing it would put the marker on a line by
+    // itself and the list underneath it, which is a different document.
+    const first = node.firstChild
+    if (node.childCount > 1 && first?.type.name === 'paragraph' && first.content.size === 0) {
+      node.forEach((child, _offset, index) => {
+        if (index > 0) state.render(child, node, index)
+      })
+      return
+    }
     state.renderContent(node)
   },
   taskList(state, node) {
@@ -123,7 +136,8 @@ const NODE_SERIALISERS: Record<
     state.write(`![${state.esc(String(node.attrs.alt ?? ''))}](${src}${title(node.attrs.title)})`)
   },
   text(state, node) {
-    state.text(node.text ?? '')
+    const reading = state as MarkdownSerializerState & { atBlockStart: boolean }
+    state.text(looseTildes(state.esc(node.text ?? '', reading.atBlockStart)), false)
   },
   table: serialiseTable,
   // Reached only through `serialiseTable`, which renders a cell's blocks with
@@ -179,46 +193,51 @@ const serializer = new MarkdownSerializer(NODE_SERIALISERS, MARK_SERIALISERS, {
  * The document as the string that will be stored.
  *
  * `tightLists: true` and one trailing newline: a Markdown body is a file, and
- * a file ends in a newline exactly once. Trailing spaces are stripped line by
- * line at the end rather than avoided construct by construct — a hard break is
- * `\` here precisely so that no construct depends on invisible whitespace
- * surviving an editor, a linter or a copy-paste.
+ * a file ends in a newline exactly once. Trailing spaces are dropped by the
+ * construct that would have written them (`endLine`), never by a second pass
+ * over the finished string — a hard break is `\` here precisely so that no
+ * construct depends on invisible whitespace surviving an editor, a linter or a
+ * copy-paste, and the one place whitespace *is* content is a fenced block,
+ * which is why nothing walks over the whole document looking for it.
  */
 export function serialiseMarkdown(doc: Node): string {
-  const out = serializer.serialize(doc, { tightLists: true })
-  return `${stripTrailing(out).replace(/\n+$/, '')}\n`
+  return `${serializer.serialize(doc, { tightLists: true }).replace(/\n+$/, '')}\n`
 }
 
 /**
- * Trailing whitespace off every line the document *writes*, and off none that
- * it *quotes*.
+ * The tildes the library escaped that open nothing, put back.
  *
- * Two spaces at the end of a sentence are invisible and a hard break is `\`
- * here precisely so nothing depends on them — but two spaces at the end of a
- * line of code are the writer's, and stripping them would change a body the
- * editor only opened. So the walk tracks the fence it is inside, exactly as a
- * reader does: a run of backticks closes the block only when it is at least as
- * long as the one that opened it, which is why the fence a code block holds is
- * always written wider than any run inside it.
+ * `esc` escapes every `~` it sees, which turns a home directory into `\~/dir`
+ * and an approximation into `\~5` — prose the writer would not recognise. A
+ * tilde is only ever markup as one end of a pair, and escaping either end
+ * breaks the pair, so only a tilde that could *close* one is kept escaped:
+ * that is a tilde with a non-space behind it, which is GFM's right-flanking
+ * rule read the cheap way. `~x~` typed as text still comes back as `~x\~`,
+ * and a home directory comes back as itself.
  */
-function stripTrailing(markdown: string): string {
-  let fence: string | null = null
-  return markdown
-    .split('\n')
-    .map((line) => {
-      const body = line.replace(/^[>\s]*/, '')
-      if (fence === null) {
-        const opened = /^`{3,}/.exec(body)
-        if (opened) fence = opened[0]
-        return line.replace(/[ \t]+$/, '')
-      }
-      if (/^`+$/.test(body.trimEnd()) && body.trimEnd().length >= fence.length) {
-        fence = null
-        return line.replace(/[ \t]+$/, '')
-      }
-      return line
-    })
-    .join('\n')
+const ESCAPED_TILDE = /\\~/g
+
+function looseTildes(escaped: string): string {
+  return escaped.replace(ESCAPED_TILDE, (match, at: number) => {
+    const before = at === 0 ? '' : escaped[at - 1]
+    return before === '' || /\s/.test(before) ? '~' : match
+  })
+}
+
+/**
+ * The line just written, without the whitespace nobody can see at the end of it.
+ *
+ * Called where a construct finishes its own line rather than over the finished
+ * document, because the finished document cannot be read back safely: a
+ * paragraph may open with a code span wide enough to look like a fence, and a
+ * second pass that mistook one for the other would strip the whitespace inside
+ * a real code block — the writer's content — while leaving `- ` on an empty
+ * item. `out` is the string the state is building; there is no public seam for
+ * this, and nothing else in the file reaches for it.
+ */
+function endLine(state: MarkdownSerializerState): void {
+  const writing = state as MarkdownSerializerState & { out: string }
+  writing.out = writing.out.replace(/[ \t]+$/, '')
 }
 
 /** ` "A title"`, or nothing at all — the optional tail of a link or an image. */
@@ -276,14 +295,14 @@ function serialiseTable(state: MarkdownSerializerState, node: Node): void {
     Math.max(1, ...rows.map((row) => (row[i] ?? '').length)),
   )
 
-  state.write(row(rows[0], widths, aligns))
-  state.ensureNewLine()
-  state.write(`| ${widths.map((w, i) => delimiter(aligns[i], w)).join(' | ')} |`)
-  state.ensureNewLine()
-  for (const cells of rows.slice(1)) {
-    state.write(row(cells, widths, aligns))
+  const write = (line: string) => {
+    state.write(line)
+    endLine(state)
     state.ensureNewLine()
   }
+  write(row(rows[0], widths, aligns))
+  write(`| ${widths.map((w, i) => delimiter(aligns[i], w)).join(' | ')} |`)
+  for (const cells of rows.slice(1)) write(row(cells, widths, aligns))
   state.closeBlock(node)
 }
 

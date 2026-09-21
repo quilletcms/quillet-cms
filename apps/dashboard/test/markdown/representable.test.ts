@@ -18,6 +18,16 @@ describe('representability', () => {
       'a list that mixes tasks and plain items',
     ],
     ['a numbered task list', '1. [ ] a\n2. [x] b\n', 'a numbered task list'],
+    [
+      'an item opening with a fence',
+      '- ```\n  x\n  ```\n- b\n',
+      'a list item that starts with a code block or quote',
+    ],
+    [
+      'an item opening with a quote',
+      '- > q\n- b\n',
+      'a list item that starts with a code block or quote',
+    ],
   ])('refuses %s', (_name, markdown, what) => {
     const answer = representabilityOf(markdown)
     expect(answer.representable).toBe(false)
@@ -73,6 +83,10 @@ describe('representability', () => {
     ['a definition-shaped line inside a fence', '```yaml\nkey\n: value\n```\n'],
     ['math inside a code span', 'Type `$x = 1$` to try it.\n'],
     ['a tag inside a code span', 'Type `<div>` to try it.\n'],
+    // A fence inside a quote is still a fence, closed or not.
+    ['math inside a quoted tilde fence', '> ~~~\n> $x = 1$\n> ~~~\n'],
+    ['math inside a quoted fence nobody closed', '> ```\n> $x = 1$\n'],
+    ['a comment inside a quoted fence', '> ~~~\n> <!-- n -->\n> ~~~\n'],
   ])('reads %s as code, not as markup', (_name, markdown) => {
     expect(representabilityOf(markdown).representable).toBe(true)
   })
@@ -97,6 +111,15 @@ describe('representability', () => {
       representable: true,
       canonical: false,
     })
+  })
+
+  it.each([
+    ['a home directory', 'Look in ~/dir and ~/other\n'],
+    ['an approximation', 'approx ~5 and ~10\n'],
+    ['a tilde in a link destination', '[a](https://e.com/~bob/~alice)\n'],
+    ['an item opening with a nested list', '- - a\n- b\n'],
+  ])('leaves %s exactly as it found it', (_name, markdown) => {
+    expect(representabilityOf(markdown)).toEqual({ representable: true, canonical: true })
   })
 
   it('accepts a loose list, canonically', () => {

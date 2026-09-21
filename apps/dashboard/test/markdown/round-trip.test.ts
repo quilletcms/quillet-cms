@@ -34,6 +34,15 @@ describe('the Markdown round trip', () => {
     expect(roundTrip('```\nkeep   \n```\n')).toBe('```\nkeep   \n```\n')
     expect(roundTrip('> ```\n> keep   \n> ```\n')).toBe('> ```\n> keep   \n> ```\n')
   })
+
+  it('tells a wide code span from a fence, and an empty item from a padded one', () => {
+    // The two halves of the same mistake: a document read back as text would
+    // take `` ```a``b``` `` for a fence and strip the code block's whitespace
+    // while leaving the empty item's, which is why nothing reads it back.
+    const out = roundTrip('```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n')
+    expect(out).toContain('```\nq   \n```')
+    expect(out).toContain('- x\n-\n- y')
+  })
 })
 
 describe('the round trip settles in one pass', () => {
