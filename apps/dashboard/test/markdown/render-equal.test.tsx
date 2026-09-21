@@ -1,38 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { renderToStaticMarkup } from 'react-dom/server'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeSanitize from 'rehype-sanitize'
+import { renderMarkdown } from '@/lib/markdown/render'
 import { representabilityOf } from '@/lib/markdown/representable'
 import { roundTrip } from '@/lib/markdown/round-trip'
 import { ADVERSARIAL, CANONICAL, REARRANGED, REFUSED } from './corpus'
 
-/** The SDK's pipeline, which is also the preview's (§2, §3.3). */
-const html = (markdown: string) =>
-  collapse(
-    renderToStaticMarkup(
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
-        {markdown}
-      </ReactMarkdown>,
-    ),
-  )
-
 /**
- * The markup as the browser would lay it out, which is the question §2 asks.
+ * The pipeline itself, not a copy of it.
  *
- * A soft wrap inside a paragraph is a newline in the source and a space on the
- * page; the serialiser writes the paragraph on one line, and comparing the
- * markup byte for byte would call that a difference the reader can see. HTML
- * collapses runs of whitespace, so this does too — except inside `<pre>`, where
- * it does not and neither does this.
+ * The check under test answers §2 by rendering both sides and comparing them,
+ * so this corpus has to ask the question with the same function — a second
+ * helper here would be a second definition of "renders the same", free to
+ * agree with the editor about a document while disagreeing about the reason.
  */
-function collapse(markup: string): string {
-  const blocks: string[] = []
-  return markup
-    .replace(/<pre[^]*?<\/pre>/g, (block) => `\uE000${blocks.push(block) - 1}\uE000`)
-    .replace(/\s+/g, ' ')
-    .replace(/\uE000(\d+)\uE000/g, (_, index: string) => blocks[Number(index)])
-}
+const html = renderMarkdown
 
 /**
  * The wider corpus: Markdown that is *not* how the serialiser writes it.
