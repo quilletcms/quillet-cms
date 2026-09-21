@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   representabilityOf,
   unrepresentableNotice,
@@ -7,7 +7,8 @@ import {
 import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { EditorToolbar } from './editor-toolbar'
+import { NARROW, useMediaQuery } from '@/lib/use-media-query'
+import { EditorToolbar, ExpandToggle, PreviewOnlyToggle } from './editor-toolbar'
 import { MarkdownEditor } from './markdown-editor'
 import { useMarkdownMode, type MarkdownMode } from './use-markdown-mode'
 
@@ -245,6 +246,8 @@ function MarkdownDocument({
   slug,
   documentKey,
   locale,
+  expanded,
+  onExpandedChange,
   live,
   previousMode,
   onModeChange,
@@ -261,6 +264,40 @@ function MarkdownDocument({
   const [carried] = useState(previousMode)
   const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, openedRepresentable, carried)
   useEffect(() => onModeChange(mode), [mode, onModeChange])
+
+  // Whether the Source tab is showing the rendered document instead of the
+  // two panes (§3.3). Per session like the width beside it, and kept here
+  // rather than in `MarkdownEditor` because the toolbar the toggle lives in is
+  // this component's — the editor below is the one screen the dashboard has
+  // always had, and Source is not the only place it is used.
+  const [previewOnly, setPreviewOnly] = useState(false)
+
+  // Below the breakpoint the Source editor is already tabs rather than two
+  // panes, and its Preview tab already gives the preview the whole width — so
+  // there is nothing here to offer, and offering it would be a button that
+  // does nothing.
+  const narrow = useMediaQuery(NARROW)
+
+  // `Escape` collapses (§3.3), and hands the keyboard back to the button that
+  // took the width away — the person may be in the editor, and a collapse that
+  // left focus there would leave nothing to press to undo it.
+  //
+  // Listened for here rather than on the screen that owns the state: the
+  // window hears every key, and the toggle this focuses is in this toolbar.
+  // Only while something is expanded, which is what keeps the key free on a
+  // JSON document, and never `preventDefault`ed — a dialog is on top, and
+  // `Escape` is what closes it.
+  const expandRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!expanded) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      onExpandedChange(false)
+      expandRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [expanded, onExpandedChange])
 
   // Whether Visual could be entered *now* — the one thing the live body is
   // allowed to decide. The answer is asked of every body, because the note
@@ -301,6 +338,10 @@ function MarkdownDocument({
       // true.
       onValueChange={(next) => {
         if (next === 'visual' && refusal !== null) return
+        // Preview only is a choice about the Source tab's two panes, so it is
+        // over when that tab is: coming back to a Source pane that is not
+        // there would be a document that had quietly stopped being editable.
+        if (next !== 'source') setPreviewOnly(false)
         setMode(next as MarkdownMode)
       }}
       className="flex min-h-0 flex-1 flex-col"
@@ -320,6 +361,19 @@ function MarkdownDocument({
           </TabsTrigger>
           <TabsTrigger value="source">Source</TabsTrigger>
         </TabsList>
+        {/* Not on a read-only body: the one screen that shows one — the
+            default locale beside an untranslated one — has no aside to hide,
+            and a toggle there would be a button that does nothing. */}
+        {readOnly ? null : (
+          <ExpandToggle
+            ref={expandRef}
+            expanded={expanded}
+            onToggle={() => onExpandedChange(!expanded)}
+          />
+        )}
+        {mode === 'source' && !narrow ? (
+          <PreviewOnlyToggle open={previewOnly} onToggle={() => setPreviewOnly((was) => !was)} />
+        ) : null}
       </EditorToolbar>
       <TabsContent value="visual" className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
@@ -337,7 +391,13 @@ function MarkdownDocument({
             thinner view of the document, it is the one the dashboard has
             always had (§3.1), and what a body renders as is exactly what
             somebody editing its markup by hand needs beside them. */}
-        <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />
+        <MarkdownEditor
+          value={value}
+          onChange={onChange}
+          readOnly={readOnly}
+          label={label}
+          previewOnly={previewOnly}
+        />
       </TabsContent>
     </Tabs>
   )
