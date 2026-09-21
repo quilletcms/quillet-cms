@@ -38,9 +38,12 @@ function open(value: string, onChange = vi.fn()) {
  * way the real screen returns it — which is the only way to tell a keystroke
  * apart from a body arriving from somewhere else.
  */
-function Editing({ initial }: { initial: string }) {
+function Editing({ initial, onEdit }: { initial: string; onEdit?: (next: string) => void }) {
   const [value, setValue] = useState(initial)
-  return editor(value, setValue)
+  return editor(value, (next) => {
+    onEdit?.(next)
+    setValue(next)
+  })
 }
 
 /**
@@ -190,6 +193,76 @@ describe('a Markdown document', () => {
     // mode underneath them would be worse than any notice.
     expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('treats a body arriving from outside as a document opening', async () => {
+    // A restore, or a conflict resolved: the body in the draft is not the one
+    // the writer chose Visual for, and the choice was about that body.
+    const onChange = vi.fn()
+    const { rerender } = render(editor(DOC, onChange))
+    await screen.findByRole('textbox', { name: 'Document content' })
+    // Picked by hand, so `visual` is theirs rather than merely the default.
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }))
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
+
+    rerender(editor(RAW, onChange))
+
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent("can't represent (raw HTML)")
+    // And nothing about any of it was an edit.
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps the mode the writer chose when a clean body arrives from outside', async () => {
+    // Source, chosen on an earlier visit to this document. While the body is
+    // refused that preference is unreachable — the tab is already the only
+    // one — so it is seeded the way a click would have left it, exactly as
+    // `preferJsonView` does for the JSON view.
+    window.localStorage.setItem('quillet.markdown-mode.acme.guides/intro.en-US', 'source')
+    const onChange = vi.fn()
+    const { rerender } = render(editor(RAW, onChange))
+    expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    rerender(editor(DOC, onChange))
+
+    expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('drops the respelling note once the writer has respelt it', async () => {
+    const edits = vi.fn()
+    render(<Editing initial={'* One\n* Two\n'} onEdit={edits} />)
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Opening this in Visual will rewrite some Markdown spelling',
+    )
+
+    await userEvent.click(surface)
+    await userEvent.paste('!')
+
+    // The note promised a rewrite on the first edit; the first edit has
+    // happened, the bullets are `-`, and a promise already kept is noise.
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(edits).toHaveBeenCalledTimes(1)
+    // Where the caret was is jsdom's business — there is no layout, so a click
+    // lands wherever the DOM selection happened to be. What the rewrite did is
+    // the assertion: the bullets are `-` now, and there is no `*` left.
+    const written = String(edits.mock.lastCall?.[0])
+    expect(written).toMatch(/^- /m)
+    expect(written).not.toContain('*')
   })
 
   it('asks again about the document when the document under it changes', async () => {
