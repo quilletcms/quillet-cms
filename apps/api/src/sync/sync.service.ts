@@ -8,6 +8,7 @@ import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
 import {
   announceSchema,
+  announceSearchable,
   announceSettings,
   DocumentsService,
   isLostRace,
@@ -112,6 +113,8 @@ type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
 type AppliedWrite = {
   result: BulkResult
   revived: boolean
+  /** Whether this write moved the row's own `searchable` — the search index's business alone. */
+  searchableMoved: boolean
   /** What a `content.published` row says about this revive, or `null` (§4.2). */
   revivedItem: ContentItem | null
 }
@@ -251,7 +254,7 @@ export class SyncService {
         // One cache per attempt, not per batch: a retry re-runs the whole
         // transaction against a tree somebody else has moved, so it has to ask
         // the questions again.
-        const { results, revived, enqueued } = await this.applyBatch(
+        const { results, revived, searchableMoved, enqueued } = await this.applyBatch(
           ctx,
           writes,
           deletions,
@@ -261,7 +264,7 @@ export class SyncService {
         // After the commit, beside the events. Every row this push wrote — the
         // revives' and the deletions' — is counted in `enqueued`.
         if (enqueued > 0) this.outbox.wake()
-        await this.announce(ctx, results, revived)
+        await this.announce(ctx, results, revived, searchableMoved)
         return results
       } catch (err) {
         if (!isLostRace(err)) throw err
@@ -299,11 +302,22 @@ export class SyncService {
     ctx: ContentContext,
     results: BulkResult[],
     revived: Set<string>,
+    searchableMoved: Set<string>,
   ): Promise<void> {
     for (const result of results) {
       if (result.status === 'created' || result.status === 'updated') {
         await announceSchema(this.events, ctx, result.key)
         await announceSettings(this.events, ctx, result.key, true)
+        // The fourth exception, and the only one that is not about what is
+        // served: a push may turn `searchable` off on a page that is live, and
+        // nothing else here would say so.
+        await announceSearchable(
+          this.events,
+          ctx,
+          result.key,
+          result.locale,
+          searchableMoved.has(identityOf(result.key, result.locale)),
+        )
         // The third exception, and the one a status cannot express: a write to
         // a key somebody had deleted leaves `publishedVersionId` alone, so the
         // document is live again the moment this commits — a publish as far as
@@ -358,10 +372,16 @@ export class SyncService {
     deletions: PreparedDeletion[],
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
-  ): Promise<{ results: BulkResult[]; revived: Set<string>; enqueued: number }> {
+  ): Promise<{
+    results: BulkResult[]
+    revived: Set<string>
+    searchableMoved: Set<string>
+    enqueued: number
+  }> {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
     let revived = new Set<string>()
+    let searchableMoved = new Set<string>()
     let revivedItems: ContentItem[] = []
     let deleted: DeletedItem[] = []
     let enqueued = 0
@@ -374,6 +394,7 @@ export class SyncService {
         const now = new Date()
         results = []
         revived = new Set()
+        searchableMoved = new Set()
         revivedItems = []
         deleted = []
         enqueued = 0
@@ -428,6 +449,9 @@ export class SyncService {
         const record = (write: BatchWrite, applied: AppliedWrite): void => {
           written[write.index] = applied.result
           if (applied.revived) revived.add(identityOf(write.parsed.key, write.locale))
+          if (applied.searchableMoved) {
+            searchableMoved.add(identityOf(write.parsed.key, write.locale))
+          }
           revivedAt[write.index] = applied.revivedItem
         }
         for (const write of indexes) {
@@ -488,7 +512,7 @@ export class SyncService {
     } finally {
       await session.endSession()
     }
-    return { results, revived, enqueued }
+    return { results, revived, searchableMoved, enqueued }
   }
 
   /**
@@ -603,6 +627,7 @@ export class SyncService {
           version: outcome.view.version,
         },
         revived: outcome.revived,
+        searchableMoved: outcome.searchableMoved,
         revivedItem: outcome.revivedItem,
       }
     } catch (err) {

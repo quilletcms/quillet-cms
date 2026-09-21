@@ -299,7 +299,11 @@ describe('environment deletion', () => {
 
     // And the cache no longer holds an answer for it.
     expect(await testKeys(ctx.redis, `c:${project.id}:${stagingId}:*`)).toEqual([])
-    expect(Number(await ctx.redis.get(`gen:${stagingId}`))).toBe(generationBefore + 1)
+    // Moved, not moved once: two listeners answer this deletion — the delivery
+    // cache's and the search index's, which bumps the generation itself so the
+    // order the two run in cannot matter — and what a reader depends on is that
+    // no listing cached under the old generation is addressable any more.
+    expect(Number(await ctx.redis.get(`gen:${stagingId}`))).toBeGreaterThan(generationBefore)
   })
 
   it('deleting twice answers 404 the second time', async () => {
