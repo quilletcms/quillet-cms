@@ -282,21 +282,35 @@ function MarkdownDocument({
   // took the width away — the person may be in the editor, and a collapse that
   // left focus there would leave nothing to press to undo it.
   //
-  // Listened for here rather than on the screen that owns the state: the
-  // window hears every key, and the toggle this focuses is in this toolbar.
-  // Only while something is expanded, which is what keeps the key free on a
-  // JSON document, and never `preventDefault`ed — a dialog is on top, and
-  // `Escape` is what closes it.
+  // On this region rather than on the window, because `Escape` belongs to
+  // whatever is on top and the width is the bottom of the stack. A dialog and
+  // a popover are portalled out of here, so their `Escape` never reaches this
+  // listener at all; one rendered in place is caught by the other two guards.
+  // `defaultPrevented` is the reliable half — Radix dismisses on a *capture*
+  // listener on the document and calls `preventDefault` when it does, so by
+  // the time this bubble-phase handler runs the answer is already recorded —
+  // and the focus test covers a layer that dismisses without saying so. This
+  // one never calls `preventDefault` itself: nothing else is waiting on it,
+  // and the key is not this component's to consume.
+  //
+  // Bound only while something is expanded, which is what keeps `Escape` free
+  // on a JSON document, where nothing is.
+  const regionRef = useRef<HTMLDivElement>(null)
   const expandRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!expanded) return
+    const region = regionRef.current
+    if (region === null) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // Read off the ref rather than the captured node so the answer is about
+      // the region as it stands when the key is pressed.
+      if (regionRef.current?.contains(window.document.activeElement) !== true) return
       onExpandedChange(false)
       expandRef.current?.focus()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    region.addEventListener('keydown', onKeyDown)
+    return () => region.removeEventListener('keydown', onKeyDown)
   }, [expanded, onExpandedChange])
 
   // Whether Visual could be entered *now* — the one thing the live body is
@@ -329,6 +343,7 @@ function MarkdownDocument({
 
   return (
     <Tabs
+      ref={regionRef}
       value={mode}
       // The refusal lives here rather than on the trigger's `disabled`. A
       // `disabled` tab is a tab the keyboard cannot reach, so the one control

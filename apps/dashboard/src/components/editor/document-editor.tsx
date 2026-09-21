@@ -619,11 +619,9 @@ export function DocumentEditor({
           send the next three seconds of keystrokes nowhere. */}
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
-      {/* Expanded, the aside's 320px column is not narrowed but removed, and
-          the aside with it: a landmark left in the tree at nought pixels is
-          one a screen reader still walks into. Below the breakpoint there is
-          no second column to give up, so the expanded and collapsed classes
-          are the same there and the toggle changes nothing. */}
+      {/* Expanded, the grid drops the 320px track rather than narrowing it.
+          Below the breakpoint there is no second column to give up, so the
+          two class lists are the same there and the toggle changes nothing. */}
       <div
         className={
           expanded
@@ -687,72 +685,83 @@ export function DocumentEditor({
             below have in common, and is for the reader who navigates by
             them: on screen the panels' own headings already do the job —
             and those are one level down, so the outline nests them here. */}
-        {expanded ? null : (
-          <aside aria-labelledby={asideId} className="flex min-w-0 flex-col gap-4">
-            <h2 id={asideId} className="sr-only">
-              About this document
-            </h2>
-            {/* First, because it is the one panel about the document as a whole
+        {/* Hidden while expanded, never unmounted. What is in here is a form
+            somebody may be halfway through: unmounting it would throw away a
+            title being typed and tell the unsaved guard the document was
+            clean again, so Expand would quietly discard work. `hidden` is
+            what takes the column out of the tab order and out of the
+            accessibility tree — a landmark left visible-to-assistive-tech at
+            nought pixels is one a screen reader still walks into — and the
+            class beside it is what makes `display: none` win over `flex`,
+            which is a plain class of the same specificity. */}
+        <aside
+          aria-labelledby={asideId}
+          hidden={expanded}
+          className={expanded ? 'hidden' : 'flex min-w-0 flex-col gap-4'}
+        >
+          <h2 id={asideId} className="sr-only">
+            About this document
+          </h2>
+          {/* First, because it is the one panel about the document as a whole
               rather than about the locale on screen: it is what says whether
               there is anywhere else to go. A project with one locale has no
               translations, and an empty list saying so would be furniture. */}
-            {translatable ? (
-              <TranslationsPanel
-                slug={slug}
-                env={env}
-                documentKey={doc.key}
-                locale={doc.locale}
-                defaultLocale={defaultLocale}
-                dirty={dirty}
-              />
-            ) : null}
+          {translatable ? (
+            <TranslationsPanel
+              slug={slug}
+              env={env}
+              documentKey={doc.key}
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+              dirty={dirty}
+            />
+          ) : null}
 
-            {inherits ? (
-              <InheritedPanel
-                locale={doc.locale}
-                defaultLocale={defaultLocale}
-                defaultContent={defaultContent}
-                sharedPaths={sharedPaths}
-                content={draft.content}
-                valid={draft.valid}
-                onApply={draft.applyJson}
-              />
-            ) : null}
+          {inherits ? (
+            <InheritedPanel
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+              defaultContent={defaultContent}
+              sharedPaths={sharedPaths}
+              content={draft.content}
+              valid={draft.valid}
+              onApply={draft.applyJson}
+            />
+          ) : null}
 
-            {referable ? (
-              <UsedByPanel
-                slug={slug}
-                env={env}
-                documentKey={doc.key}
-                locale={doc.locale}
-                defaultLocale={defaultLocale}
-              />
-            ) : null}
+          {referable ? (
+            <UsedByPanel
+              slug={slug}
+              env={env}
+              documentKey={doc.key}
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+            />
+          ) : null}
 
-            <h3 className="font-heading text-sm font-medium">Details</h3>
-            {/* Said here rather than inside the form, which has no idea why: the
+          <h3 className="font-heading text-sm font-medium">Details</h3>
+          {/* Said here rather than inside the form, which has no idea why: the
               panel is where both sides of the metadata are shown and answered,
               and a title typed here meanwhile would go nowhere — the resolved
               save carries the chosen side, and the read after it puts these
               fields back to what was saved. */}
-            {resolving ? (
-              <p className="text-xs text-muted-foreground">
-                Metadata is chosen in the comparison while a conflict is open.
-              </p>
-            ) : null}
-            <MetadataForm
-              slug={slug}
-              env={env}
-              defaultLocale={defaultLocale}
-              formId={METADATA_FORM}
-              document={doc}
-              onSave={draft.save}
-              disabled={resolving}
-              onDirtyChange={setMetadataDirty}
-              onBanner={setMetadataBanner}
-            />
-          </aside>
-        )}
+          {resolving ? (
+            <p className="text-xs text-muted-foreground">
+              Metadata is chosen in the comparison while a conflict is open.
+            </p>
+          ) : null}
+          <MetadataForm
+            slug={slug}
+            env={env}
+            defaultLocale={defaultLocale}
+            formId={METADATA_FORM}
+            document={doc}
+            onSave={draft.save}
+            disabled={resolving}
+            onDirtyChange={setMetadataDirty}
+            onBanner={setMetadataBanner}
+          />
+        </aside>
       </div>
     </div>
   )
