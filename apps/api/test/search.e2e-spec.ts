@@ -218,9 +218,29 @@ describe('the delivery search route', () => {
     const pinned = await read.search({ q: 'unicorn', at: '2026-01-01T00:00:00Z' }).expect(422)
     expect(pinned.body.fields).toEqual({ at: 'Search covers published content only.' })
 
+    // Wrong in two ways: the parameter this route does not answer at all is
+    // what the caller is told about, not the `limit` they could correct.
+    const both = await read.search({ q: 'unicorn', preview: 'x', limit: 0 }).expect(422)
+    expect(both.body.fields).toEqual({ preview: 'Search covers published content only.' })
+
     // A client assembling a query string from optional values writes the
     // parameter for a value it does not have.
     await read.search({ q: 'unicorn', preview: '', at: '' }).expect(200)
+  })
+
+  it('echoes the caller’s exact q, and holds two spellings of a phrase apart', async () => {
+    await page('docs/intro', '# Intro\n\nA unicorn lives here.')
+
+    // Trimmed and otherwise untouched. The spacing inside a query is the
+    // caller's — inside a quoted phrase it is part of the question — and a
+    // cache entry shared across spellings would echo somebody else's back here.
+    const spaced = await read.search({ q: '  a  unicorn  ' }).expect(200)
+    expect(spaced.body._meta.q).toBe('a  unicorn')
+    expect(spaced.body.total).toBe(1)
+
+    const single = await read.search({ q: 'a unicorn' }).expect(200)
+    expect(single.body._meta.q).toBe('a unicorn')
+    expect(single.body.total).toBe(1)
   })
 
   it('answers a stable ETag, a 304 on a repeat, and a new tag after a publish', async () => {

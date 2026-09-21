@@ -57,4 +57,25 @@ describe('snippet', () => {
   it('answers an empty string for an empty text', () => {
     expect(snippet('', ['anything'])).toBe('')
   })
+
+  it('never opens or closes on half of a surrogate pair', () => {
+    /** Whether any code point of `out` is an orphaned half of a pair. */
+    const torn = (out: string) =>
+      [...out].some(
+        (ch) => ch.length === 1 && ch.charCodeAt(0) >= 0xd800 && ch.charCodeAt(0) <= 0xdfff,
+      )
+
+    // An emoji is two UTF-16 units, and either edge of the window can land
+    // between them — which would answer half a character, and render as a box.
+    const atTheEnd = `${'a'.repeat(179)}🙂${'b'.repeat(50)}`
+    const closed = snippet(atTheEnd, ['nothinghere'])
+    expect(torn(closed)).toBe(false)
+    expect(closed).toBe(`${'a'.repeat(179)}…`)
+
+    const atTheStart = `${'x'.repeat(59)}🙂${'y'.repeat(59)}needle${'z'.repeat(200)}`
+    const opened = snippet(atTheStart, ['needle'])
+    expect(torn(opened)).toBe(false)
+    expect(opened.startsWith('…🙂')).toBe(true)
+    expect(opened).toContain('needle')
+  })
 })

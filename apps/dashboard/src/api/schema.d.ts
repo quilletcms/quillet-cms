@@ -2121,7 +2121,7 @@ export interface components {
             locale: string;
             fallbackLocale?: string;
         };
-        /** @description The published pages that answer a question, best first. `total` is the size of a **200-entry window per locale**, not of the whole match set: there is no deep paging, and `total` is exact for everything a caller can reach. */
+        /** @description The published pages that answer a question, best first. `total` is the size of a **200-entry window per locale**, not of the whole match set: there is no deep paging, and `total` is exact for everything a caller can reach. It may exceed 200 where a fallback locale was merged in; paging still stops at 200. */
         SearchResult: {
             hits: components["schemas"]["SearchHit"][];
             total: number;
@@ -7908,9 +7908,9 @@ export interface operations {
     };
     "delivery.search": {
         parameters: {
-            query?: {
+            query: {
                 /** @description What to search for. Mongo’s own grammar works inside it — `"a phrase"` and `-excluded` — and it is never read as a regular expression. 1 to 200 characters. */
-                q?: string;
+                q: string;
                 /** @description The locale to search in. Defaults to the project’s default. */
                 locale?: string;
                 /** @description A slash-terminated folder path: only documents under it. */

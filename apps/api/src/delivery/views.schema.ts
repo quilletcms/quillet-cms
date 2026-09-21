@@ -220,5 +220,6 @@ export const searchResultSchema = z
     description:
       'The published pages that answer a question, best first. `total` is the size of a ' +
       '**200-entry window per locale**, not of the whole match set: there is no deep ' +
-      'paging, and `total` is exact for everything a caller can reach.',
+      'paging, and `total` is exact for everything a caller can reach. It may exceed ' +
+      '200 where a fallback locale was merged in; paging still stops at 200.',
   })
