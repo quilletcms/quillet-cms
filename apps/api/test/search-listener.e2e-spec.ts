@@ -7,8 +7,24 @@ import {
   SearchEntry as SearchEntrySchemaClass,
   type SearchEntryDocument,
 } from '../src/search/schemas/search-entry.schema'
-import { createProject, docs, registerAndLogin } from './helpers/factory'
+import { backup, stageBody } from './helpers/archive'
+import { createProject, docs, imports, registerAndLogin, sync } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
+
+/**
+ * Waits for `done`, or gives up after two and a half seconds.
+ *
+ * For the handlers that deliberately do not await their rebuild — the import's
+ * and the toggle-on backfill's — where the response is evidence that nothing
+ * stale is served and not yet that everything findable is.
+ */
+async function poll(done: () => Promise<boolean>): Promise<boolean> {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (await done()) return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return false
+}
 
 describe('the search index listener', () => {
   let harness: TestApp
@@ -178,14 +194,96 @@ describe('the search index listener', () => {
       .send({ settings: { search: { enabled: true } } })
       .expect(200)
     // Not awaited: the backfill runs behind the response, so this polls.
-    await expect(
-      (async () => {
-        for (let attempt = 0; attempt < 50; attempt++) {
-          if ((await count()) === 1) return true
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        return false
-      })(),
-    ).resolves.toBe(true)
+    await expect(poll(async () => (await count()) === 1)).resolves.toBe(true)
+  })
+
+  it('follows a push that moves only searchable, though the body did not change', async () => {
+    const cli = sync(app, cookie, slug, 'prod')
+    await cli
+      .bulk({
+        documents: [{ key: 'docs/intro', locale: 'en-US', type: 'md', content: 'Body.' }],
+      })
+      .expect(200)
+    await content.publish([{ key: 'docs/intro', locale: 'en-US' }]).expect(200)
+    expect(await count({ key: 'docs/intro' })).toBe(1)
+
+    // The same bytes again with the flag turned off. `unchanged` is a
+    // statement about the *body* — it is a hash compare — so this is the one
+    // push whose result says nothing happened and whose row moved.
+    const pushed = await cli
+      .bulk({
+        documents: [
+          {
+            key: 'docs/intro',
+            locale: 'en-US',
+            type: 'md',
+            content: 'Body.',
+            searchable: false,
+          },
+        ],
+      })
+      .expect(200)
+    expect((pushed.body.results as { status: string }[])[0].status).toBe('unchanged')
+    expect(await count({ key: 'docs/intro' })).toBe(0)
+  })
+
+  it('puts a subtree back when the folder’s _index is deleted', async () => {
+    await write('docs/internal/runbook', 'Secret runbook.')
+    await content
+      .put('docs/internal/_index', 'en-US', { type: 'json', content: { searchable: false } })
+      .expect(200)
+    await content
+      .publish([
+        { key: 'docs/internal/runbook', locale: 'en-US' },
+        { key: 'docs/internal/_index', locale: 'en-US' },
+      ])
+      .expect(200)
+    expect(await count({ key: 'docs/internal/runbook' })).toBe(0)
+
+    // A delete announces itself through `announceLiveChange`, which is
+    // `PUBLISH_CHANGED` again — so the subtree is re-evaluated against the
+    // ancestors the folder has left, which say nothing.
+    await content.del('docs/internal/_index', 'en-US').expect(204)
+    expect(await count({ key: 'docs/internal/runbook' })).toBe(1)
+  })
+
+  it('rebuilds an environment behind the response when an archive is imported', async () => {
+    // A project of its own, read back as the archive `quillet backup` writes.
+    // One page published and one left as a draft, because what the rebuild has
+    // to honour is the publish pointer the archive carries.
+    const source = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
+    const sourceDocs = docs(app, cookie, source.slug, 'prod')
+    await sourceDocs
+      .put('docs/imported', 'en-US', { type: 'md', content: 'Imported body.' })
+      .expect(200)
+    await sourceDocs.put('docs/draft', 'en-US', { type: 'md', content: 'Draft body.' }).expect(200)
+    await sourceDocs.publish([{ key: 'docs/imported', locale: 'en-US' }]).expect(200)
+    const archive = await backup(app, cookie, {
+      slug: source.slug,
+      projectId: source.id,
+      locales: ['en-US', 'de-DE'],
+      environments: ['prod'],
+    })
+
+    // An import writes into an *empty* environment — the API refuses any
+    // other, which is why nothing is seeded here and why the handler's delete
+    // is a no-op on this path. What it leaves to prove is the other half: the
+    // rebuild, which is the only thing in the process that can put an entry in
+    // for a document nobody published through this API.
+    expect(await count()).toBe(0)
+    const api = imports(app, cookie, slug)
+    const staged = await api.stage(stageBody(archive)).expect(201)
+    expect(staged.body.assets.needed).toEqual([])
+    await api.commit(staged.body.id as string).expect(200)
+
+    await expect(poll(async () => (await count({ key: 'docs/imported' })) === 1)).resolves.toBe(
+      true,
+    )
+    // And the draft is not in it, at any point: no code path reaches an entry
+    // from an unpublished version.
+    expect(await count({ key: 'docs/draft' })).toBe(0)
   })
 })

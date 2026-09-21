@@ -283,8 +283,8 @@ export class SyncService {
    * opposite: it takes a document out of delivery whether or not it was live,
    * exactly as an unpublish does, and is the one thing here a reader can see.
    *
-   * The three exceptions are a revive, a folder's `_index` and a schema
-   * document. A write to a deleted key puts a published document back into
+   * The four exceptions are a revive, a folder's `_index`, a schema document
+   * and a moved `searchable`. A write to a deleted key puts a published document back into
    * delivery without publishing anything, so it announces itself the way the
    * delete did. The
    * `_index`'s `defaultSchema` is read from the draft on every surface (design
@@ -305,19 +305,26 @@ export class SyncService {
     searchableMoved: Set<string>,
   ): Promise<void> {
     for (const result of results) {
+      // The fourth exception, and the only one that is not about what is
+      // served: a push may turn `searchable` off on a page that is live, and
+      // nothing else here would say so.
+      //
+      // Ahead of the status branches and raised for *every* status, which is
+      // the whole of the difference: `unchanged` is a statement about the
+      // body — `appended` is a hash compare — so re-pushing an identical body
+      // with `searchable: false` reports `unchanged` and has still moved the
+      // flag. The set is what decides, and the helper returns at once for a
+      // key that is not in it.
+      await announceSearchable(
+        this.events,
+        ctx,
+        result.key,
+        result.locale,
+        searchableMoved.has(identityOf(result.key, result.locale)),
+      )
       if (result.status === 'created' || result.status === 'updated') {
         await announceSchema(this.events, ctx, result.key)
         await announceSettings(this.events, ctx, result.key, true)
-        // The fourth exception, and the only one that is not about what is
-        // served: a push may turn `searchable` off on a page that is live, and
-        // nothing else here would say so.
-        await announceSearchable(
-          this.events,
-          ctx,
-          result.key,
-          result.locale,
-          searchableMoved.has(identityOf(result.key, result.locale)),
-        )
         // The third exception, and the one a status cannot express: a write to
         // a key somebody had deleted leaves `publishedVersionId` alone, so the
         // document is live again the moment this commits — a publish as far as

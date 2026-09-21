@@ -132,6 +132,15 @@ export class SearchIndexListener {
         return
       }
       for (const envId of event.envIds) {
+        // Delete first and awaited, then rebuild unawaited — the shape §5.1
+        // gives both unbounded handlers, and the import's above. A no-op by
+        // construction, because a publish into a project with search off
+        // writes nothing (§5.2) and the toggle's own `dropProject` emptied the
+        // rest; kept because the one state in which it is *not* a no-op is a
+        // previous toggle-off whose delete failed, and that is precisely the
+        // state in which turning search back on must not make text somebody
+        // withdrew findable again before the rebuild reaches it.
+        await this.index.dropEnvironment(event.projectId, envId)
         await this.cache.bumpGeneration(envId)
         void this.rebuild(event.projectId, envId)
       }
