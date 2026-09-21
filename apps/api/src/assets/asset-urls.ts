@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '../config/config.module'
 import { AssetSigner } from './asset-signer'
+import { assetUrlMatcher } from './markdown-asset-references'
 
 /** The two URL shapes an asset has, written in one place so they cannot drift. */
 @Injectable()
@@ -14,6 +15,18 @@ export class AssetUrls {
   urlOf(projectSlug: string, id: string): string {
     const { baseUrl, assets } = this.config.get()
     return `${assets.publicUrl ?? baseUrl.replace(/\/$/, '')}/d/v1/${projectSlug}/assets/${id}`
+  }
+
+  /**
+   * The pattern that recognises this project's asset URLs in a text body.
+   *
+   * Derived from `urlOf` with a sentinel id rather than reassembled from the
+   * configuration: there is one place that decides what an asset URL looks
+   * like, and this is a reader of it.
+   */
+  matcherFor(projectSlug: string): RegExp {
+    const sentinel = 'a'.repeat(26)
+    return assetUrlMatcher(this.urlOf(projectSlug, sentinel).slice(0, -sentinel.length))
   }
 
   /**

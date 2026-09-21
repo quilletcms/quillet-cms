@@ -45,7 +45,13 @@ import {
   type AssetReference,
 } from '../assets/asset-references'
 import { isAssetId } from '../assets/asset-id'
+import { AssetUrls } from '../assets/asset-urls'
 import { AssetsService } from '../assets/assets.service'
+import {
+  collectMarkdownAssetReferences,
+  MARKDOWN_TYPES,
+  PRIVATE_IN_MARKDOWN,
+} from '../assets/markdown-asset-references'
 import { embedGraphOf, strayComponentsAt } from '../schemas/composition'
 import { linkRefsOf, validateLinks } from '../schemas/links'
 import { previewOf } from '../schemas/preview'
@@ -316,6 +322,9 @@ export class DocumentsService {
     // dependency runs one way and the asset half of a save reads asset rows
     // through the service that owns them rather than a model of its own.
     private readonly assets: AssetsService,
+    // For the Markdown walk alone: the pattern that recognises an asset URL is
+    // derived from the one that writes them (§6).
+    private readonly assetUrls: AssetUrls,
     private readonly events: EventEmitter2,
     private readonly outbox: WebhooksOutbox,
   ) {}
@@ -1683,6 +1692,7 @@ export class DocumentsService {
     input: UpsertInput,
     binding: WriteBinding,
   ): Promise<string[]> {
+    if (MARKDOWN_TYPES.has(input.type)) return this.assertMarkdownAssets(ctx, input)
     if (input.type !== 'json') return []
     const references = collectAssetReferences(input.content)
     if (references.length === 0) return []
@@ -1741,6 +1751,52 @@ export class DocumentsService {
         if (Object.keys(fields).length > 0) {
           throw new FieldValidationException(fields, COULD_NOT_SAVE)
         }
+      }
+    }
+    return assetIdsOf(references)
+  }
+
+  /**
+   * The assets a Markdown or plain-text body names, by URL (§4).
+   *
+   * A string body has no schema and no paths, so none of the JSON walk's
+   * questions apply: nothing marks a slot, nothing says what a slot may hold,
+   * and there is no key to refuse under but `content`. Two things are still
+   * true of it — the file has to exist in this project, and it has to be
+   * public, because a private file's URL is signed and expires and a body
+   * holding one would work until it did not.
+   *
+   * The ids are what `assets[]` holds, which is what the delete guard and the
+   * references route read: a Markdown document that uses a photo protects it
+   * exactly as a JSON one does, and neither had to be told about the other.
+   *
+   * A URL on another host or in another project never reaches here — the
+   * matcher is anchored on what this deployment emits for this project — so a
+   * link to somebody else's image is a link, and stays one.
+   */
+  private async assertMarkdownAssets(ctx: ContentContext, input: UpsertInput): Promise<string[]> {
+    const references = collectMarkdownAssetReferences(
+      input.content,
+      this.assetUrls.matcherFor(ctx.project.slug),
+    )
+    if (references.length === 0) return []
+    const rows = await this.assets.byIds(
+      ctx.project._id,
+      references.map((reference) => reference.id),
+    )
+    const byId = new Map(rows.map((row) => [row._id, row]))
+    for (const { id } of references) {
+      const asset = byId.get(id)
+      // One sentence, under `content`, and the first one found wins: there is
+      // one field, so a list of five would be five messages in one box.
+      const reason =
+        asset === undefined
+          ? noAsset(id)
+          : asset.visibility === 'private'
+            ? PRIVATE_IN_MARKDOWN
+            : null
+      if (reason !== null) {
+        throw new FieldValidationException({ [referenceField('')]: reason }, COULD_NOT_SAVE)
       }
     }
     return assetIdsOf(references)
