@@ -447,7 +447,7 @@ export const fx = {
     name: 'Acme',
     defaultLocale: DEFAULT_LOCALE,
     locales: ['en-US', 'de-DE'],
-    settings: {},
+    settings: { search: { enabled: true } },
     createdAt: NOW,
     // The caller's own membership rather than a fact about the project. The
     // seeded session owns it; `state.role` is what the read handlers answer

@@ -263,7 +263,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project
-         * @description The caller becomes its owner, and the project’s environments are created alongside it in one transaction. A session only: a key is issued for one project and cannot make another. `locales` and `defaultLocale` must come from `GET /locales`; a tag outside it is a 422 on `locales.N` or `defaultLocale`. `environments` is a list of `{ key, name? }` — the key rules are the ones `POST /environments` enforces, a repeated key is a 422 on `environments.N.key`, and a missing `name` is the key with its first letter capitalised. Omit the list and the project gets one environment, `prod` (“Prod”). `defaultEnvironment` names the one that carries `isDefault` and defaults to the first in the list; naming one that is not listed is a 422 on `defaultEnvironment`. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
+         * @description The caller becomes its owner, and the project’s environments are created alongside it in one transaction. A session only: a key is issued for one project and cannot make another. `locales` and `defaultLocale` must come from `GET /locales`; a tag outside it is a 422 on `locales.N` or `defaultLocale`. `environments` is a list of `{ key, name? }` — the key rules are the ones `POST /environments` enforces, a repeated key is a 422 on `environments.N.key`, and a missing `name` is the key with its first letter capitalised. Omit the list and the project gets one environment, `prod` (“Prod”). `defaultEnvironment` names the one that carries `isDefault` and defaults to the first in the list; naming one that is not listed is a 422 on `defaultEnvironment`. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ "enabled": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background.
          */
         post: operations["projects.create"];
         delete?: never;
@@ -291,7 +291,7 @@ export interface paths {
         head?: never;
         /**
          * Update a project
-         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
+         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ "enabled": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.
          */
         patch: operations["projects.update"];
         trace?: never;
@@ -576,6 +576,26 @@ export interface paths {
          * @description Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full. A translation is reported against its resolved body, exactly as a save and a publish measure it, so an untranslated field is not a failure. Each entry carries the document’s `preview` — its stored label, derived on its last save — so this report doubles as the list of what exists.
          */
         post: operations["schemas.validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/search/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the search index for an environment
+         * @description Walks every published document in the environment, writes the entries it should have, and deletes every entry the pass did not write. **Idempotent**: running it twice writes the same rows and answers the same counts. It is the repair for the one thing the index cannot fix by itself — a crash between a publish and the index write leaves a page out, or leaves a withdrawn page in, and there is no TTL behind it. Owners only, and **five an hour per environment** rather than per credential: the cost belongs to the environment, so two owners cannot buy ten passes between them. With `settings.search.enabled` false this answers 422 — rebuilding an index that is about to be dropped is not a thing to let somebody wait for.
+         */
+        post: operations["search.reindex"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1166,6 +1186,26 @@ export interface paths {
          * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
          */
         get: operations["delivery.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/d/v1/{project}/{env}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search published content
+         * @description The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`"a phrase"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it.
+         */
+        get: operations["delivery.search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2089,6 +2129,33 @@ export interface components {
         /** @description Every schema this environment holds, in name order. The list a schema picker, a Schemas page and a reference target filter are all made of. */
         SchemasView: {
             items: components["schemas"]["SchemaSummary"][];
+        };
+        /** @description A hit names the document, the heading it was found under and that heading’s `anchor` — the fragment to append to the page’s URL. `heading` and `anchor` are null **together**, on a hit that is about the page as a whole. `snippet` is plain text with no markup at all: a site marks the terms itself, which is the only way the marking can match its own tokenisation. `score` is comparable within one answer and meaningless across two — sorting by it or showing it is using it right, thresholding on it is not. `locale` is the locale the text was *written* in; `fallbackLocale` is present only when that is the project’s default rather than the locale asked for. */
+        SearchHit: {
+            key: string;
+            title: string;
+            heading: string | null;
+            anchor: string | null;
+            snippet: string;
+            score: number;
+            locale: string;
+            fallbackLocale?: string;
+        };
+        /** @description How many published documents the rebuild considered — distinct keys, not translations — and how many entries the index holds for this environment afterwards. Running it twice answers the same counts: the pass is idempotent. */
+        SearchReindexView: {
+            documents: number;
+            entries: number;
+        };
+        /** @description The published pages that answer a question, best first. `total` is the size of a **200-entry window per locale**, not of the whole match set: there is no deep paging, and `total` is exact for everything a caller can reach. It may exceed 200 where a fallback locale was merged in; paging still stops at 200. */
+        SearchResult: {
+            hits: components["schemas"]["SearchHit"][];
+            total: number;
+            _meta: {
+                q: string;
+                locale: string;
+                limit: number;
+                offset: number;
+            };
         };
         /** @description The rate limit counter could not be reached, so the request was refused rather than admitted uncounted. Transient. */
         ServiceUnavailable: {
@@ -4889,6 +4956,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "search.reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many documents were considered — distinct keys, not translations — and how many entries the index now holds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchReindexView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
                 };
             };
         };
@@ -7784,6 +7939,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryListing"];
+                };
+            };
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */
+            304: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "delivery.search": {
+        parameters: {
+            query: {
+                /** @description What to search for. Mongo’s own grammar works inside it — `"a phrase"` and `-excluded` — and it is never read as a regular expression. 1 to 200 characters. */
+                q: string;
+                /** @description The locale to search in. Defaults to the project’s default. */
+                locale?: string;
+                /** @description A slash-terminated folder path: only documents under it. */
+                prefix?: string;
+                /** @description Comma-separated. A document must carry every one of them. */
+                tags?: string;
+                /** @description Refused: search covers published content only. */
+                preview?: string;
+                /** @description Refused: the index stores one state, the present. */
+                at?: string;
+                /** @description How many results to answer: 1 to 50, 10 by default. */
+                limit?: string;
+                /** @description Where to start, 0-based. `offset + limit` may not exceed 200. */
+                offset?: string;
+            };
+            header?: {
+                /** @description One or more ETags this client already holds, or `*`. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pages that answer the question, and where in each. */
+            200: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
                 };
             };
             /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */

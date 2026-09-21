@@ -1101,6 +1101,34 @@ export const handlers: RequestHandler[] = [
     return HttpResponse.json(environment)
   }),
 
+  http.post('/api/v1/projects/:project/envs/:env/search/reindex', ({ params }) => {
+    const slug = String(params.project)
+    const denied = refuse(slug, 'owner')
+    if (denied) return denied
+    const environment = state.environments.find((env) => env.key === String(params.env))
+    if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    // Before anything else, because `SearchReindexRateLimitGuard` is a guard:
+    // the API's order is actor → role → environment → limiter → handler.
+    if (state.reindexLeft <= 0) {
+      return HttpResponse.json(
+        { error: 'rate_limited', message: RATE_LIMITED },
+        { status: 429, headers: { 'retry-after': '3600' } },
+      )
+    }
+    state.reindexLeft -= 1
+    const project = state.projects.find((candidate) => candidate.slug === slug)
+    if (
+      (project?.settings as { search?: { enabled?: boolean } } | undefined)?.search?.enabled ===
+      false
+    ) {
+      return invalid(
+        { [FORM_FIELD]: 'Turn search on for this project first.' },
+        'Could not rebuild the search index.',
+      )
+    }
+    return HttpResponse.json(state.reindexed)
+  }),
+
   http.post('/api/v1/projects/:project/envs/:env/preview-tokens', async ({ params, request }) => {
     const denied = refuse(String(params.project), 'editor')
     if (denied) return denied

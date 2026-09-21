@@ -509,6 +509,36 @@ curl -s "http://localhost:3000/d/v1/handbook/prod/list?prefix=landing/" -u "$DEL
 #            "schema":"page","version":1,"publishedAt":"...","contentHash":"c5a8bbe5..."}]}
 ```
 
+`GET /d/v1/:project/:env/search?q=…` answers the published pages that answer a
+question, best first. Each hit names the document, the heading the answer was
+found under and that heading's `anchor`, with a plain-text `snippet` around the
+match — so a site links straight to the place rather than to the page, and marks
+the terms itself. `prefix` and `tags` filter as they do on `list`; `limit` and
+`offset` reach the first 200 results and no further. A locale with nothing
+published for a key is answered from the project's default locale, and that hit
+carries `fallbackLocale`. Only published content is ever searched: `preview` and
+`at` are refused.
+
+A document is searchable unless its own **Searchable** setting says otherwise,
+or the published `_index` of a folder above it does — a folder's setting takes
+effect when that `_index` is published, exactly as its `defaultSchema` does, and
+a document's own setting takes effect as soon as it is saved. A whole project
+can be switched off in **Settings › Project**, which deletes its index; turning
+it back on rebuilds it. **Rebuild search index** there is the repair for the one
+thing the index cannot fix by itself — a crash between a publish and the index
+write. It rebuilds the project's default environment and names it on the button,
+because the route behind it is per environment and that is the one a site is
+almost always reading, and it is allowed five times an hour per environment.
+
+A site reading through `@quillet/sdk` asks the same question as
+`q.search('promotion', { prefix: 'docs/', limit: 10 })`, and renders the page a
+hit points into with `renderMarkdown(md, { headingIds: true })` — which puts on
+each `h2` and `h3` the very `id` that hit's `anchor` names. `headingSlug` and
+`headingSlugs` build those ids on their own for a consumer that renders its own
+HTML, and under Next.js every search read is tagged
+`quillet:search:<project>/<env>` — one tag for every query, because one event is
+what retires them all.
+
 ### In the dashboard
 
 Components have a screen of their own — the library and the builder — described
@@ -2870,6 +2900,31 @@ change in behaviour — they were true before and undocumented.
   belongs to a preview, whose version has not gone live — but a regenerated type gains
   the `null` and a strict client has to admit it.
 - `?preview=` and `?at=` in one delivery request is 422, keyed on `preview`.
+
+### What changed for clients in the delivery-search work
+
+**Additive, and safe to ignore until you want them.**
+
+- `GET /d/v1/{project}/{env}/search` — `q` (required, 1–200 characters), `locale`,
+  `prefix`, `tags`, `limit` (1–50) and `offset` (`offset + limit` ≤ 200), answering
+  `SearchResult` with `SearchHit` in the contract. It is cached and `ETag`ged like
+  the other delivery reads, and a project with search off answers 404 rather than
+  an empty list.
+- `POST /api/v1/projects/{project}/envs/{env}/search/reindex` — owner-only,
+  synchronous, five an hour per environment, answering `SearchReindexView`
+  `{ documents, entries }`. It is the `search` tag's one route.
+- `settings.search.enabled` on a project is a reserved key inside the otherwise
+  opaque `settings` bag, and reads as `true` when it is absent — so nothing changes
+  for a project that never sets it.
+
+**Refused, or answered differently, where it used to pass.**
+
+- `settings.search` used to be accepted as anything the 64 KB bag would hold. It is
+  now `{ enabled: boolean }` exactly, on create and on update, with a 422 keyed on
+  `settings.search.enabled`. A `settings` write still replaces the whole bag, so a
+  `search` that is to be kept has to be sent with it.
+- `?preview=` or `?at=` on the search route is 422 on that parameter, and the check
+  runs before the rest of the query is read.
 
 ## Layout
 

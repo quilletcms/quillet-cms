@@ -117,6 +117,7 @@ import {
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
 import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
+import { SEARCHABLE_CHANGED, type SearchableChangedEvent } from './searchable.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWrite } from './sync-source'
@@ -179,6 +180,15 @@ export type WriteOutcome = {
    * changes what the environment serves.
    */
   revived: boolean
+  /**
+   * Whether this write moved the row's own `searchable`.
+   *
+   * On the outcome rather than worked out afterwards, because it is knowable
+   * only inside the write: the value before is overwritten by `applyMetadata`
+   * and the row is never read again. The search index is the only subscriber,
+   * and `applyMetadata` setting the same value again must not raise anything.
+   */
+  searchableMoved: boolean
   /**
    * What a `content.published` row would say about this revive, or `null` when
    * the write revived nothing — or revived a document that was serving nothing,
@@ -351,6 +361,13 @@ export class DocumentsService {
         const changed = outcome.appended || outcome.revived
         if (changed) await announceSchema(this.events, ctx, prepared.parsed.key)
         await announceSettings(this.events, ctx, prepared.parsed.key, changed)
+        await announceSearchable(
+          this.events,
+          ctx,
+          prepared.parsed.key,
+          prepared.locale,
+          outcome.searchableMoved,
+        )
         // A revive announces itself like a publish, and has to: the delete
         // left `publishedVersionId` alone, so the key is live again the
         // instant this commits. Only a revive — an ordinary draft write
@@ -867,7 +884,13 @@ export class DocumentsService {
       current = version
     }
 
+    // Read before `applyMetadata` overwrites it and compared after: a
+    // `searchable` that moved is the one metadata change nothing else on this
+    // path announces, and an editor who turns it off on a published page must
+    // not leave it in the index for ever.
+    const searchableBefore = document.searchable
     applyMetadata(document, input)
+    const searchableMoved = document.searchable !== searchableBefore
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
@@ -972,6 +995,7 @@ export class DocumentsService {
       created,
       appended,
       revived,
+      searchableMoved,
       revivedItem,
     }
   }
@@ -2457,6 +2481,35 @@ export async function announceSettings(
     path,
   }
   await events.emitAsync(FOLDER_SETTINGS_CHANGED, event)
+}
+
+/**
+ * Tells the search index that a document's own `searchable` moved.
+ *
+ * After the transaction and awaited, exactly as a publish announces itself:
+ * the 200 is the caller's evidence that the change is in force. Only when the
+ * value actually moved — a `PUT` that re-sent the same `searchable` changed
+ * nothing for anyone to re-read, and raising it anyway would reindex the
+ * document on every save.
+ *
+ * Shared by the single write and the push, so the two cannot disagree about
+ * when a flag has moved.
+ */
+export async function announceSearchable(
+  events: EventEmitter2,
+  ctx: ContentContext,
+  key: string,
+  locale: string,
+  moved: boolean,
+): Promise<void> {
+  if (!moved) return
+  const event: SearchableChangedEvent = {
+    projectId: ctx.project._id.toString(),
+    envId: ctx.environment._id.toString(),
+    key,
+    locale,
+  }
+  await events.emitAsync(SEARCHABLE_CHANGED, event)
 }
 
 /** Mongo's "another transaction touched this first" code. */
