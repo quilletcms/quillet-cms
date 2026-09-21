@@ -107,7 +107,7 @@ export function useImagePaste({ slug, editor }: Options): ImagePaste {
         refuse(new File([], asset.name), copy.privateNotInMarkdown)
         return
       }
-      if (editorRef.current !== null) insertPicture(editorRef.current, asset)
+      if (editorRef.current !== null) insertPicture(editorRef.current, asset, slug)
     },
   })
 

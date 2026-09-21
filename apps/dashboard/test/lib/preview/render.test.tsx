@@ -280,6 +280,20 @@ describe('RenderedPreview', () => {
     expect(container.querySelector('.qp-prose')).not.toBeNull()
   })
 
+  it('draws a Markdown picture named by path from the API origin', () => {
+    // The same resolution the editor's own preview does (`asset-path.ts`): the
+    // body is origin-less on purpose, and the pane has to say where the path
+    // leads rather than let the browser guess from its own document.
+    const path = '/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa'
+    draw([field({ kind: 'string', name: 'body', widget: 'markdown' })], {
+      body: `![A hero](${path})`,
+    })
+    expect(screen.getByRole('img', { name: 'A hero' })).toHaveAttribute(
+      'src',
+      `${window.location.origin}${path}`,
+    )
+  })
+
   it('draws a file asset as a chip named for the field, never an `<img>`', async () => {
     const asset = fx.storedAsset({ mime: 'application/zip', name: 'archive.zip' })
     state.assets.push(asset)

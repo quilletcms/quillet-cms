@@ -27,6 +27,23 @@ afterEach(() => {
 })
 
 describe('MarkdownEditor', () => {
+  it('draws a picture the body names by path from the API, not from this page', () => {
+    // A Markdown body stores `/d/v1/<slug>/assets/<id>` so it outlives the host
+    // it was written on; the preview has to say which origin that path belongs
+    // to, or the browser asks whatever origin the dashboard is served from.
+    const path = '/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa'
+    render(<MarkdownEditor value={`![A hero](${path})\n`} onChange={() => {}} />)
+
+    const picture = screen.getAllByRole('img', { name: 'A hero' })[0]
+    expect(picture).toHaveAttribute('src', `${window.location.origin}${path}`)
+  })
+
+  it('leaves a picture named by an absolute URL exactly where it points', () => {
+    const url = 'https://cdn.example.com/d/v1/acme/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa'
+    render(<MarkdownEditor value={`![A hero](${url})\n`} onChange={() => {}} />)
+    expect(screen.getAllByRole('img', { name: 'A hero' })[0]).toHaveAttribute('src', url)
+  })
+
   it('renders the source and its preview side by side', () => {
     render(<MarkdownEditor value={SOURCE} onChange={() => {}} />)
 

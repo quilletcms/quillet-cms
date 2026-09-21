@@ -80,6 +80,9 @@ describe('assets named by a Markdown body', () => {
   /** The URL this deployment emits for one of this project's assets. */
   const urlOf = (slug: string, id: string): string => `${baseUrl}/d/v1/${slug}/assets/${id}`
 
+  /** The origin-less form the editor writes (design §3.2). */
+  const pathOf = (slug: string, id: string): string => `/d/v1/${slug}/assets/${id}`
+
   it('records the reference, guards the delete and names the document in "Used by"', async () => {
     const { prod, media, slug } = await fixture()
     const hero = (await media.upload('pixel.png').expect(201)).body
@@ -102,6 +105,52 @@ describe('assets named by a Markdown body', () => {
       key: 'guides/intro',
       locale: 'en-US',
     })
+  })
+
+  it('does all three for the origin-less path the editor writes', async () => {
+    const { prod, media, slug, deliver } = await fixture()
+    const hero = (await media.upload('pixel.png').expect(201)).body
+    const body = `# Guide\n\n![A hero](${pathOf(slug, hero.id)})\n`
+
+    await prod.put('guides/intro', 'en-US', { type: 'md', content: body }).expect(200)
+    await prod.publish([{ key: 'guides/intro', locale: 'en-US' }]).expect(200)
+
+    // Recorded, so "Used by" names the document…
+    expect((await media.references(hero.id).expect(200)).body.usedBy).toEqual([
+      { env: 'prod', key: 'guides/intro', locale: 'en-US', path: '' },
+    ])
+    // …the delete guard holds…
+    expect((await media.del(hero.id).expect(409)).body.error).toBe('in_use')
+    // …and delivery reports it beside a body it did not touch.
+    const served = await deliver.content('guides/intro', { locale: 'en-US' }).expect(200)
+    expect(served.body.content).toBe(body)
+    expect(served.body._meta.assets).toEqual([{ path: '', id: hero.id }])
+  })
+
+  it('refuses a private file named by path, in the same sentence', async () => {
+    const { prod, media, slug } = await fixture()
+    const secret = (await media.upload('pixel.png', { visibility: 'private' }).expect(201)).body
+
+    const refused = await prod
+      .put('guides/intro', 'en-US', { type: 'md', content: `![x](${pathOf(slug, secret.id)})\n` })
+      .expect(422)
+    expect(refused.body.fields).toEqual({ content: PRIVATE_IN_MARKDOWN })
+    expect(refused.body.message).toBe(COULD_NOT_SAVE)
+  })
+
+  it('leaves another host’s URL alone even where it ends with this project’s path', async () => {
+    // The boundary rule: `https://elsewhere.example/d/v1/<this slug>/assets/<id>`
+    // is a suffix match on the relative form and another host's picture.
+    const { prod, media, slug } = await fixture()
+    const hero = (await media.upload('pixel.png').expect(201)).body
+    await prod
+      .put('guides/intro', 'en-US', {
+        type: 'md',
+        content: `![a](https://elsewhere.example${pathOf(slug, hero.id)})\n`,
+      })
+      .expect(200)
+    expect((await media.references(hero.id).expect(200)).body.usedBy).toEqual([])
+    await media.del(hero.id).expect(204)
   })
 
   it('refuses a private file, on `content`, in the dashboard’s own sentence', async () => {

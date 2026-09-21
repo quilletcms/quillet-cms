@@ -3,7 +3,7 @@ import { ConfigService } from '../config/config.module'
 import { AssetSigner } from './asset-signer'
 import { assetUrlMatcher } from './markdown-asset-references'
 
-/** The two URL shapes an asset has, written in one place so they cannot drift. */
+/** The URL shapes an asset has, written in one place so they cannot drift. */
 @Injectable()
 export class AssetUrls {
   constructor(
@@ -11,10 +11,24 @@ export class AssetUrls {
     private readonly signer: AssetSigner,
   ) {}
 
+  /**
+   * `/d/v1/{project}/assets/{id}` — the half of an asset URL that is this
+   * deployment's route rather than this deployment's address.
+   *
+   * It is what a Markdown body writes (design §3.2): a body that names its
+   * images by path renders them wherever the CMS is reached from, so moving
+   * host or restoring a backup elsewhere does not break a page. `urlOf` is
+   * this with an origin in front, so the two can never describe different
+   * routes, and `matcherFor` reads both from here.
+   */
+  pathOf(projectSlug: string, id: string): string {
+    return `/d/v1/${projectSlug}/assets/${id}`
+  }
+
   /** `${ASSET_PUBLIC_URL || BASE_URL}/d/v1/{project}/assets/{id}`. */
   urlOf(projectSlug: string, id: string): string {
     const { baseUrl, assets } = this.config.get()
-    return `${assets.publicUrl ?? baseUrl.replace(/\/$/, '')}/d/v1/${projectSlug}/assets/${id}`
+    return `${assets.publicUrl ?? baseUrl.replace(/\/$/, '')}${this.pathOf(projectSlug, id)}`
   }
 
   /**
@@ -27,11 +41,15 @@ export class AssetUrls {
   private compiled: { slug: string; matcher: RegExp } | null = null
 
   /**
-   * The pattern that recognises this project's asset URLs in a text body.
+   * The pattern that recognises this project's asset references in a text body.
    *
-   * Derived from `urlOf` with a sentinel id rather than reassembled from the
-   * configuration: there is one place that decides what an asset URL looks
-   * like, and this is a reader of it.
+   * Derived from `urlOf` and `pathOf` with a sentinel id rather than
+   * reassembled from the configuration: there is one place that decides what an
+   * asset URL looks like, and this is a reader of it.
+   *
+   * Both halves, because a body may name a picture either way — the absolute
+   * URL every body written before design §3.2 holds, and the origin-less path
+   * the editor writes now.
    *
    * What is cached is the *compile*, and what is handed out is a copy of it.
    * A `/g` regular expression carries a `lastIndex`, and while `matchAll`
@@ -44,7 +62,11 @@ export class AssetUrls {
   matcherFor(projectSlug: string): RegExp {
     if (this.compiled?.slug !== projectSlug) {
       const sentinel = 'a'.repeat(26)
-      const matcher = assetUrlMatcher(this.urlOf(projectSlug, sentinel).slice(0, -sentinel.length))
+      const withoutId = (spelling: string) => spelling.slice(0, -sentinel.length)
+      const matcher = assetUrlMatcher(
+        withoutId(this.urlOf(projectSlug, sentinel)),
+        withoutId(this.pathOf(projectSlug, sentinel)),
+      )
       this.compiled = { slug: projectSlug, matcher }
     }
     const { matcher } = this.compiled
