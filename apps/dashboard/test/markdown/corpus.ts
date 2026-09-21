@@ -122,6 +122,15 @@ export const ADVERSARIAL: Record<string, string> = {
   // under a paragraph is an indented code block: neither is a run of tildes.
   tildeFenceInNestedItem: '- a\n  - b\n\n    ~~~js\n    const a = 1\n    ~~~\n',
   tildeFenceIndentedCode: 'Text.\n\n    ~~~\n    x\n    ~~~\n',
+  // Four spaces under a blank line is a code block, and nothing inside one is
+  // markup: a shell line full of `$VAR` is not arithmetic, and a `[^1]` in a
+  // snippet is not a footnote. Both come back out as a fence, which is a
+  // spelling change and not a change to the page.
+  indentedShell: 'Run it:\n\n    export A=$X B=$Y\n',
+  indentedFootnoteLike: 'Look:\n\n    x[^1]y\n',
+  // Two indented lines and a blank one between them are one block, which is
+  // what keeps the second from being read as prose.
+  indentedAcrossBlank: 'Run it:\n\n    export A=$X\n\n    echo $A\n',
   // A paragraph opening with a code span wide enough to look like a fence,
   // beside a fence whose whitespace is content and a list item with none.
   wideSpanBesideFence: '```a``b```\n\n```\nq   \n```\n\n- x\n-\n- y\n',
