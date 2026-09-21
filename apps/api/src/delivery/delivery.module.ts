@@ -5,7 +5,7 @@ import { KeysModule } from '../keys/keys.module'
 import { PreviewCoreModule } from '../preview/preview-core.module'
 import { ProjectsModule } from '../projects/projects.module'
 import { SchemasModule } from '../schemas/schemas.module'
-import { DeliveryCacheService } from './delivery-cache.service'
+import { DeliveryCacheModule } from './delivery-cache.module'
 import { DeliveryInvalidationListener } from './delivery-invalidation.listener'
 import { AssetDeliveryController } from './asset-delivery.controller'
 import { DeliveryQueryService } from './delivery-query.service'
@@ -43,6 +43,7 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
     AssetsModule,
     SchemasModule,
     PreviewCoreModule,
+    DeliveryCacheModule,
   ],
   // `AssetDeliveryController` first, and the order is load-bearing: it is
   // mounted at `d/v1/:project/assets/:id` and `DeliveryController` at
@@ -53,7 +54,6 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
   // environment instead (§3.4).
   controllers: [AssetDeliveryController, DeliveryController],
   providers: [
-    DeliveryCacheService,
     DeliveryQueryService,
     DeliveryInvalidationListener,
     DeliveryKeyGuard,

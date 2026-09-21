@@ -2,8 +2,12 @@ import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type AnyBulkWriteOperation, type Model } from 'mongoose'
 import { AssetUrls } from '../assets/asset-urls'
-import { FoldersService } from '../documents/folders.service'
-import { INDEX_KEY, ancestorFolders, isValidKey } from '../documents/key.util'
+import {
+  FOLDER_DEFAULTS,
+  FoldersService,
+  type EffectiveFolderSettings,
+} from '../documents/folders.service'
+import { ABOVE_EVERY_KEY, INDEX_KEY, ancestorFolders, isValidKey } from '../documents/key.util'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -13,6 +17,7 @@ import { Project, type ProjectDocument } from '../projects/schemas/project.schem
 import { searchEnabled } from '../projects/search-setting'
 import { isSchemaKey } from '../schemas/schema-key'
 import { extractEntries } from './extract'
+import { REINDEX_BATCH } from './inputs'
 import { languageFor } from './language'
 import { SearchEntry, type SearchEntryDocument } from './schemas/search-entry.schema'
 
@@ -51,6 +56,30 @@ const oid = (id: string | Types.ObjectId): Types.ObjectId => new Types.ObjectId(
  */
 function isIndexable(key: string): boolean {
   return isValidKey(key) && !INDEX_KEY.test(key) && !isSchemaKey(key)
+}
+
+/** Mongo's "a unique index rejected this write" code. */
+const DUPLICATE_KEY = 11000
+
+/**
+ * Whether a bulk write failed only because something else wrote the same entry
+ * first.
+ *
+ * Its own predicate rather than `isDuplicateKeyOn`: that one reads `keyPattern`
+ * off the error, and a `bulkWrite` reports its failures in `writeErrors`
+ * instead — so the named-index check it exists for cannot be made here. The
+ * collection has exactly one unique index, which is what makes the code alone
+ * enough.
+ */
+function isDuplicateKey(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false
+  if ('code' in err && err.code === DUPLICATE_KEY) return true
+  const writeErrors: unknown = 'writeErrors' in err ? err.writeErrors : undefined
+  if (!Array.isArray(writeErrors)) return false
+  return writeErrors.some(
+    (one: unknown) =>
+      typeof one === 'object' && one !== null && 'code' in one && one.code === DUPLICATE_KEY,
+  )
 }
 
 /**
@@ -120,6 +149,145 @@ export class SearchIndexService {
   }
 
   /**
+   * Re-evaluates `searchable` for every published document under `path`
+   * (spec §5.3).
+   *
+   * Run when a folder's `_index` is published, unpublished or deleted — all
+   * three raise `PUBLISH_CHANGED`, and a *save* raises `FOLDER_SETTINGS_CHANGED`
+   * and moves no published version, so it correctly moves nothing. The event
+   * says nothing about what changed, so the whole subtree is re-evaluated:
+   * entries appear for documents that just became searchable and vanish for the
+   * ones that stopped being.
+   *
+   * `path` is slash-terminated, `''` for the project root — where the pass is
+   * the whole environment. It is awaited anyway, unlike the import's rebuild
+   * and the toggle-on backfill: publishing a root `_index` with
+   * `searchable: false` is somebody deciding their content must stop being
+   * findable, and the 200 on that publish should mean it has.
+   */
+  async reindexSubtree(projectId: string, envId: string, path: string): Promise<void> {
+    const project = await this.projectFacts(projectId)
+    if (project === null || !searchEnabled(project)) return
+    await this.walk(project, envId, path, async (row, folder) => {
+      await this.writeDocument(project, envId, row.key, row.locale, folder)
+    })
+  }
+
+  /**
+   * Rebuilds an environment's whole index and answers what it did (§5.5).
+   *
+   * Idempotent: running it twice writes the same rows and answers the same
+   * counts. What makes it so is the sweep at the end — every entry whose
+   * `updatedAt` is older than the moment the pass started is one this pass did
+   * not write, so an entry for a document that was unpublished while the index
+   * was not listening, or for a `(key, locale)` the walk never sees, is gone.
+   * The pairs are not collected and compared, because that is a set
+   * proportional to the environment held in memory to answer a question one
+   * timestamp already answers.
+   */
+  async reindexEnvironment(
+    projectId: string,
+    envId: string,
+  ): Promise<{ documents: number; entries: number }> {
+    const project = await this.projectFacts(projectId)
+    if (project === null || !searchEnabled(project)) return { documents: 0, entries: 0 }
+
+    // Before the first write, so an entry written by this pass can never be
+    // older than it. A clock that went backwards would make the sweep delete
+    // rows it had just written; `updatedAt` is set from the same process, so
+    // the comparison is with itself.
+    const startedAt = new Date()
+    let documents = 0
+    await this.walk(project, envId, '', async (row, folder) => {
+      documents += 1
+      await this.writeDocument(project, envId, row.key, row.locale, folder)
+    })
+    await this.entries.deleteMany({
+      projectId: oid(projectId),
+      envId: oid(envId),
+      updatedAt: { $lt: startedAt },
+    })
+    return { documents, entries: await this.countEntries(projectId, envId) }
+  }
+
+  /**
+   * Drops every entry written in a locale the project no longer has.
+   *
+   * The event carries the environments and not the locales, deliberately — the
+   * only correct reaction to it is to read the project again — so the list is
+   * read here.
+   */
+  async dropUnlistedLocales(projectId: string, envIds: string[]): Promise<void> {
+    const project = await this.projectFacts(projectId)
+    if (project === null) return
+    for (const envId of envIds) {
+      await this.entries.deleteMany({
+        projectId: oid(projectId),
+        envId: oid(envId),
+        locale: { $nin: project.locales },
+      })
+    }
+  }
+
+  /**
+   * Every published, live document row under `path`, in batches, oldest id
+   * first.
+   *
+   * Keyset paging on `_id` rather than `skip`: a `skip` of n is a scan of n,
+   * so a rebuild of ten thousand documents would be a hundred scans of an
+   * ever-growing prefix. The range on `key` is the same slash-terminated
+   * prefix scan a listing uses, closed with `ABOVE_EVERY_KEY` — which is a fact
+   * about the key grammar, not a regular expression built from a caller's
+   * string.
+   */
+  private async walk(
+    project: ProjectFacts,
+    envId: string,
+    path: string,
+    visit: (row: { key: string; locale: string }, folder: EffectiveFolderSettings) => Promise<void>,
+  ): Promise<void> {
+    const filter: Record<string, unknown> = {
+      projectId: project._id,
+      envId: oid(envId),
+      publishedVersionId: { $ne: null },
+      deletedAt: null,
+      ...(path ? { key: { $gte: path, $lt: path + ABOVE_EVERY_KEY } } : {}),
+    }
+    let after: Types.ObjectId | null = null
+    for (;;) {
+      const batch: { _id: Types.ObjectId; key: string; locale: string }[] = await this.documents
+        .find(after === null ? filter : { ...filter, _id: { $gt: after } })
+        .select({ key: 1, locale: 1 })
+        .sort({ _id: 1 })
+        .limit(REINDEX_BATCH)
+        .lean<{ _id: Types.ObjectId; key: string; locale: string }[]>()
+        .exec()
+      if (batch.length === 0) return
+      // An `_index` or a schema key is dropped here rather than inside
+      // `writeDocument`, so a folder's own settings document never counts
+      // against a rebuild's `documents` total.
+      const rows = batch.filter((row) => isIndexable(row.key))
+      // Two queries for the whole page rather than two per document: a
+      // hundred keys share most of their ancestors, and `effectiveSettingsFor`
+      // unions them before reading a single `_index`.
+      const settings =
+        rows.length === 0
+          ? new Map<string, EffectiveFolderSettings>()
+          : await this.folders.effectiveSettingsFor(
+              project._id,
+              envId,
+              rows.map((row) => row.key),
+              project.defaultLocale,
+              'published',
+            )
+      for (const row of rows) {
+        await visit(row, settings.get(row.key) ?? { ...FOLDER_DEFAULTS })
+      }
+      after = batch[batch.length - 1]._id
+    }
+  }
+
+  /**
    * The project as the index reads it, or `null` for one that is not there.
    *
    * `defaultLocale` because folder settings are resolved against it, `slug`
@@ -147,6 +315,15 @@ export class SearchIndexService {
     envId: string,
     key: string,
     locale: string,
+    /**
+     * The folder settings for this key, already resolved.
+     *
+     * The passes resolve a whole page of keys in two queries and hand the
+     * answer in; left out — which is `indexDocument`, one document on its own
+     * — they are read here. A rebuild that let this default would be two
+     * settings queries per document of an environment.
+     */
+    folder?: EffectiveFolderSettings,
   ): Promise<number> {
     const projectId = project._id.toString()
     const row = await this.documents
@@ -177,13 +354,15 @@ export class SearchIndexService {
     // folder's metadata is published. The document's own flag is a field on
     // the row and needs no publish, which is what `SEARCHABLE_CHANGED`
     // carries.
-    const settings = await this.folders.effectiveSettings(
-      projectId,
-      envId,
-      key,
-      project.defaultLocale,
-      'published',
-    )
+    const settings =
+      folder ??
+      (await this.folders.effectiveSettings(
+        projectId,
+        envId,
+        key,
+        project.defaultLocale,
+        'published',
+      ))
     if ((row.searchable ?? settings.searchable) === false) {
       await this.dropDocument(projectId, envId, key, locale)
       return 0
@@ -247,7 +426,27 @@ export class SearchIndexService {
         },
       },
     })
-    await this.entries.bulkWrite(operations)
+    await this.write(operations)
     return extracted.length
+  }
+
+  /**
+   * The bulk write, run again once if a unique index refused it.
+   *
+   * Two upserts on the same `(key, locale, sectionId)` — a rebuild and a
+   * publish of the same page arriving together — can both miss the row and
+   * both try to insert it, and Mongo answers the loser `E11000`. The write is
+   * ordered, so without this the rest of the document's sections would be
+   * abandoned and the rebuild would be lossy for that page. The operations are
+   * idempotent, so running them again is the whole fix; a second failure is a
+   * real one and is thrown.
+   */
+  private async write(operations: AnyBulkWriteOperation<SearchEntry>[]): Promise<void> {
+    try {
+      await this.entries.bulkWrite(operations)
+    } catch (err) {
+      if (!isDuplicateKey(err)) throw err
+      await this.entries.bulkWrite(operations)
+    }
   }
 }

@@ -21,6 +21,8 @@ import { bindingsMovedBy, DefaultLocaleInUseException } from './binding-move'
 import { LocaleInUseException, type LocaleReferrer, type LocaleUse } from './locale-in-use'
 import { MembershipsService } from './memberships.service'
 import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
+import { PROJECT_SEARCH_CHANGED, type ProjectSearchChangedEvent } from './search.events'
+import { searchEnabled } from './search-setting'
 import { type Role } from './roles'
 import { Project, type ProjectDocument } from './schemas/project.schema'
 
@@ -216,6 +218,10 @@ export class ProjectsService {
     // change to every published answer in every environment at once.
     const localesMoved =
       defaultLocale !== project.defaultLocale || !sameLocales(locales, project.locales)
+    // The *resolved* value, not the key: a `settings` that never carried
+    // `search` reads as on, so a save that adds `{ enabled: true }` has moved
+    // nothing and must not drop and rebuild the index for nothing.
+    const searchWas = searchEnabled(project)
 
     if (input.name !== undefined) project.name = input.name
     if (input.settings !== undefined) project.settings = input.settings
@@ -224,6 +230,7 @@ export class ProjectsService {
     const saved = await project.save()
 
     if (localesMoved) await this.announceLocales(saved)
+    if (searchEnabled(saved) !== searchWas) await this.announceSearch(saved)
     return saved
   }
 
@@ -244,6 +251,26 @@ export class ProjectsService {
       envIds: environments.map((environment) => environment._id.toString()),
     }
     await this.events.emitAsync(PROJECT_LOCALES_CHANGED, event)
+  }
+
+  /**
+   * Tells the search index that this project's switch moved (§5.6).
+   *
+   * An event rather than a call into the index, for the reason
+   * `announceLocales` raises one: `SearchModule` imports this one, so a call in
+   * the other direction would be a cycle. Awaited, so turning search *off*
+   * answers 200 only once the text is out of the database — which is the whole
+   * point of the switch. Turning it on is a backfill the listener deliberately
+   * does not await (§5.1).
+   */
+  private async announceSearch(project: ProjectDocument): Promise<void> {
+    const environments = await this.environments.list(project._id.toString())
+    const event: ProjectSearchChangedEvent = {
+      projectId: project._id.toString(),
+      envIds: environments.map((environment) => environment._id.toString()),
+      enabled: searchEnabled(project),
+    }
+    await this.events.emitAsync(PROJECT_SEARCH_CHANGED, event)
   }
 
   /**
