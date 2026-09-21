@@ -1,7 +1,16 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
 import { PRIVATE_IN_MARKDOWN } from '../src/assets/markdown-asset-references'
 import { ConfigService } from '../src/config/config.module'
+import { AssetsService } from '../src/assets/assets.service'
 import { COULD_NOT_SAVE } from '../src/documents/inputs'
+import { MAX_INLINED_ASSETS } from '../src/documents/resolved'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import { PreviewTokenSigner } from '../src/preview/preview-token'
 import {
@@ -23,6 +32,7 @@ type Fixture = {
   prod: DocumentsClient
   deliver: DeliveryClient
   slug: string
+  projectId: string
   /** A live preview token for one draft of `prod`. */
   tokenFor: (key: string, locale?: string) => string
 }
@@ -60,6 +70,7 @@ describe('assets named by a Markdown body', () => {
       prod: docs(app, cookie, project.slug, 'prod'),
       deliver: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)),
       slug: project.slug,
+      projectId: project.id,
       tokenFor: (key, locale = 'en-US') =>
         signer.mint({ projectId: project.id, envId, key, locale }).token,
     }
@@ -154,6 +165,82 @@ describe('assets named by a Markdown body', () => {
       .expect(200)
     expect(served.body.content).toBe(body)
     expect(served.body._meta.assets).toEqual([{ path: '', id: hero.id }])
+  })
+
+  it('leaves a json document whose body is a bare string exactly as it was', async () => {
+    const { prod, media, slug, deliver, projectId } = await fixture()
+    const hero = (await media.upload('pixel.png').expect(201)).body
+    const body = `![A hero](${urlOf(slug, hero.id)})\n`
+
+    // The front door is shut: a json body has to be an object.
+    const refused = await prod
+      .put('pages/oddity', 'en-US', { type: 'json', content: body })
+      .expect(422)
+    expect(refused.body.fields.content).toBe('A json document needs an object body.')
+
+    // So the row is seeded the only way this state exists — a body copied
+    // field for field, as a restore copies one. The point is that the report
+    // follows the document's *type*, not the shape the bytes happen to have:
+    // this document went in through the JSON walk, which found no pointer in
+    // a string, so its `assets[]` is empty and its answer has to agree.
+    await prod.put('pages/oddity', 'en-US', { type: 'md', content: body }).expect(200)
+    await prod.publish([{ key: 'pages/oddity', locale: 'en-US' }]).expect(200)
+    const rows = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+    await rows
+      .updateOne(
+        { projectId, key: 'pages/oddity', locale: 'en-US' },
+        { $set: { type: 'json', assets: [] } },
+      )
+      .exec()
+
+    const served = await deliver.content('pages/oddity', { locale: 'en-US' }).expect(200)
+    expect(served.body.content).toBe(body)
+    expect(served.body._meta.assets).toEqual([])
+    expect(served.body._meta.assetsTruncated).toBeUndefined()
+  })
+
+  it('caps the report at MAX_INLINED_ASSETS and says it truncated', async () => {
+    const { prod, slug, deliver, projectId } = await fixture()
+    // Well-formed ids naming nothing: the cap is about how many ids a body may
+    // make this public route look up, which is a question about the body and
+    // not about what happens to be uploaded.
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
+    const idOf = (n: number): string => {
+      let out = ''
+      for (let rest = n, place = 0; place < 26; place++, rest = Math.floor(rest / 32)) {
+        out = alphabet[rest % 32] + out
+      }
+      return out
+    }
+    const ids = Array.from({ length: MAX_INLINED_ASSETS + 1 }, (_, n) => idOf(n))
+    expect(new Set(ids).size).toBe(MAX_INLINED_ASSETS + 1)
+    const body = ids.map((id) => `![](${urlOf(slug, id)})`).join('\n\n')
+
+    // Written into the published version rather than saved: the save path
+    // refuses a URL naming nothing, so a body like this can only have arrived
+    // the way the JSON branch's cap assumes one did — copied in by a restore,
+    // or written before the rule. That is exactly what the cap is for.
+    await prod.put('guides/many', 'en-US', { type: 'md', content: '# Guide\n' }).expect(200)
+    await prod.publish([{ key: 'guides/many', locale: 'en-US' }]).expect(200)
+    const rows = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+    const row = await rows.findOne({ projectId, key: 'guides/many', locale: 'en-US' }).lean().exec()
+    await app
+      .get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+      .updateOne({ _id: row!.publishedVersionId }, { $set: { content: body } })
+      .exec()
+
+    const byIds = jest.spyOn(app.get(AssetsService), 'byIds')
+    try {
+      const served = await deliver.content('guides/many', { locale: 'en-US' }).expect(200)
+      expect(served.body._meta.assets).toHaveLength(MAX_INLINED_ASSETS)
+      expect(served.body._meta.assetsTruncated).toBe(true)
+      // The cap is applied before the query, not after it.
+      for (const call of byIds.mock.calls) {
+        expect(call[1].length).toBeLessThanOrEqual(MAX_INLINED_ASSETS)
+      }
+    } finally {
+      byIds.mockRestore()
+    }
   })
 
   it('does the same for a plain-text body', async () => {
