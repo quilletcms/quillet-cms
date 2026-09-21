@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
 import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
@@ -78,6 +78,14 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
   const { value, onChange, slug, documentKey, locale } = props
   const identity = `${slug}\u0000${documentKey}\u0000${locale}`
 
+  // What was on screen when the last opening happened, so a body replacing
+  // another moves nobody between editors unless it must: a writer reading a
+  // refused body in Source stays in Source when a clean one is restored, and
+  // only a body Visual cannot hold takes anybody out of Visual. Cleared when
+  // the *document* changes, because another key or another locale is not the
+  // reading somebody was in the middle of.
+  const [previousMode, setPreviousMode] = useState<MarkdownMode | null>(null)
+
   const [said, setSaid] = useState<string[]>([])
   const report = useCallback(
     (next: string) => {
@@ -95,13 +103,27 @@ export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
     // Adjusting state while rendering, which React re-runs before it renders
     // any child — so nothing below ever sees a body from one document under
     // the key of another.
+    if (identity !== opened.identity) setPreviousMode(null)
     setOpened({ identity, body: value, at: opened.at + 1 })
     setSaid([])
   }
 
   return (
-    <MarkdownDocument key={`${opened.identity}\u0000${opened.at}`} {...props} onChange={report} />
+    <MarkdownDocument
+      key={`${opened.identity}\u0000${opened.at}`}
+      {...props}
+      onChange={report}
+      previousMode={previousMode}
+      onModeChange={setPreviousMode}
+    />
   )
+}
+
+interface MarkdownDocumentProps extends MarkdownDocumentEditorProps {
+  /** What was on screen when this document replaced another, if it did. */
+  previousMode: MarkdownMode | null
+  /** Told what is on screen, so the opening after this one can carry it. */
+  onModeChange: (mode: MarkdownMode) => void
 }
 
 /**
@@ -132,16 +154,22 @@ function MarkdownDocument({
   slug,
   documentKey,
   locale,
-}: MarkdownDocumentEditorProps) {
+  previousMode,
+  onModeChange,
+}: MarkdownDocumentProps) {
   // The body as it stands, asked once per body. Every render but the first is
   // the writer's own editing: an outside replacement remounts this component,
   // so "the first render" and "the opening" are the same moment.
   const live = useMemo(() => representabilityOf(value), [value])
 
   // Which is what makes this the answer for the body that was opened. A state
-  // rather than a second call, so it stays behind while `live` moves on.
+  // rather than a second call, so it stays behind while `live` moves on — and
+  // the mode this document replaced is frozen for the same reason: it is a
+  // fact about the opening, and the parent keeps it current for the next one.
   const [openedRepresentable] = useState(live.representable)
-  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, openedRepresentable)
+  const [carried] = useState(previousMode)
+  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, openedRepresentable, carried)
+  useEffect(() => onModeChange(mode), [mode, onModeChange])
 
   // Whether Visual could be entered *now* — the one thing the live body is
   // allowed to decide, and never from inside Visual. What Visual writes is

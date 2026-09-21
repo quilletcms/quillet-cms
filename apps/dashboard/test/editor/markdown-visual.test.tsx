@@ -218,12 +218,10 @@ describe('a Markdown document', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('keeps the mode the writer chose when a clean body arrives from outside', async () => {
-    // Source, chosen on an earlier visit to this document. While the body is
-    // refused that preference is unreachable — the tab is already the only
-    // one — so it is seeded the way a click would have left it, exactly as
-    // `preferJsonView` does for the JSON view.
-    window.localStorage.setItem('quillet.markdown-mode.acme.guides/intro.en-US', 'source')
+  it('leaves a reader of a refused body in Source when a clean one arrives', async () => {
+    // Nothing chosen and nothing remembered: Source is where the refused body
+    // put them. A replacement moves nobody between editors unless it must, so
+    // what changes is the tab becoming available and nothing else.
     const onChange = vi.fn()
     const { rerender } = render(editor(RAW, onChange))
     expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
@@ -239,6 +237,31 @@ describe('a Markdown document', () => {
     )
     expect(screen.getByRole('tab', { name: 'Visual' })).not.toHaveAttribute('aria-disabled')
     expect(screen.queryByRole('status')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('leaves somebody in Visual when a body Visual can hold arrives', async () => {
+    const onChange = vi.fn()
+    const { rerender } = render(editor(DOC, onChange))
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
+    // Storage says Source — a second tab on this document, left in the text.
+    // What is on screen is still Visual, and a body arriving is not a reason
+    // to take somebody out of the editor they are reading in.
+    window.localStorage.setItem('quillet.markdown-mode.acme.guides/intro.en-US', 'source')
+
+    rerender(editor('# Restored\n', onChange))
+
+    expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    await waitFor(() =>
+      expect(
+        within(surface).getByRole('heading', { level: 1, name: 'Restored' }),
+      ).toBeInTheDocument(),
+    )
     expect(onChange).not.toHaveBeenCalled()
   })
 
