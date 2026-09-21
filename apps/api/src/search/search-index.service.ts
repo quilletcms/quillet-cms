@@ -198,16 +198,47 @@ export class SearchIndexService {
     // the comparison is with itself.
     const startedAt = new Date()
     let documents = 0
-    await this.walk(project, envId, '', async (row, folder) => {
-      documents += 1
-      await this.writeDocument(project, envId, row.key, row.locale, folder)
-    })
+    let abandoned = false
+    await this.walk(
+      project,
+      envId,
+      '',
+      async (row, folder) => {
+        documents += 1
+        await this.writeDocument(project, envId, row.key, row.locale, folder)
+      },
+      // Between pages: a backfill of a large environment outlives the request
+      // that started it, and an owner who changes their mind and turns search
+      // off has already had every entry deleted — a pass that read the toggle
+      // once would write them all back, one page at a time, behind the 200
+      // that promised they were gone.
+      async () => {
+        if (await this.stillEnabled(projectId)) return true
+        abandoned = true
+        return false
+      },
+    )
+
+    // And once more before the sweep, because the last page is as good a
+    // moment for the toggle to move as any other. Whatever this pass wrote
+    // after `dropProject` had already run is taken back here: re-checking
+    // narrows that race and only a delete closes it.
+    if (abandoned || !(await this.stillEnabled(projectId))) {
+      await this.dropEnvironment(projectId, envId)
+      return { documents, entries: 0 }
+    }
     await this.entries.deleteMany({
       projectId: oid(projectId),
       envId: oid(envId),
       updatedAt: { $lt: startedAt },
     })
     return { documents, entries: await this.countEntries(projectId, envId) }
+  }
+
+  /** Whether the project still has search on, read again rather than remembered. */
+  private async stillEnabled(projectId: string): Promise<boolean> {
+    const project = await this.projectFacts(projectId)
+    return project !== null && searchEnabled(project)
   }
 
   /**
@@ -245,6 +276,13 @@ export class SearchIndexService {
     envId: string,
     path: string,
     visit: (row: { key: string; locale: string }, folder: EffectiveFolderSettings) => Promise<void>,
+    /**
+     * Asked between pages, and the walk stops on `false`.
+     *
+     * For the one pass that can outlive the reason it was started; the folder
+     * pass is awaited by the publish that asked for it and leaves this out.
+     */
+    between?: () => Promise<boolean>,
   ): Promise<void> {
     const filter: Record<string, unknown> = {
       projectId: project._id,
@@ -253,14 +291,26 @@ export class SearchIndexService {
       deletedAt: null,
       ...(path ? { key: { $gte: path, $lt: path + ABOVE_EVERY_KEY } } : {}),
     }
-    let after: Types.ObjectId | null = null
+    let after: { key: string; locale: string } | null = null
     for (;;) {
-      const batch: { _id: Types.ObjectId; key: string; locale: string }[] = await this.documents
-        .find(after === null ? filter : { ...filter, _id: { $gt: after } })
+      // The cursor is the sort key, so paging reads the same index the filter
+      // does: `{ projectId, envId, key, locale }` is unique on `documents`,
+      // which makes `(key, locale)` both a total order and a seek rather than
+      // a skip. Sorting on `_id` instead would be a blocking sort of every
+      // matching row on every page, because no index reaches it from
+      // `projectId, envId`.
+      const cursor =
+        after === null
+          ? null
+          : {
+              $or: [{ key: { $gt: after.key } }, { key: after.key, locale: { $gt: after.locale } }],
+            }
+      const batch: { key: string; locale: string }[] = await this.documents
+        .find(cursor === null ? filter : { ...filter, ...cursor })
         .select({ key: 1, locale: 1 })
-        .sort({ _id: 1 })
+        .sort({ key: 1, locale: 1 })
         .limit(REINDEX_BATCH)
-        .lean<{ _id: Types.ObjectId; key: string; locale: string }[]>()
+        .lean<{ key: string; locale: string }[]>()
         .exec()
       if (batch.length === 0) return
       // An `_index` or a schema key is dropped here rather than inside
@@ -283,7 +333,9 @@ export class SearchIndexService {
       for (const row of rows) {
         await visit(row, settings.get(row.key) ?? { ...FOLDER_DEFAULTS })
       }
-      after = batch[batch.length - 1]._id
+      const last = batch[batch.length - 1]
+      after = { key: last.key, locale: last.locale }
+      if (between !== undefined && !(await between())) return
     }
   }
 
