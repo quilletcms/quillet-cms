@@ -38,7 +38,7 @@ export const TAGS = [
   { name: 'delivery', description: 'The public read API: published content, one environment.' },
   {
     name: 'search',
-    description: 'Finding published content, and rebuilding the index behind it.',
+    description: 'Rebuilding the index behind the delivery search route.',
   },
   {
     name: 'webhooks',

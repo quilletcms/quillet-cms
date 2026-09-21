@@ -182,11 +182,17 @@ export const searchQuerySchema = z.object({
   // request without it, so a contract that called it optional would describe a
   // call that cannot succeed. The message is the one §6.1 names, because a
   // missing `q` reaches zod rather than the check below.
-  q: z.string('Enter something to search for.').meta({
-    description:
-      'What to search for. Mongo’s own grammar works inside it — `"a phrase"` and ' +
-      '`-excluded` — and it is never read as a regular expression. 1 to 200 characters.',
-  }),
+  // `.max` here as well as on the trimmed `q` below, with the same sentence:
+  // this one is what publishes `maxLength` in the contract, and the handler's
+  // is the one that measures the string a search actually runs on.
+  q: z
+    .string('Enter something to search for.')
+    .max(MAX_QUERY_LENGTH, `Use at most ${MAX_QUERY_LENGTH} characters.`)
+    .meta({
+      description:
+        'What to search for. Mongo’s own grammar works inside it — `"a phrase"` and ' +
+        '`-excluded` — and it is never read as a regular expression. 1 to 200 characters.',
+    }),
   locale: z
     .string()
     .optional()

@@ -2141,7 +2141,7 @@ export interface components {
             locale: string;
             fallbackLocale?: string;
         };
-        /** @description How many published documents the rebuild considered, and how many entries the index holds for this environment afterwards. Running it twice answers the same counts: the pass is idempotent. */
+        /** @description How many published documents the rebuild considered — distinct keys, not translations — and how many entries the index holds for this environment afterwards. Running it twice answers the same counts: the pass is idempotent. */
         SearchReindexView: {
             documents: number;
             entries: number;
@@ -4974,7 +4974,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How many documents were considered, and how many entries the index now holds. */
+            /** @description How many documents were considered — distinct keys, not translations — and how many entries the index now holds. */
             200: {
                 headers: {
                     [name: string]: unknown;

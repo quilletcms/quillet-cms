@@ -4130,7 +4130,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How many documents were considered, and how many entries the index now holds.",
+            "description": "How many documents were considered — distinct keys, not translations — and how many entries the index now holds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9385,7 +9385,8 @@
             "in": "query",
             "description": "What to search for. Mongo’s own grammar works inside it — `\"a phrase\"` and `-excluded` — and it is never read as a regular expression. 1 to 200 characters.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 200
             }
           },
           {
@@ -9739,7 +9740,7 @@
     },
     {
       "name": "search",
-      "description": "Finding published content, and rebuilding the index behind it."
+      "description": "Rebuilding the index behind the delivery search route."
     },
     {
       "name": "webhooks",
@@ -12822,7 +12823,7 @@
           "entries"
         ],
         "additionalProperties": false,
-        "description": "How many published documents the rebuild considered, and how many entries the index holds for this environment afterwards. Running it twice answers the same counts: the pass is idempotent."
+        "description": "How many published documents the rebuild considered — distinct keys, not translations — and how many entries the index holds for this environment afterwards. Running it twice answers the same counts: the pass is idempotent."
       },
       "SearchResult": {
         "type": "object",

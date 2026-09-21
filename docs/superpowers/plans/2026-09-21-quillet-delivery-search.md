@@ -38,9 +38,8 @@ New **API** dependencies, versions read with `npm view <pkg> version` on 2026-09
   >   { weights: { title: 10, heading: 5, text: 1 }, default_language: 'none', name: 'search_text' },
   > )
   > SearchEntrySchema.index({ projectId: 1, envId: 1, key: 1, locale: 1, sectionId: 1 }, { unique: true })
-  > SearchEntrySchema.index({ projectId: 1, envId: 1, key: 1 })
-  > SearchEntrySchema.index({ projectId: 1, envId: 1, folders: 1 })
   > ```
+  > Two indexes and no more: `{ projectId, envId, key }` is a strict prefix of the unique one, and `{ projectId, envId, folders }` is queried by nothing (the only `folders` predicate sits beside a `$text`, which the text index serves).
   > There is no `searchable` column and there never will be: an entry exists exactly when the document is searchable.
 - **The caps, verbatim from spec §3.4** (UTF-8 bytes; cut at the last whitespace before the limit; a publish may never fail because a page is long; nothing reports a truncation to a reader):
   > `MAX_SECTION_TEXT_BYTES` 8192 · `MAX_DOCUMENT_TEXT_BYTES` 32768 · `MAX_SECTIONS_PER_DOCUMENT` 50 · `MAX_JSON_STRING_LEAVES` 2000 · `MAX_JSON_DEPTH` 20
