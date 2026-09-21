@@ -11,7 +11,8 @@ import { useImagePaste } from '@/components/editor/use-image-paste'
 import { parseMarkdown } from '@/lib/markdown/parse'
 import { copy } from '@/lib/copy'
 
-const url = (id: string) => `${window.location.origin}/d/v1/${fx.project.slug}/assets/${id}`
+/** What a body stores: the delivery path, with no origin in front of it. */
+const url = (id: string) => `/d/v1/${fx.project.slug}/assets/${id}`
 
 function open(value = 'Intro.\n', onChange = vi.fn()) {
   renderWithProviders(
@@ -45,6 +46,16 @@ function clipboardWith(file: File): DataTransfer {
   } as unknown as DataTransfer
 }
 
+/** A paste carrying markup, which is how the editor's own copies come back. */
+function htmlOf(html: string): DataTransfer {
+  return {
+    files: [],
+    items: [],
+    types: ['text/html'],
+    getData: (type: string) => (type === 'text/html' ? html : ''),
+  } as unknown as DataTransfer
+}
+
 /** A drag carrying a file, which jsdom has no constructor for either. */
 function dragWith(file: File): DragEvent {
   return {
@@ -55,7 +66,7 @@ function dragWith(file: File): DragEvent {
 }
 
 describe('an image in a Markdown document', () => {
-  it('inserts the library file as its public delivery URL, with the file’s alt', async () => {
+  it('inserts the library file as its delivery path, with the file’s alt', async () => {
     const asset = fx.storedAsset({ name: 'hero.png', alt: 'A hero', visibility: 'public' })
     state.assets.push(asset)
     const onChange = open()
@@ -65,8 +76,8 @@ describe('an image in a Markdown document', () => {
     await userEvent.click(await within(dialog).findByRole('option', { name: 'hero.png' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
 
-    // The URL the API hands out, with no `?w=`: the site decides how to scale
-    // (§2).
+    // The delivery path, with no origin and no `?w=`: the body outlives the
+    // host it was written on, and the site decides how to scale (§2).
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith(`Intro.\n\n![A hero](${url(asset.id)})\n`),
     )
@@ -137,7 +148,7 @@ describe('an image in a Markdown document', () => {
 
     await waitFor(() => {
       const [markdown] = onChange.mock.calls.at(-1) ?? []
-      expect(markdown).toMatch(/!\[\]\(http.+\/assets\/[a-z2-7]{26}\)\n$/)
+      expect(markdown).toMatch(/!\[\]\(\/d\/v1\/[^/)]+\/assets\/[a-z2-7]{26}\)\n$/)
     })
     expect(state.assets.at(-1)!.visibility).toBe('public')
   })
@@ -152,7 +163,7 @@ describe('an image in a Markdown document', () => {
 
     await waitFor(() => {
       const [markdown] = onChange.mock.calls.at(-1) ?? []
-      expect(markdown).toMatch(/!\[\]\(http.+\/assets\/[a-z2-7]{26}\)/)
+      expect(markdown).toMatch(/!\[\]\(\/d\/v1\/[^/)]+\/assets\/[a-z2-7]{26}\)/)
     })
     expect(state.assets.at(-1)!.visibility).toBe('public')
   })
@@ -190,6 +201,38 @@ describe('an image in a Markdown document', () => {
         `![A better hero](${url(asset.id)} "Shown on hover")\n`,
       ),
     )
+  })
+
+  it('draws it from the API even though the body stores a path', async () => {
+    // The body is origin-less so it survives a move; the browser still has to
+    // be told which origin the path belongs to, or it would ask the dashboard
+    // for it (`asset-path.ts`).
+    const asset = fx.storedAsset({ name: 'hero.png', alt: 'A hero' })
+    state.assets.push(asset)
+    open(`![A hero](${url(asset.id)})\n`)
+
+    const picture = await screen.findByRole('img', { name: 'A hero' })
+    expect(picture).toHaveAttribute('src', `${window.location.origin}${url(asset.id)}`)
+  })
+
+  it('keeps the path when an image is copied and pasted back into the body', async () => {
+    // Out through the clipboard as HTML, in through `parseHTML` — the one
+    // round trip that would otherwise put the origin back into a saved body.
+    const asset = fx.storedAsset({ name: 'hero.png', alt: 'A hero' })
+    state.assets.push(asset)
+    const onChange = open(`![A hero](${url(asset.id)})\n`)
+
+    const surface = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(surface)
+    await userEvent.paste(
+      htmlOf(`<p><img src="${window.location.origin}${url(asset.id)}" alt="A hero"></p>`),
+    )
+
+    await waitFor(() => {
+      const [markdown] = onChange.mock.calls.at(-1) ?? []
+      expect(markdown).toContain(`![A hero](${url(asset.id)})`)
+      expect(markdown).not.toContain(window.location.origin)
+    })
   })
 
   it('puts a picture after an empty code block rather than inside it', async () => {

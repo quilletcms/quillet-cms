@@ -26,10 +26,11 @@ interface MarkdownImageButtonProps extends RovingItem {
  * unusable rather than absent: its URL is signed and expires, so a body
  * holding one would work until it did not.
  *
- * What is inserted is the asset's `url` exactly as `AssetView` carries it — the
- * public delivery URL, no `?w=` variant, because the site decides how to scale
- * (§2) — and the file's own `alt` as the image's, which the popover then lets
- * this *use* of the file override.
+ * What is inserted is the asset's delivery *path* — `/d/v1/<slug>/assets/<id>`,
+ * no `?w=` variant, because the site decides how to scale (§2) — and the file's
+ * own `alt` as the image's, which the popover then lets this *use* of the file
+ * override. `insert-picture.ts` composes it; `asset-path.ts` says why it is a
+ * path and not the absolute `url` the view also carries.
  *
  * The insert waits for the dialog to close, which is `insert-asset-button.tsx`'s
  * trick and the same reason: the editor takes focus with the picture it

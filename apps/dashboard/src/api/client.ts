@@ -82,18 +82,27 @@ const pathSerializer: PathSerializer = (pathname, params) => {
 }
 
 /**
- * The one client the dashboard talks through.
+ * Where the API is, as far as this page is concerned.
  *
  * Same-origin and cookie-authenticated: in development Vite proxies `/api` and
  * `/d` to the API, and in production the two are served from one origin — so
  * the page's own origin is the correct base in both, and the session cookie
  * rides along without a CORS conversation.
  *
- * Spelled out rather than left relative because `Request` refuses a relative
- * URL outside a browser, and the test environment builds one for every call.
+ * Exported because it is also the origin an origin-less asset path belongs to
+ * (`lib/asset-path.ts`), and "where the API is" must have one answer.
+ */
+export const API_ORIGIN = window.location.origin
+
+/**
+ * The one client the dashboard talks through.
+ *
+ * The base is spelled out rather than left relative because `Request` refuses a
+ * relative URL outside a browser, and the test environment builds one for every
+ * call.
  */
 export const api = createClient<paths>({
-  baseUrl: window.location.origin,
+  baseUrl: API_ORIGIN,
   credentials: 'same-origin',
   headers: { accept: 'application/json' },
   pathSerializer,

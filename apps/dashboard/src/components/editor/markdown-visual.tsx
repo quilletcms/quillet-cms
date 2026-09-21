@@ -180,7 +180,7 @@ export function MarkdownVisual({
             <MarkdownImageButton
               slug={slug}
               onInsert={(asset) => {
-                if (editor !== null) insertPicture(editor, asset)
+                if (editor !== null) insertPicture(editor, asset, slug)
               }}
               {...roving}
             />
