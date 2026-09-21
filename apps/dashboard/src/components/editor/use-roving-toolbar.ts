@@ -43,25 +43,44 @@ export function useRovingToolbar(count: number): RovingToolbar {
   const [at, setAt] = useState(0)
   const items = useRef<(HTMLElement | null)[]>([])
 
-  function moveFocus(to: number) {
-    const next = (to + count) % count
-    setAt(next)
-    items.current[next]?.focus()
+  /**
+   * The next control in this direction that focus can actually land on.
+   *
+   * A `disabled` button cannot take focus, so moving the one tab stop onto one
+   * would leave focus where it was while `tabIndex` moved on — a toolbar with
+   * no reachable tab stop, which is a toolbar the keyboard tabs straight past.
+   * Every control the strip disables is disabled for the whole document (the
+   * editor has not built yet), so this is never a hunt: it skips the run and
+   * stops, or finds nothing and leaves focus alone.
+   *
+   * A control that is merely `aria-disabled` is *not* skipped, deliberately:
+   * that is the form a refusal takes here precisely so somebody can reach it
+   * and be told why it will not do anything.
+   */
+  function moveFocus(from: number, step: number) {
+    for (let tried = 0; tried < count; tried += 1) {
+      const next = (((from + step * tried) % count) + count) % count
+      const element = items.current[next]
+      if (element == null || element.hasAttribute('disabled')) continue
+      setAt(next)
+      element.focus()
+      return
+    }
   }
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === 'ArrowRight') {
       event.preventDefault()
-      moveFocus(at + 1)
+      moveFocus(at + 1, 1)
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      moveFocus(at - 1)
+      moveFocus(at - 1, -1)
     } else if (event.key === 'Home') {
       event.preventDefault()
-      moveFocus(0)
+      moveFocus(0, 1)
     } else if (event.key === 'End') {
       event.preventDefault()
-      moveFocus(count - 1)
+      moveFocus(count - 1, -1)
     }
   }
 

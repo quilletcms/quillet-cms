@@ -91,6 +91,8 @@ export default [
       'src/components/editor/markdown-toolbar.tsx',
       'src/components/editor/link-dialog.tsx',
       'src/components/editor/image-attributes-popover.tsx',
+      'src/components/editor/insert-picture.ts',
+      'src/components/editor/use-image-paste.ts',
       'src/lib/markdown/**/*.ts',
     ],
     rules: { 'no-restricted-imports': 'off' },
