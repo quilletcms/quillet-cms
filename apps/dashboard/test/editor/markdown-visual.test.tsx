@@ -1,10 +1,26 @@
-import { useState } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { MarkdownDocumentEditor } from '@/components/editor/markdown-document-editor'
 import { readOnlyLabel } from '@/components/editor/content-label'
+
+/**
+ * The query client the surface now needs: a Markdown body can hold a picture,
+ * and the editor asks the project for the upload cap before it will take a
+ * pasted one. As a `wrapper` rather than around each tree, because half these
+ * tests `rerender` and a wrapper is the only form of it that survives one.
+ */
+function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  )
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+}
+
+const mount = (ui: ReactElement) => render(ui, { wrapper: Providers })
 
 const DOC = '# Guide\n\nAn intro.\n\n- One\n- Two\n'
 
@@ -29,7 +45,7 @@ function editor(
 }
 
 function open(value: string, onChange = vi.fn()) {
-  render(editor(value, onChange))
+  mount(editor(value, onChange))
   return onChange
 }
 
@@ -88,7 +104,7 @@ describe('a Markdown document', () => {
     // A reload, a restore, a conflict resolved: the draft hands the editor a
     // body it never wrote, and putting that on screen is not an edit either.
     const onChange = vi.fn()
-    const { rerender } = render(editor(DOC, onChange))
+    const { rerender } = mount(editor(DOC, onChange))
     await screen.findByRole('textbox', { name: 'Document content' })
 
     rerender(editor('# Restored\n', onChange))
@@ -155,7 +171,7 @@ describe('a Markdown document', () => {
   })
 
   it('offers Visual once the raw HTML is out, and takes nobody there', async () => {
-    const { container } = render(<Editing initial={RAW} />)
+    const { container } = mount(<Editing initial={RAW} />)
     expect(await screen.findByRole('tab', { name: 'Source' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -179,7 +195,7 @@ describe('a Markdown document', () => {
   })
 
   it('stays in Visual when what is being typed reads as something it refuses', async () => {
-    render(<Editing initial={'Plain.\n'} />)
+    mount(<Editing initial={'Plain.\n'} />)
     const surface = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(surface)
     // Pasted rather than typed, for the reason `richtext.test.tsx` gives: a
@@ -199,7 +215,7 @@ describe('a Markdown document', () => {
     // A restore, or a conflict resolved: the body in the draft is not the one
     // the writer chose Visual for, and the choice was about that body.
     const onChange = vi.fn()
-    const { rerender } = render(editor(DOC, onChange))
+    const { rerender } = mount(editor(DOC, onChange))
     await screen.findByRole('textbox', { name: 'Document content' })
     // Picked by hand, so `visual` is theirs rather than merely the default.
     await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
@@ -223,7 +239,7 @@ describe('a Markdown document', () => {
     // put them. A replacement moves nobody between editors unless it must, so
     // what changes is the tab becoming available and nothing else.
     const onChange = vi.fn()
-    const { rerender } = render(editor(RAW, onChange))
+    const { rerender } = mount(editor(RAW, onChange))
     expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -256,7 +272,7 @@ describe('a Markdown document', () => {
         </>
       )
     }
-    const { container } = render(<Restorable />)
+    const { container } = mount(<Restorable />)
     expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -291,7 +307,7 @@ describe('a Markdown document', () => {
     // editor would rebuild its surface — and lose the caret, the selection and
     // the undo history — once per letter typed.
     const edits = vi.fn()
-    render(<Editing initial={'Plain.\n'} onEdit={edits} />)
+    mount(<Editing initial={'Plain.\n'} onEdit={edits} />)
     const before = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(before)
     await userEvent.paste('!')
@@ -316,7 +332,7 @@ describe('a Markdown document', () => {
         </>
       )
     }
-    const { container } = render(<Restorable />)
+    const { container } = mount(<Restorable />)
     await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
 
@@ -353,7 +369,7 @@ describe('a Markdown document', () => {
     // writer's own typing while Source is the surface it is being typed into,
     // and rebuilding that surface would cost a caret per letter. The live
     // check has already disabled the tab; nothing else has to happen.
-    const { container } = render(<Editing initial={'# Title\n'} />)
+    const { container } = mount(<Editing initial={'# Title\n'} />)
     await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
     const before = await screen.findByRole('textbox', { name: 'Document content' })
@@ -375,7 +391,7 @@ describe('a Markdown document', () => {
 
   it('leaves somebody in Visual when a body Visual can hold arrives', async () => {
     const onChange = vi.fn()
-    const { rerender } = render(editor(DOC, onChange))
+    const { rerender } = mount(editor(DOC, onChange))
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
     // Storage says Source — a second tab on this document, left in the text.
@@ -400,7 +416,7 @@ describe('a Markdown document', () => {
 
   it('drops the respelling note once the writer has respelt it', async () => {
     const edits = vi.fn()
-    render(<Editing initial={'* One\n* Two\n'} onEdit={edits} />)
+    mount(<Editing initial={'* One\n* Two\n'} onEdit={edits} />)
     const surface = await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.getByRole('status')).toHaveTextContent(
       'Opening this in Visual will rewrite some Markdown spelling',
@@ -426,7 +442,7 @@ describe('a Markdown document', () => {
     // and must not ignore once it is the one on screen.
     window.localStorage.setItem('quillet.markdown-mode.acme.guides/other.en-US', 'source')
     const onChange = vi.fn()
-    const { rerender } = render(editor(DOC, onChange))
+    const { rerender } = mount(editor(DOC, onChange))
     expect(await screen.findByRole('tab', { name: 'Visual' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -478,7 +494,7 @@ describe('a Markdown document', () => {
   })
 
   it('shows a read-only body without a toolbar', async () => {
-    render(
+    mount(
       <MarkdownDocumentEditor
         slug="acme"
         documentKey="guides/intro"
