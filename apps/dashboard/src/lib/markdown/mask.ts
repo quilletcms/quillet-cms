@@ -42,7 +42,7 @@ export function maskCode(source: string): string {
  * backtick opens nothing — the two rules that keep a lone `` ` `` in prose from
  * swallowing the rest of the paragraph.
  */
-export function maskCodeSpans(text: string): string {
+function maskCodeSpans(text: string): string {
   let out = ''
   let i = 0
   while (i < text.length) {
