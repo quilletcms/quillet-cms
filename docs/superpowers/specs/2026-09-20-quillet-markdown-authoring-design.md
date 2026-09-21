@@ -53,6 +53,12 @@ Nothing changes on the wire: `md` bodies are strings. The CLI pulls and pushes t
 
 Visual never emits raw HTML, so nothing an editor types can reach a reader as markup the sanitiser would strip. The preview sanitises like the SDK. Image URLs come from the API's own asset URLs; pasting an arbitrary URL into an image node is allowed (it is a Markdown image) but is not recorded as an asset reference. Uploads keep every rule of slice 3 (sniffed MIME allow-list, size, quota, rate limit).
 
+An imported document's `assets[]` is derived on commit by the same URL walk a save uses, so a restored `md` or `text` page protects its images the moment the import lands (a schema document still derives nothing). The import *records* those ids but does not refuse a private or a missing one — the laxity the json import already has, because a restore replays a past that was accepted when it happened and the refusals are a property of the save path.
+
+On delivery a string body is reported, never rewritten: `_meta.assets` lists what the body names (`path: ''`, and `missing: true` where the file is gone) on published and `?preview=` reads alike, capped at `MAX_INLINED_ASSETS` distinct ids with `assetsTruncated: true` past that. The same bound the JSON walk has and for the same reason — this is a public route reading a body somebody else wrote, and no body may make one read look up more rows than that.
+
+Known limitation: the matcher is anchored on the one prefix `urlOf` emits, so where `ASSET_PUBLIC_URL` is set an asset named by its *API-origin* URL matches nothing and is neither recorded nor refused — including a private one. The picker offers public files only, so producing such a body means writing the URL by hand; a signed URL in a body still expires.
+
 ## 7. Testing
 
 - Unit (dashboard): the Markdown round trip on a corpus (every §2 construct, nested lists, tables with alignment, code with a language, task lists) asserting `serialise(parse(md)) === md` for the canonical corpus and `render(serialise(parse(md))) === render(md)` for a wider one; representability detection on raw HTML, footnotes and math; the serialiser's exact markers.

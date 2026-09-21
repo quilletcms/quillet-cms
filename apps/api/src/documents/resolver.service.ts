@@ -4,7 +4,7 @@ import type { Model } from 'mongoose'
 import { AssetUrls } from '../assets/asset-urls'
 import { collectAssetReferences } from '../assets/asset-references'
 import { AssetsService } from '../assets/assets.service'
-import { collectMarkdownAssetReferences } from '../assets/markdown-asset-references'
+import { collectMarkdownAssetReferences, MARKDOWN_TYPES } from '../assets/markdown-asset-references'
 import { toInlinedAsset, type AssetRow } from '../assets/views'
 import { ConfigService } from '../config/config.module'
 import { collectReferences, refusedReference } from '../schemas/references'
@@ -261,28 +261,39 @@ export class ResolverService {
     ctx: ResolveContext,
     resolved: ResolvedDocument,
   ): Promise<ResolvedDocument> {
-    // A string body is reported, never rewritten: `md` delivery serves the
-    // exact bytes the CLI pushed (§5), and `_meta.assets` is a list beside it
-    // so an SDK can preload the images a page uses without the API touching
-    // the text. The hash is not recomputed for the same reason — nothing in
-    // the payload moved.
-    if (typeof resolved.content === 'string') {
+    // A Markdown or text body is reported, never rewritten: `md` delivery
+    // serves the exact bytes the CLI pushed (§5), and `_meta.assets` is a list
+    // beside it so an SDK can preload the images a page uses without the API
+    // touching the text. The hash is not recomputed for the same reason —
+    // nothing in the payload moved.
+    //
+    // On the *type*, not on `typeof content`: a `json` body may itself be a
+    // bare string — `content` is unknown and a save accepts one — and that
+    // document took the JSON walk on the way in, so its `assets[]` is empty
+    // and its published answer must stay the empty list it has always been.
+    if (MARKDOWN_TYPES.has(resolved.type)) {
       const named = collectMarkdownAssetReferences(
         resolved.content,
         this.urls.matcherFor(ctx.projectSlug),
       )
+      // The same cap the JSON walk applies, for the same reason: this is a
+      // public route and the body was written by somebody else, so the number
+      // of ids one read may look up is the body's business only up to a point.
+      // `named` is already distinct, so the slice is the distinct slice.
+      const shown = named.slice(0, MAX_INLINED_ASSETS)
       const rows = await this.assets.byIds(
         ctx.projectId,
-        named.map((reference) => reference.id),
+        shown.map((reference) => reference.id),
       )
       const present = new Set(rows.map((row) => row._id))
       return {
         ...resolved,
         _meta: {
           ...resolved._meta,
-          assets: named.map(({ path, id }) =>
+          assets: shown.map(({ path, id }) =>
             present.has(id) ? { path, id } : { path, id, missing: true as const },
           ),
+          ...(named.length > MAX_INLINED_ASSETS ? { assetsTruncated: true as const } : {}),
         },
       }
     }
