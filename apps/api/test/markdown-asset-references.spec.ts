@@ -1,3 +1,6 @@
+import { AssetUrls } from '../src/assets/asset-urls'
+import type { AssetSigner } from '../src/assets/asset-signer'
+import type { ConfigService } from '../src/config/config.module'
 import {
   assetUrlMatcher,
   collectMarkdownAssetReferences,
@@ -53,5 +56,39 @@ describe('assets named by a Markdown body', () => {
   it('answers nothing for a body that is not a string', () => {
     expect(collectMarkdownAssetReferences({ hero: { $asset: A } }, matcher())).toEqual([])
     expect(collectMarkdownAssetReferences(null, matcher())).toEqual([])
+  })
+})
+
+/**
+ * The memo in `AssetUrls.matcherFor`, which exists so a `sync/bulk` of two
+ * hundred documents compiles one pattern rather than two hundred.
+ */
+describe('the matcher a project gets', () => {
+  const urls = () =>
+    new AssetUrls(
+      {
+        get: () => ({ baseUrl: 'https://cdn.example.com', assets: { publicUrl: null } }),
+      } as unknown as ConfigService,
+      {} as AssetSigner,
+    )
+
+  it('answers the same pattern for the same project', () => {
+    const subject = urls()
+    expect(subject.matcherFor('acme').source).toBe(subject.matcherFor('acme').source)
+    expect(subject.matcherFor('acme').source).not.toBe(subject.matcherFor('other').source)
+  })
+
+  it('never hands two callers the same object, so no `lastIndex` is shared', () => {
+    // `matchAll` clones before it walks; `exec` and `test` do not. A shared
+    // `/g` pattern would leave a cursor in the middle of itself, and the next
+    // body would be walked from wherever the one before it stopped.
+    const subject = urls()
+    const first = subject.matcherFor('acme')
+    const second = subject.matcherFor('acme')
+    expect(first).not.toBe(second)
+
+    first.exec(`${PREFIX}${A}`)
+    expect(first.lastIndex).toBeGreaterThan(0)
+    expect(subject.matcherFor('acme').lastIndex).toBe(0)
   })
 })

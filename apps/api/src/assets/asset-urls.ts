@@ -33,10 +33,13 @@ export class AssetUrls {
    * configuration: there is one place that decides what an asset URL looks
    * like, and this is a reader of it.
    *
-   * Safe to hand the same object to every caller because the only thing done
-   * with it is `matchAll`, which compiles a copy of its own and leaves this
-   * one's `lastIndex` where it found it. Anything that `exec`s it would have
-   * to compile its own.
+   * What is cached is the *compile*, and what is handed out is a copy of it.
+   * A `/g` regular expression carries a `lastIndex`, and while `matchAll`
+   * clones before it walks, `exec` and `test` do not — so a caller that
+   * reached for either would leave a cursor in the middle of a pattern the
+   * next caller is about to use, and a body would be walked from wherever the
+   * one before it stopped. Cloning costs a compile of a source string that is
+   * already in hand and removes the only way this cache could be wrong.
    */
   matcherFor(projectSlug: string): RegExp {
     if (this.compiled?.slug !== projectSlug) {
@@ -44,7 +47,8 @@ export class AssetUrls {
       const matcher = assetUrlMatcher(this.urlOf(projectSlug, sentinel).slice(0, -sentinel.length))
       this.compiled = { slug: projectSlug, matcher }
     }
-    return this.compiled.matcher
+    const { matcher } = this.compiled
+    return new RegExp(matcher.source, matcher.flags)
   }
 
   /**
