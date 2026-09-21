@@ -90,7 +90,8 @@ export function representabilityOf(markdown: string): Representability {
     return { representable: false, what: 'math' }
   }
   if (DEFINITION.test(masked)) return { representable: false, what: 'a definition list' }
-  if (singleTildeStrike(masked)) return { representable: false, what: 'single-tilde strikethrough' }
+  const tilde = tildeRefusal(masked)
+  if (tilde !== null) return { representable: false, what: tilde }
 
   try {
     return { representable: true, canonical: roundTrip(markdown) === markdown }
@@ -102,39 +103,121 @@ export function representabilityOf(markdown: string): Representability {
 }
 
 /**
- * `~one~`, which GFM strikes through and this dialect cannot write.
+ * The tilde shapes GFM reads differently from the parser that writes them back.
  *
- * markdown-it reads only `~~two~~`, so a lone pair arrives as text and is
- * written back escaped — a struck-through phrase turned into literal tildes on
- * the page. Teaching the parser the single form was tried and withdrawn: it
- * has to be a *pairing* decision, and every cheap approximation of one turned
- * a home directory or an approximate price into markup. So the editor declines
- * the document instead, and nothing else about a tilde changes.
+ * markdown-it strikes `~~two~~` and nothing else, so `~one~` arrives as text
+ * and is written back escaped — a struck-through phrase turned into literal
+ * tildes on the page — and a run of three or more, which GFM leaves as text
+ * altogether, is halved into a strike the writer never typed. Teaching the
+ * parser either form was tried and withdrawn: pairing is a decision about a
+ * whole stretch of text, and every cheap approximation of one turned a home
+ * directory or an approximate price into markup. So the editor declines the
+ * document instead, and nothing else about a tilde changes.
  *
- * Flanking as GFM defines it, per line, over the code-masked source: a `~` may
- * open only when what follows is not whitespace (and not punctuation, unless
- * what precedes it is whitespace or punctuation), and may close only under the
- * mirror of that rule. `~~` runs are the native parser's and are skipped whole,
- * and a backslash-escaped tilde is text the writer already spelled out.
+ * Both answers read the code-masked source (`mask.ts`), which is also why a
+ * `~~~` fence is not a run: it is spaces by the time this sees it.
  */
 const PUNCTUATION = /[!-/:-@[-`{-~]/
+const TILDE_RUN = /~{3,}/
 
-function singleTildeStrike(masked: string): boolean {
-  for (const line of masked.split('\n')) {
-    const lone = [...line.matchAll(/~+/g)]
-      .filter((run) => run[0].length === 1 && line[run.index - 1] !== '\\')
-      .map((run) => run.index)
-    for (const open of lone) {
-      if (!flanking(line, open, 1)) continue
-      if (lone.some((close) => close > open && flanking(line, close, -1))) return true
+function tildeRefusal(masked: string): string | null {
+  if (TILDE_RUN.test(masked)) return 'a run of three or more tildes'
+  return scans(masked).some(pairs) ? 'single-tilde strikethrough' : null
+}
+
+/**
+ * The stretches of text a pair may form inside.
+ *
+ * GFM pairs across a soft line break but never across a blank line, out of the
+ * block it is in, or from one table cell into the next — so a paragraph is one
+ * scan with its `>` markers and list markers off each line (a newline is
+ * whitespace to the flanking rule exactly as a space is), a line that opens a
+ * block of its own starts a new scan, and a table row is one scan per cell.
+ */
+function scans(masked: string): string[] {
+  const out: string[] = []
+  let block: string[] = []
+  const flush = () => {
+    if (block.length > 0) out.push(...unitsOf(block))
+    block = []
+  }
+  for (const raw of masked.split('\n')) {
+    if (raw.trim() === '') {
+      flush()
+      continue
     }
+    const line = raw.replace(QUOTE, '')
+    if (MARKER.test(line) || HEADING.test(line)) flush()
+    block.push(line.replace(MARKER, ''))
+  }
+  flush()
+  return out
+}
+
+const QUOTE = /^(?:\s*>)*\s*/
+const MARKER = /^(?:[-+*]|\d+[.)])(?=\s)\s*/
+const HEADING = /^#{1,6}(?=\s|$)/
+
+/** A block's scans: its cells if it is a table, the whole of it if it is not. */
+function unitsOf(lines: string[]): string[] {
+  if (lines.length > 1 && isDelimiterRow(lines[1])) return lines.flatMap(cellsOf)
+  return [lines.join('\n')]
+}
+
+const DELIMITER_CELL = /^\s*:?-+:?\s*$/
+
+function isDelimiterRow(line: string): boolean {
+  const cells = cellsOf(line).filter((cell) => cell.trim() !== '')
+  return cells.length > 0 && cells.every((cell) => DELIMITER_CELL.test(cell))
+}
+
+/** A row's cells, split on the pipes that are markup rather than text. */
+function cellsOf(line: string): string[] {
+  const cells: string[] = []
+  let cell = ''
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '\\' && i + 1 < line.length) {
+      cell += line.slice(i, i + 2)
+      i += 1
+    } else if (line[i] === '|') {
+      cells.push(cell)
+      cell = ''
+    } else {
+      cell += line[i]
+    }
+  }
+  cells.push(cell)
+  return cells
+}
+
+/**
+ * Whether this stretch of text holds a lone tilde that opens and a later one
+ * that closes — GFM's flanking rule, which is CommonMark's.
+ *
+ * `~~` runs are the native parser's and are skipped whole, and a tilde the
+ * writer escaped is text they already spelled out: escaped by an odd number of
+ * backslashes, since `\\~` is an escaped backslash in front of a live tilde.
+ */
+function pairs(text: string): boolean {
+  const lone = [...text.matchAll(/~+/g)]
+    .filter((run) => run[0].length === 1 && !escaped(text, run.index))
+    .map((run) => run.index)
+  for (const open of lone) {
+    if (!flanking(text, open, 1)) continue
+    if (lone.some((close) => close > open && flanking(text, close, -1))) return true
   }
   return false
 }
 
+function escaped(text: string, at: number): boolean {
+  let slashes = 0
+  while (at - slashes > 0 && text[at - slashes - 1] === '\\') slashes += 1
+  return slashes % 2 === 1
+}
+
 /** Left-flanking (`side` 1) or right-flanking (`side` -1), CommonMark's rule. */
-function flanking(line: string, at: number, side: number): boolean {
-  const [near, far] = side > 0 ? [line[at + 1], line[at - 1]] : [line[at - 1], line[at + 1]]
+function flanking(text: string, at: number, side: number): boolean {
+  const [near, far] = side > 0 ? [text[at + 1], text[at - 1]] : [text[at - 1], text[at + 1]]
   const blank = (char: string | undefined) => char === undefined || /\s/.test(char)
   const mark = (char: string | undefined) => char !== undefined && PUNCTUATION.test(char)
   return !blank(near) && (!mark(near) || blank(far) || mark(far))

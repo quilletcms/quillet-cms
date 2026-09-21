@@ -17,6 +17,8 @@ describe('representability', () => {
       'a list that mixes tasks and plain items',
     ],
     ['single-tilde strikethrough', '~x~\n', 'single-tilde strikethrough'],
+    ['a run of three or more tildes', '~~a~~~\n', 'a run of three or more tildes'],
+    ['a pair over a soft wrap', 'a ~b\nc~ d\n', 'single-tilde strikethrough'],
   ])('refuses %s', (_name, markdown, what) => {
     const answer = representabilityOf(markdown)
     expect(answer.representable).toBe(false)
@@ -115,6 +117,12 @@ describe('representability', () => {
     ['an approximation', 'It costs approx ~5 and ~10 dollars.\n'],
     ['tildes with room around them', 'a ~ b ~ c\n'],
     ['a lone tilde inside a real strike', '~~a~ b~~\n'],
+    ['a tilde standing on its own', 'Use ~ alone.\n'],
+    ['a closer that comes before the opener', 'A file~ and ~another\n'],
+    ['tildes on either side of a soft wrap', 'end~\n~start\n'],
+    ['a pair split over two table cells', '| A | B |\n| --- | --- |\n| ~x | y~ |\n'],
+    ['a pair split over two list items', '- a ~b\n- c~ d\n'],
+    ['a live tilde behind one the writer escaped', 'a \\~x~ b\n'],
   ])('accepts %s, and only moves its spelling', (_name, markdown) => {
     // Nothing here pairs, so nothing is markup; the serialiser escapes the
     // tildes all the same, which the render-equality corpus holds it to.
