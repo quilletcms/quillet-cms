@@ -148,6 +148,7 @@ await Promise.all(
   [
     import('@/components/editor/json-editor'),
     import('@/components/editor/markdown-editor'),
+    import('@/components/editor/markdown-visual'),
     import('@/components/schema-form/tiptap-surface'),
     import('@/components/schema-form/code-surface'),
     import('@/lib/schema-validate'),

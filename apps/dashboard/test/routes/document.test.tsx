@@ -468,9 +468,16 @@ describe('the document editor', () => {
     expect(screen.queryByRole('button', { name: 'Restore them' })).toBeNull()
   })
 
-  it('opens a Markdown document in the Markdown editor, preview and all', async () => {
+  it('opens a Markdown document in the visual editor, its source one tab away', async () => {
     await renderRoute('/p/acme/content/docs/intro?locale=en-US')
 
+    // Structure rather than markup (§3.1): the `#` is an `<h1>`, not a
+    // character somebody has to read past.
+    const visual = await screen.findByRole('textbox', { name: 'Document content' })
+    expect(within(visual).getByRole('heading', { name: 'Intro' })).toBeInTheDocument()
+    expect(visual.textContent).not.toContain('#')
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
       '# Intro',
     )

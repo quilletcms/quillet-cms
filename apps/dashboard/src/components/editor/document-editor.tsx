@@ -209,6 +209,11 @@ export function DocumentEditor({
   // `SchemaForm` and `PreviewPane` already sit under, rather than in either —
   // neither panel is the other's parent, so nothing lower down could hold a
   // fact both of them need to agree on.
+  // Whether the content column has taken the whole width (§3.3). Per session
+  // and not stored: it is a thing somebody does to look at one document more
+  // closely, not a preference about how the editor opens.
+  const [expanded, setExpanded] = useState(false)
+
   const [activeBlock, setActiveBlock] = useState<string | null>(null)
   const [hoveredFormBlock, setHoveredFormBlock] = useState<string | null>(null)
 
@@ -246,6 +251,11 @@ export function DocumentEditor({
       onValidity={draft.onValidity}
       diagnostics={problems}
       onEditorReady={onEditorReady}
+      slug={slug}
+      documentKey={doc.key}
+      locale={doc.locale}
+      expanded={expanded}
+      onExpandedChange={setExpanded}
       tools={
         // Any json document that can hold content — which is every one of them
         // but a schema, where the API refuses a `$asset` outright (§8.1). A

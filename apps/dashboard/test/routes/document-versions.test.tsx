@@ -467,10 +467,11 @@ describe('viewing a past version', () => {
     expect(history?.[0]).toMatchObject({ number: 3, message: 'Restored v1' })
     expect(history?.at(-1)).toMatchObject({ number: 1, content: '# First words' })
 
-    // And back on the draft, which now holds what was restored into it.
-    expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
-      '# First words',
-    )
+    // And back on the draft, which now holds what was restored into it — in
+    // the visual editor, where `# First words` is a heading rather than a hash
+    // and two words (§3.1).
+    const draft = await screen.findByRole('textbox', { name: 'Document content' })
+    expect(within(draft).getByRole('heading', { name: 'First words' })).toBeInTheDocument()
     expect(router.state.location.search.version).toBeUndefined()
   })
 

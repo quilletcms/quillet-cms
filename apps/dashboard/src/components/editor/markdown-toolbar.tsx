@@ -1,0 +1,319 @@
+import { useState, type ReactNode } from 'react'
+import type { Editor } from '@tiptap/react'
+import { BubbleMenu } from '@tiptap/react/menus'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bold,
+  Code,
+  Italic,
+  Link as LinkIcon,
+  List,
+  ListOrdered,
+  ListTodo,
+  Minus,
+  Quote,
+  Redo2,
+  SquareCode,
+  Strikethrough,
+  Table,
+  Trash,
+  Undo2,
+} from 'lucide-react'
+import { NativeSelect } from '@/components/ui/native-select'
+import { LinkDialog } from './link-dialog'
+import { useRovingToolbar, type RovingItem } from './use-roving-toolbar'
+
+/** The paragraph/heading select's options, in the order §3.1 lists them. */
+const LEVELS = [1, 2, 3, 4, 5, 6] as const
+
+/** One command in the strip. */
+interface Control {
+  label: string
+  icon: typeof Bold
+  /**
+   * Whether the text under the cursor already has it — and, by its absence,
+   * that this is a command rather than a toggle. A button that *does*
+   * something once has no pressed state to announce, and `aria-pressed="false"`
+   * on Undo would tell a screen reader that undoing is a mode nobody is in.
+   */
+  active?: (editor: Editor) => boolean
+  run: (editor: Editor) => void
+}
+
+/** Everything up to the link, which opens a dialog and is drawn by hand. */
+const BEFORE_LINK: Control[] = [
+  {
+    label: 'Bold',
+    icon: Bold,
+    active: (editor) => editor.isActive('bold'),
+    run: (editor) => void editor.chain().focus().toggleBold().run(),
+  },
+  {
+    label: 'Italic',
+    icon: Italic,
+    active: (editor) => editor.isActive('italic'),
+    run: (editor) => void editor.chain().focus().toggleItalic().run(),
+  },
+  {
+    label: 'Strikethrough',
+    icon: Strikethrough,
+    active: (editor) => editor.isActive('strike'),
+    run: (editor) => void editor.chain().focus().toggleStrike().run(),
+  },
+  {
+    label: 'Code',
+    icon: Code,
+    active: (editor) => editor.isActive('code'),
+    run: (editor) => void editor.chain().focus().toggleCode().run(),
+  },
+]
+
+/** Everything after the image, which the caller supplies. */
+const AFTER_IMAGE: Control[] = [
+  {
+    label: 'Bulleted list',
+    icon: List,
+    active: (editor) => editor.isActive('bulletList'),
+    run: (editor) => void editor.chain().focus().toggleBulletList().run(),
+  },
+  {
+    label: 'Numbered list',
+    icon: ListOrdered,
+    active: (editor) => editor.isActive('orderedList'),
+    run: (editor) => void editor.chain().focus().toggleOrderedList().run(),
+  },
+  {
+    label: 'Task list',
+    icon: ListTodo,
+    active: (editor) => editor.isActive('taskList'),
+    run: (editor) => void editor.chain().focus().toggleTaskList().run(),
+  },
+  {
+    label: 'Quote',
+    icon: Quote,
+    active: (editor) => editor.isActive('blockquote'),
+    run: (editor) => void editor.chain().focus().toggleBlockquote().run(),
+  },
+  {
+    label: 'Code block',
+    icon: SquareCode,
+    active: (editor) => editor.isActive('codeBlock'),
+    run: (editor) => void editor.chain().focus().toggleCodeBlock().run(),
+  },
+  {
+    label: 'Table',
+    icon: Table,
+    // Three by three with a header row: GFM has no table without one — the
+    // delimiter line under the first row *is* the syntax — so an editor that
+    // offered a headerless table would be offering something it cannot write.
+    run: (editor) =>
+      void editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
+  {
+    label: 'Divider',
+    icon: Minus,
+    run: (editor) => void editor.chain().focus().setHorizontalRule().run(),
+  },
+  {
+    label: 'Undo',
+    icon: Undo2,
+    run: (editor) => void editor.chain().focus().undo().run(),
+  },
+  {
+    label: 'Redo',
+    icon: Redo2,
+    run: (editor) => void editor.chain().focus().redo().run(),
+  },
+]
+
+/** What a table offers once the cursor is inside one. */
+const TABLE_CONTROLS: Control[] = [
+  {
+    label: 'Add row above',
+    icon: ArrowUp,
+    run: (editor) => void editor.chain().focus().addRowBefore().run(),
+  },
+  {
+    label: 'Add row below',
+    icon: ArrowDown,
+    run: (editor) => void editor.chain().focus().addRowAfter().run(),
+  },
+  {
+    label: 'Add column before',
+    icon: ArrowLeft,
+    run: (editor) => void editor.chain().focus().addColumnBefore().run(),
+  },
+  {
+    label: 'Add column after',
+    icon: ArrowRight,
+    run: (editor) => void editor.chain().focus().addColumnAfter().run(),
+  },
+  {
+    label: 'Delete row',
+    icon: Minus,
+    run: (editor) => void editor.chain().focus().deleteRow().run(),
+  },
+  {
+    label: 'Delete column',
+    icon: Minus,
+    run: (editor) => void editor.chain().focus().deleteColumn().run(),
+  },
+  {
+    label: 'Delete table',
+    icon: Trash,
+    run: (editor) => void editor.chain().focus().deleteTable().run(),
+  },
+]
+
+const BUTTON_CLASS =
+  'rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+
+/** One control, drawn the same way wherever it sits. */
+function ControlButton({
+  control,
+  editor,
+  roving,
+}: {
+  control: Control
+  editor: Editor | null
+  roving?: RovingItem
+}) {
+  const Icon = control.icon
+  const active =
+    control.active === undefined ? undefined : editor !== null && control.active(editor)
+  return (
+    <button
+      type="button"
+      aria-label={control.label}
+      aria-pressed={active}
+      disabled={editor === null}
+      onClick={() => editor !== null && control.run(editor)}
+      className={BUTTON_CLASS}
+      {...roving}
+    >
+      <Icon aria-hidden="true" className="size-4" />
+    </button>
+  )
+}
+
+/**
+ * What a writer can do to a Markdown body, in §3.1's order.
+ *
+ * Every one of these is a construct §2's contract can spell, and nothing else
+ * is offered: a merge-cells button would make a table the serialiser has no
+ * syntax for, so the body would save as something other than what is on
+ * screen. The Markdown input rules StarterKit already brings (`# `, `- `,
+ * `1. `, `> `, a fence) stay on, so somebody who types Markdown gets structure
+ * without reaching for any of this.
+ *
+ * The Image control arrives as a node rather than as one more entry in the
+ * lists above: inserting a picture means the media library, its picker and its
+ * upload queue, and none of that belongs in the module that draws a strip of
+ * buttons.
+ */
+export function MarkdownToolbar({ editor, image }: { editor: Editor | null; image?: ReactNode }) {
+  /** Whether the link dialog is open. */
+  const [linking, setLinking] = useState(false)
+  /** The style select, everything but the image, and the link. */
+  const count = BEFORE_LINK.length + AFTER_IMAGE.length + 2
+  const { onKeyDown, item } = useRovingToolbar(count)
+
+  const level = LEVELS.find((each) => editor?.isActive('heading', { level: each }) === true)
+
+  return (
+    <>
+      <div
+        role="toolbar"
+        aria-label="Formatting"
+        aria-orientation="horizontal"
+        onKeyDown={onKeyDown}
+        className="flex flex-wrap items-center gap-0.5 border-b p-1"
+      >
+        <NativeSelect
+          aria-label="Text style"
+          value={level === undefined ? 'p' : `h${level}`}
+          disabled={editor === null}
+          onChange={(event) => {
+            if (editor === null) return
+            const chosen = LEVELS.find((each) => `h${each}` === event.target.value)
+            if (chosen === undefined) void editor.chain().focus().setParagraph().run()
+            else void editor.chain().focus().setHeading({ level: chosen }).run()
+          }}
+          className="mr-1 h-7"
+          {...item(0)}
+        >
+          <option value="p">Paragraph</option>
+          {LEVELS.map((each) => (
+            <option key={each} value={`h${each}`}>{`Heading ${each}`}</option>
+          ))}
+        </NativeSelect>
+        {BEFORE_LINK.map((control, index) => (
+          <ControlButton
+            key={control.label}
+            control={control}
+            editor={editor}
+            roving={item(index + 1)}
+          />
+        ))}
+        <button
+          type="button"
+          aria-label="Link"
+          aria-pressed={editor !== null && editor.isActive('link')}
+          disabled={editor === null}
+          onClick={() => setLinking(true)}
+          className={BUTTON_CLASS}
+          {...item(BEFORE_LINK.length + 1)}
+        >
+          <LinkIcon aria-hidden="true" className="size-4" />
+        </button>
+        {image}
+        {AFTER_IMAGE.map((control, index) => (
+          <ControlButton
+            key={control.label}
+            control={control}
+            editor={editor}
+            roving={item(BEFORE_LINK.length + 2 + index)}
+          />
+        ))}
+      </div>
+      {/* Mounted only while it is open, so its box starts on the address the
+          selection had and nothing has to be pushed into it afterwards. */}
+      {linking ? <LinkDialog editor={editor} onClose={() => setLinking(false)} /> : null}
+      {editor === null ? null : <TableMenu editor={editor} />}
+    </>
+  )
+}
+
+/**
+ * The row and column commands, on the table rather than in the strip.
+ *
+ * Seven more buttons in a toolbar that are dead for every document without a
+ * table in it is seven more things to read past; on the table they appear when
+ * they mean something and say which table they are about.
+ */
+function TableMenu({ editor }: { editor: Editor }) {
+  const roving = useRovingToolbar(TABLE_CONTROLS.length)
+  return (
+    <BubbleMenu
+      editor={editor}
+      shouldShow={({ editor: current }) => current.isActive('table')}
+      role="toolbar"
+      aria-label="Table"
+      aria-orientation="horizontal"
+      onKeyDown={roving.onKeyDown}
+      className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 shadow-md"
+    >
+      {TABLE_CONTROLS.map((control, index) => (
+        <ControlButton
+          key={control.label}
+          control={control}
+          editor={editor}
+          roving={roving.item(index)}
+        />
+      ))}
+    </BubbleMenu>
+  )
+}
