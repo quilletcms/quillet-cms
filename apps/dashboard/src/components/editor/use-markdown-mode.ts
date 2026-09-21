@@ -59,10 +59,15 @@ export interface MarkdownModeChoice {
  *
  * `representable` is therefore the answer for the body the editor *opened*,
  * and it decides the default and nothing else. A mode picked here outranks it
- * for the rest of the mount, which is what lets a writer who takes the raw
+ * for the rest of that opening, which is what lets a writer who takes the raw
  * HTML back out in Source click Visual and be taken there — and it is also why
  * nothing the writer types can move them: the only thing that ever changes
- * `mode` after the first render is a click on a tab.
+ * `mode` within an opening is a click on a tab.
+ *
+ * It outranks it for that opening and no longer, which is the whole of this
+ * hook's lifetime: `markdown-document-editor.tsx` remounts on every opening,
+ * so a restored body the editor cannot represent is asked about afresh rather
+ * than poured into the editor its predecessor was being read in.
  */
 export function useMarkdownMode(
   slug: string,

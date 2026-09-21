@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { representabilityOf, unrepresentableNotice } from '@/lib/markdown/representable'
 import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
@@ -52,21 +52,55 @@ export interface MarkdownDocumentEditorProps {
 }
 
 /**
- * A Markdown document, in whichever of its two editors it belongs in (§3.1).
+ * A Markdown document, and what counts as opening one (§3.1).
  *
  * Everything below is decided when a document *opens* — which mode, which
- * notice, which remembered preference — so the document it was decided for has
- * to be the one on screen. A `key` rather than an effect per piece of that,
- * because a list of resets is a list with one forgotten in it: another key or
- * another locale in this slot is a different body, and a different body is a
- * fresh editor.
+ * notice, which remembered preference — so this decides when that happens, and
+ * says so with a `key`. A remount rather than an effect per piece of it,
+ * because a list of resets is a list with one forgotten in it.
+ *
+ * Two things count as opening. Another key or another locale in this slot is
+ * plainly a different document. And so is a body this editor never wrote: a
+ * reload, a conflict resolved, a version restored into the draft. That second
+ * one is why `said` exists — the writer's own keystrokes come back through
+ * `value` a render or two later by way of the draft, and those are not a new
+ * document, they are the same one being written. Without the distinction, a
+ * restore that brings back raw HTML would land inside a visual editor the
+ * writer had chosen for the body it replaced, with the tab still enabled and
+ * nothing said about it.
+ *
+ * The comparison is made while rendering rather than in an effect, and `said`
+ * is state for that reason alone: by the time an effect could look, the visual
+ * surface below has already been handed the new body and has already tried to
+ * parse it.
  */
 export function MarkdownDocumentEditor(props: MarkdownDocumentEditorProps) {
+  const { value, onChange, slug, documentKey, locale } = props
+  const identity = `${slug}\u0000${documentKey}\u0000${locale}`
+
+  const [said, setSaid] = useState<string[]>([])
+  const report = useCallback(
+    (next: string) => {
+      setSaid((before) => [next, ...before].slice(0, REMEMBERED))
+      onChange(next)
+    },
+    [onChange],
+  )
+
+  // Which opening this is: the document it was, the body it was, and a count
+  // that makes every one of them a new `key` even when the same document is
+  // opened twice on two different bodies.
+  const [opened, setOpened] = useState(() => ({ identity, body: value, at: 0 }))
+  if (identity !== opened.identity || (value !== opened.body && !said.includes(value))) {
+    // Adjusting state while rendering, which React re-runs before it renders
+    // any child — so nothing below ever sees a body from one document under
+    // the key of another.
+    setOpened({ identity, body: value, at: opened.at + 1 })
+    setSaid([])
+  }
+
   return (
-    <MarkdownDocument
-      key={`${props.slug}\u0000${props.documentKey}\u0000${props.locale}`}
-      {...props}
-    />
+    <MarkdownDocument key={`${opened.identity}\u0000${opened.at}`} {...props} onChange={report} />
   )
 }
 
@@ -99,53 +133,38 @@ function MarkdownDocument({
   documentKey,
   locale,
 }: MarkdownDocumentEditorProps) {
-  // What this editor has said, so a body arriving through `value` can be told
-  // from the writer's own keystrokes coming home a render later by way of the
-  // draft. Bounded and a ref, exactly as the visual surface's own list is.
-  const reported = useRef<string[]>([])
-  const report = useCallback(
-    (next: string) => {
-      reported.current = [next, ...reported.current].slice(0, REMEMBERED)
-      onChange(next)
-    },
-    [onChange],
-  )
+  // The body as it stands, asked once per body. Every render but the first is
+  // the writer's own editing: an outside replacement remounts this component,
+  // so "the first render" and "the opening" are the same moment.
+  const live = useMemo(() => representabilityOf(value), [value])
 
-  // The body this editor opened on, and the answer for it. Replaced only when
-  // a body it has never written arrives — a reload, a conflict resolution, a
-  // version restored into the draft — because that is a different document to
-  // open, and never for an edit the writer made.
-  const [opened, setOpened] = useState(() => ({ body: value, check: representabilityOf(value) }))
-  useEffect(() => {
-    if (value === opened.body || reported.current.includes(value)) return
-    reported.current = []
-    setOpened({ body: value, check: representabilityOf(value) })
-  }, [value, opened.body])
+  // Which is what makes this the answer for the body that was opened. A state
+  // rather than a second call, so it stays behind while `live` moves on.
+  const [openedRepresentable] = useState(live.representable)
+  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, openedRepresentable)
 
-  const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, opened.check.representable)
+  // Whether Visual could be entered *now* — the one thing the live body is
+  // allowed to decide, and never from inside Visual. What Visual writes is
+  // representable by construction as far as raw HTML goes, but a writer can
+  // certainly type `$x = 1$` into it, and throwing them out of the editor
+  // they are typing in over a half-written formula is the whole thing the
+  // opening answer exists to prevent. From Source it is not optional:
+  // `parseMarkdown` throws on a token it has no spec for, so a tab left
+  // enabled over raw HTML would be a tab that breaks the editor when pressed.
+  const refusal = mode === 'visual' || live.representable ? null : live.what
 
-  // Whether Visual could be entered *now*, which is the one thing the live
-  // body is allowed to decide. Asked only from Source: what Visual writes is
-  // representable by construction — its schema has no room for anything else
-  // — so a parse per keystroke to confirm it would be a cost with no question
-  // behind it. From Source it is not optional: `parseMarkdown` throws on a
-  // token it has no spec for, so a tab left enabled over raw HTML would be a
-  // tab that breaks the editor when it is pressed.
-  const live = useMemo(() => (mode === 'visual' ? null : representabilityOf(value)), [mode, value])
-  const refusal = live !== null && !live.representable ? live.what : null
-
-  // One sentence or none. The refusal is the disabled tab's explanation, so
-  // it comes and goes with the tab rather than with the mode: a sentence
-  // saying the editor cannot represent this body, sitting beside a Visual tab
-  // somebody can now click, would be the screen contradicting itself. The
-  // respelling note is about the body as it opened, which is the only body it
-  // is a true statement about — and it is not shown on one nobody can edit,
-  // because "the first time you edit" is a promise about a keystroke that
-  // read-only makes impossible.
+  // One sentence or none, both about the body as it stands now. The refusal
+  // is the disabled tab's explanation, so it comes and goes with the tab: a
+  // sentence saying the editor cannot represent this body, beside a Visual tab
+  // somebody can click, would be the screen contradicting itself. The
+  // respelling note is a warning about what the next keystroke will do, so it
+  // goes when that keystroke has done it — a note still promising to rewrite
+  // `*` bullets that are already `-` is a note nobody can act on. Neither is
+  // shown on a body nobody can edit, and neither ever moves the mode.
   const notice =
     refusal !== null
       ? unrepresentableNotice(refusal)
-      : !readOnly && opened.check.representable && !opened.check.canonical
+      : !readOnly && live.representable && !live.canonical
         ? copy.markdownRespelling
         : null
 
@@ -184,7 +203,7 @@ function MarkdownDocument({
         <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
           <MarkdownVisual
             value={value}
-            onChange={report}
+            onChange={onChange}
             readOnly={readOnly}
             label={label}
             slug={slug}
@@ -196,7 +215,7 @@ function MarkdownDocument({
             thinner view of the document, it is the one the dashboard has
             always had (§3.1), and what a body renders as is exactly what
             somebody editing its markup by hand needs beside them. */}
-        <MarkdownEditor value={value} onChange={report} readOnly={readOnly} label={label} />
+        <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />
       </TabsContent>
     </Tabs>
   )
