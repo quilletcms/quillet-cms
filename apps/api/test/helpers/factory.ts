@@ -459,10 +459,24 @@ export type DeliveryListQuery = {
   preview?: string
 }
 
-/** Both delivery routes of one environment, bound to one key. */
+/** The parameters the delivery `search` route understands. */
+export type DeliverySearchQuery = {
+  q?: string
+  locale?: string
+  prefix?: string
+  tags?: string
+  limit?: number
+  offset?: number
+  /** Refused, and here so a suite can prove it is (§6.5). */
+  preview?: string
+  at?: string
+}
+
+/** Every delivery route of one environment, bound to one key. */
 export type DeliveryClient = {
   content: (key: string, params?: DeliveryContentQuery) => request.Test
   list: (params?: DeliveryListQuery) => request.Test
+  search: (params?: DeliverySearchQuery) => request.Test
 }
 
 /**
@@ -486,6 +500,7 @@ export function delivery(
   return {
     content: (key, params = {}) => get(`${base}/content/${key}${query({ ...params })}`),
     list: (params = {}) => get(`${base}/list${query({ ...params })}`),
+    search: (params = {}) => get(`${base}/search${query({ ...params })}`),
   }
 }
 

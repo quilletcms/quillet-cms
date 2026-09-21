@@ -30,6 +30,8 @@ import {
   resolvedDocumentSchema,
   resolvedMetaSchema,
   resolvedReferenceSchema,
+  searchHitSchema,
+  searchResultSchema,
 } from '../delivery/views.schema'
 import {
   documentPageSchema,
@@ -166,6 +168,8 @@ export const RESPONSE_VIEWS = {
   ReviewStatus: reviewStatusSchema,
   SchemaSummary: schemaSummarySchema,
   SchemasView: schemasViewSchema,
+  SearchHit: searchHitSchema,
+  SearchResult: searchResultSchema,
   TranslationStatus: translationStatusSchema,
   TranslationsView: translationsViewSchema,
   UserView: userViewSchema,

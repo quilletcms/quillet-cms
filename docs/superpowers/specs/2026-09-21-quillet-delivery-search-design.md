@@ -322,7 +322,7 @@ Entries carry the locale they were written in and nothing else. The answer is **
 3. Collect the distinct keys of (2)'s hits and ask one more question: which of them have *any* entry in the requested locale — `distinct('key', { projectId, envId, locale: requested, key: { $in: candidateKeys } })`. Drop every hit of (2) whose key is in that set.
 4. Merge, sort by score then `updatedAt` desc then `key` then `sectionId`, slice `[offset, offset + limit)`.
 
-Step 3 is the load-bearing one, and it is about *existence*, not about matching: a key whose German page exists but does not match the query must not be answered with its English text, because a reader clicking that hit is served the German page, which does not contain what the snippet promised. It is bounded by the window (at most 200 keys) and hits the `{ projectId, envId, locale }` prefix of the unique index.
+Step 3 is the load-bearing one, and it is about *existence*, not about matching: a key whose German page exists but does not match the query must not be answered with its English text, because a reader clicking that hit is served the German page, which does not contain what the snippet promised. It is bounded by the window (at most 200 keys) and is served by the unique index `{ projectId, envId, key, locale, sectionId }` — `projectId` and `envId` by equality, `key` by the `$in`'s bounds and `locale` by equality after it. There is no `{ projectId, envId, locale }` prefix on any index here, and none is wanted: the question is asked about a named set of keys.
 
 A surviving (2) hit carries `locale: <default>` and `fallbackLocale: <default>` — the same shape `_meta.fallbackLocale` has on a content read, so a site that already branches on one branches on the other.
 
@@ -363,7 +363,7 @@ An **empty** `preview=` or `at=` is read as absent rather than refused, exactly 
 - `fallbackLocale` is present only on a hit served from the default locale (§6.4). `locale` is always the locale the text was written in, which is `_meta.locale` only when they agree.
 - `score` is Mongo's `textScore`, passed through. It is comparable within one answer and meaningless across two, and the OpenAPI description says so — a site that sorts by it or shows it is using it right; a site that thresholds on it is not.
 - `snippet` is **plain text** (§6.7). No `<mark>`, no HTML, nothing to escape. The site marks the terms itself, which is the only way the marking can match the site's own tokenisation, and it is what keeps this answer from being something a consumer must sanitise.
-- `total` is the merged window's size (§6.2), ≤ 200.
+- `total` is the merged window's size (§6.2): a 200-entry window **per locale**, so ≤ 400 where a fallback list was merged in, and exact for everything a caller can reach — which `offset + limit ≤ 200` caps at 200 either way.
 
 **Caching.** `withCacheHeaders(..., 'live')` — the same `public, max-age=60, s-maxage=300, stale-while-revalidate=60` and the same weak ETag from `contentHash(result)` that `list` answers, with `Vary: Authorization`. A search answer is public, changes when a publish changes it, and a 304 on a repeated query is the cheapest possible answer.
 
@@ -383,7 +383,7 @@ One ordering hazard, and its answer. `DeliveryInvalidationListener` bumps the ge
 
 Made from the entry's `text`, server-side.
 
-`terms(q)`: lower-case, strip `"` and a leading `-` from each token (Mongo's phrase and negation syntax — a negated term must not be highlighted, and a quoted phrase's words must be), split on anything that is not a Unicode letter or digit, drop tokens shorter than 2 characters, keep the first `MAX_SNIPPET_TERMS` (10).
+`terms(q)`: lower-case, cut on **whitespace first**, drop every token that opens with `-` and strip `"` from the rest (Mongo's negation and phrase syntax — a negated term is matched *against* and must not be highlighted, while a quoted phrase's words are matched and must be), then split what is left on anything that is not a Unicode letter or digit, drop tokens shorter than 2 characters, keep the first `MAX_SNIPPET_TERMS` (10). Whitespace first because it is the only place a `-` can mean negation: split on non-letters straight away and there is nothing left to tell `-draft` from `draft`, so every negated term would be highlighted.
 
 `snippet(text, terms)`: find the earliest index at which any term occurs (case-insensitive); start the window `SNIPPET_WIDTH / 3` characters before it, clamped to 0; take `SNIPPET_WIDTH` (180) characters; prefix `…` if the start moved and suffix `…` if the end is short of the text. No match — a hit that matched on `title` alone, or on a stem whose surface form differs — starts at 0, which is the beginning of the section and the most useful thing to show.
 
