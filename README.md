@@ -124,7 +124,7 @@ key a step above prints once.
 7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
 8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
 9. **Press Pretty-print**, then delete the colon after `"title"` — a red sentence above the editor, "Line 2, column 11: a colon was expected after the property name.", a marker under the spot in the text, and Save unavailable. Put the colon back and press **Save** — "Saved.", and still `v2`: reformatting is not a change to the content, so no version is added.
-10. **A Markdown document:** press **Up one level**, then **New document**: Key `guides/intro`, Type **Markdown**, **Create document** — a **Write** pane beside a **Preview** pane (two tabs of the same names on a window 1024 px wide or narrower); type `# Introduction` and the preview draws the heading; **Save**.
+10. **A Markdown document:** press **Up one level**, then **New document**: Key `guides/intro`, Type **Markdown**, **Create document** — a **Visual** editor with a formatting toolbar, and a **Source** tab beside it. Type `# Introduction` and press Enter: the `#` becomes a heading as you type. Press **Image** to put a picture in from the media library or to upload one into it. Switch to **Source** to see the Markdown that will be stored — a **Preview** pane sits beside it (two tabs of the same names on a window 1024 px wide or narrower), and **Expand** gives either the whole width. **Save**.
 11. **A plain-text document:** **Up one level**, **New document**: Key `notes/plain`, Type **Plain text** — a monospaced text area and nothing else; type a line and **Save**.
 12. **Open `landing/hero` again and press the locale switcher** in the top bar (it reads **en-US**), then choose **de-DE (not translated)** — "This document has no de-DE translation yet." over the en-US document, read-only.
 13. **Press "Start the de-DE translation"** — the editor opens on `{}` and the panel **2 fields inherited from en-US** lists `title` and `cta`, each with an **Inherited from en-US** badge.
@@ -815,6 +815,19 @@ most legible thing in it, and every token that has a tag has a `--code-*`
 colour, measured at 5.5:1 or better against the surface in both themes. The
 three surfaces that mount CodeMirror — the JSON view, the Markdown source and a
 code field — pass `theme="none"` and this instead.
+
+A Markdown document is edited as what it means rather than as what it says. The
+Visual editor keeps a ProseMirror document in memory and serialises it into the
+Markdown string on every keystroke, so what is stored is plain GitHub-Flavored
+Markdown — the bytes the CLI pulls and pushes, and the bytes the SDK renders —
+and never a second format. Source is one tab away and is the same CodeMirror
+view it always was. A document that uses Markdown the visual editor cannot
+represent — raw HTML, footnotes, math — opens in Source with a sentence saying
+so, and loses nothing: it is never parsed, never rewritten and never reported as
+changed. An image inserted from the media library is written as the asset's
+public delivery URL, which the API then records as a reference, so deleting a
+file a Markdown document uses is refused and "Used by" names the document.
+Private files cannot be used: their URLs are signed and expire.
 
 And the browser tab is named after the page rather than after the product:
 "landing/hero · Handbook · Quillet" for an open document, "Projects · Quillet"

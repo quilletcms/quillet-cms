@@ -27,6 +27,7 @@ import {
   typeIntoComponent,
   typeIntoEditor,
   unique,
+  uploadAsset,
   type Receiver,
 } from './helpers'
 import { bindLandingSchema, seedComponents } from './seeders'
@@ -349,6 +350,89 @@ test.describe('the editor', () => {
     await expect(page.getByText(NOT_SIMPLE_REASON)).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'editor-form-unavailable')
+    await axeIsClean(page)
+  })
+})
+
+// --- The Markdown editor ----------------------------------------------------
+
+/**
+ * A body the visual editor can hold, spelt the way the serialiser spells it.
+ *
+ * Canonical on purpose: a body that is only *representable* draws a note under
+ * the toolbar about spelling that is about to be rewritten, and a photograph
+ * of the ordinary screen should not be a photograph of a warning.
+ */
+const PROSE = `# Introduction
+
+Welcome to the handbook. It has **bold**, *italic* and a [link](https://example.com).
+
+- One
+- Two
+
+> A quote worth reading.
+`
+
+/** A project with one Markdown document and one picture to put in it. */
+async function aProjectWithProse(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `prose-${unique()}`, name: 'Prose' })
+  await putDocument(request, {
+    slug,
+    key: 'guides/intro',
+    type: 'md',
+    content: PROSE,
+    title: 'Introduction',
+  })
+  await uploadAsset(request, slug, 'one.png', { alt: 'A dot' })
+  return slug
+}
+
+test.describe('the Markdown editor', () => {
+  test('the visual surface, with its toolbar', async ({ page }) => {
+    const slug = await aProjectWithProse(page.request)
+    await page.goto(`/p/${slug}/content/guides/intro`)
+
+    await expect(page.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true')
+    const surface = page.getByRole('textbox', { name: 'Document content' })
+    await expect(surface.getByRole('heading', { level: 1, name: 'Introduction' })).toBeVisible()
+    await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible()
+    // Nothing to warn about: the body is spelt the way it will be written back.
+    await expect(page.getByText('Opening this in Visual will rewrite')).toHaveCount(0)
+
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'markdown-visual')
+    await axeIsClean(page)
+  })
+
+  test('the image picker, opened from the toolbar', async ({ page }) => {
+    const slug = await aProjectWithProse(page.request)
+    await page.goto(`/p/${slug}/content/guides/intro`)
+    await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Image', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByRole('option')).toHaveCount(1)
+    await expectBoxToFit(page, picker)
+    await shot(page, 'markdown-picker')
+    await settle(picker)
+    await axeIsClean(page)
+  })
+
+  test('the body at the whole width', async ({ page }) => {
+    const slug = await aProjectWithProse(page.request)
+    await page.goto(`/p/${slug}/content/guides/intro`)
+    await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Expand' }).click()
+    const collapse = page.getByRole('button', { name: 'Collapse' })
+    await expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    // Hidden rather than unmounted, which is what keeps a half-typed title —
+    // and why the audit below is of a screen with a whole form in it that no
+    // assistive technology may reach.
+    await expect(page.getByRole('complementary', { name: 'About this document' })).toHaveCount(0)
+
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'markdown-expanded-layout')
     await axeIsClean(page)
   })
 })

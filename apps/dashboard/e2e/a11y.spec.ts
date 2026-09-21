@@ -15,6 +15,7 @@ import {
   tabUntil,
   test,
   unique,
+  uploadAsset,
   type Seed,
 } from './helpers'
 
@@ -531,6 +532,72 @@ test.describe('signed in', () => {
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The Markdown document's own surfaces, which are four screens a static
+   * audit of a page never reaches: a `contenteditable` announcing itself as a
+   * textbox, a toolbar whose single tab stop includes a control that refuses
+   * with `aria-disabled` rather than `disabled`, a popover portalled out of
+   * both, and a layout with a whole form in it that nobody may reach.
+   *
+   * One test rather than four, because each state is the one before it plus a
+   * gesture — the popover cannot be opened without a picture, and the picture
+   * arrives through the picker.
+   */
+  test('the Markdown editor has no WCAG A/AA violations at every step', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+    await putDocument(page.request, {
+      slug,
+      key: 'guides/intro',
+      type: 'md',
+      content: '# Introduction\n\nWelcome to the handbook.\n',
+      title: 'Introduction',
+    })
+    await uploadAsset(page.request, slug, 'one.png', { alt: 'A dot' })
+
+    const audit = async (what: string) => {
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+      expect(results.violations, `${what}: ${JSON.stringify(results.violations, null, 2)}`).toEqual(
+        [],
+      )
+    }
+
+    // --- The visual surface and its toolbar --------------------------------
+    await page.goto(`/p/${slug}/content/guides/intro`)
+    const surface = page.getByRole('textbox', { name: 'Document content' })
+    await expect(surface.getByRole('heading', { level: 1 })).toBeVisible()
+    await settle(page.getByRole('toolbar', { name: 'Formatting' }))
+    await audit('the visual surface')
+
+    // --- The picker over it -------------------------------------------------
+    await page.getByRole('button', { name: 'Image', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByRole('option')).toHaveCount(1)
+    await settle(picker)
+    await audit('the image picker')
+
+    // --- The description popover, over the picture the picker put in --------
+    await picker.getByRole('option', { name: 'one.png' }).click()
+    await picker.getByRole('button', { name: 'Choose' }).click()
+    await expect(picker).toBeHidden()
+    await surface.getByRole('img', { name: 'A dot' }).click()
+    await page.getByRole('button', { name: 'Image description' }).click()
+    const popover = page.locator('[data-slot="popover-content"]')
+    await expect(popover.getByLabel('Alt text')).toBeVisible()
+    await settle(popover)
+    await audit('the description popover')
+
+    // --- And the whole width, with the aside hidden inside the page ---------
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
+    await page.getByRole('button', { name: 'Expand' }).click()
+    await expect(page.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await settle(page.getByRole('toolbar', { name: 'Formatting' }))
+    await audit('the expanded layout')
   })
 
   /**
