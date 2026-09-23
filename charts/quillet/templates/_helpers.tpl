@@ -176,6 +176,8 @@ WEBHOOK_ALLOW_PRIVATE_NETWORKS: {{ ternary "1" "0" .Values.config.webhookAllowPr
 WEBHOOK_TIMEOUT_MS: {{ .Values.config.webhookTimeoutMs | quote }}
 WEBHOOK_RATE_LIMIT: {{ .Values.config.webhookRateLimit | quote }}
 WEBHOOK_WORKER: {{ ternary "1" "0" .Values.config.webhookWorker | quote }}
+PROMOTION_RATE_LIMIT: {{ .Values.config.promotionRateLimit | quote }}
+PROMOTION_RATE_LIMIT_WINDOW_MS: {{ .Values.config.promotionRateLimitWindowMs | quote }}
 {{- end }}
 
 {{/*

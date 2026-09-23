@@ -18,7 +18,7 @@ import {
 } from '../environments/schemas/environment.schema'
 import { KeysController } from '../keys/keys.controller'
 import { KeysModule } from '../keys/keys.module'
-import { PromotionModule } from '../promotion/promotion.module'
+import { Promotion, PromotionSchema } from '../promotion/schemas/promotion.schema'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
@@ -53,10 +53,6 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     // outbox, and `EnvironmentDeletionService`, which raises
     // `environment.deleted`. The core module imports nothing back.
     WebhooksCoreModule,
-    // For the `Promotion` model: `EnvironmentDeletionService` drops the records
-    // of a promotion into the environment it removes (R11), inside that
-    // deletion's own transaction.
-    PromotionModule,
     MongooseModule.forFeature([
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },
@@ -67,6 +63,13 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Document.name, schema: DocumentSchema },
       // Written from here in one place only: `EnvironmentDeletionService`.
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
+      // `EnvironmentDeletionService` drops the records of a promotion into the
+      // environment it removes (R11), inside that deletion's own transaction.
+      // Registered here rather than imported from `PromotionModule`: that
+      // module needs `EnvironmentsService` and `ProjectRoleGuard` from this
+      // one, and a module that imported it back would be a cycle Nest resolves
+      // only with `forwardRef`.
+      { name: Promotion.name, schema: PromotionSchema },
     ]),
   ],
   controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],

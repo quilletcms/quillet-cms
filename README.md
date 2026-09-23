@@ -2305,6 +2305,8 @@ the two in step.
 | `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
 | `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                     |
 | `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
+| `PROMOTION_RATE_LIMIT`                  | `60`    | Compares, promotions and clones per actor per window — one budget across the three, counted per person or per key.                                       |
+| `PROMOTION_RATE_LIMIT_WINDOW_MS`        | `60000` | Length of that window.                                                                                                                                   |
 | `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
 | `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
 | `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                             |

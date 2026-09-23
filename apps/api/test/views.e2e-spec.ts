@@ -24,6 +24,7 @@ import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
+import { compareResponseSchema } from '../src/promotion/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
@@ -42,6 +43,7 @@ import {
   delivery,
   docs,
   previewTokens,
+  promotion,
   registerAndLogin,
   sync,
   webhooks,
@@ -326,6 +328,24 @@ describe('the documented response shapes', () => {
     })
     expect(compared.status).toBe(200)
     expectMatches(diffResponseSchema, compared.body)
+  })
+
+  it('answers compare as `CompareResponse` and `CompareItem` describe', async () => {
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', owner.cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+
+    const report = await promotion(app, owner.cookie, project.slug, 'prod').compare({
+      from: 'staging',
+      scope: [{ prefix: 'docs/' }],
+    })
+    expect(report.status).toBe(200)
+    // Every row this project holds in `prod` and `staging` does not: a page
+    // with `items: []` would check half the shape.
+    expect(report.body.items.length).toBeGreaterThan(0)
+    expectMatches(compareResponseSchema, report.body)
   })
 
   it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {
