@@ -39,6 +39,10 @@ export const WEBHOOK_TIMEOUT_MS_DEFAULT = 10_000
 /** Deliveries per minute per subscription before the rest wait (§7.3). */
 export const WEBHOOK_RATE_LIMIT_DEFAULT = 60
 
+/** Compares, promotions and clones one actor may ask for per window (§10). */
+export const PROMOTION_RATE_LIMIT_DEFAULT = 60
+export const PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000
+
 /**
  * What an upload may sniff as, by default (§5.2).
  *
@@ -305,6 +309,15 @@ const shape = z.object({
   // `0` keeps this process from running the delivery loop: the e2e suites,
   // which drive delivery by hand, and a future dedicated worker deployment.
   WEBHOOK_WORKER: flag('1'),
+  // Sixty a minute lets the dashboard drain a 20 000-document report (40 pages)
+  // and promote it (40 chunks) in one sitting, and stops a key from turning
+  // promote into a write loop (§10).
+  PROMOTION_RATE_LIMIT: z.coerce.number().int().positive().default(PROMOTION_RATE_LIMIT_DEFAULT),
+  PROMOTION_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT),
 })
 
 /** What an `s3` backend cannot be configured without. */
@@ -383,6 +396,9 @@ export type AppConfig = {
   keyVerifyConcurrency: number
   deliveryRateLimit: number
   deliveryRateLimitWindowMs: number
+  /** One budget per actor across compare, promote and clone (§10). */
+  promotionRateLimit: number
+  promotionRateLimitWindowMs: number
   jsonBodyLimit: string
   /** The import route's own ceiling, in bytes. Every other route uses `jsonBodyLimit`. */
   importMaxBytes: number
@@ -513,6 +529,8 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     keyVerifyConcurrency: v.KEY_VERIFY_CONCURRENCY,
     deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
+    promotionRateLimit: v.PROMOTION_RATE_LIMIT,
+    promotionRateLimitWindowMs: v.PROMOTION_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,
     importMaxBytes: v.IMPORT_MAX_BYTES,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,

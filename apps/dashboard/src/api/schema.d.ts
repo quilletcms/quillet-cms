@@ -414,6 +414,26 @@ export interface paths {
         patch: operations["environments.update"];
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare two environments
+         * @description A read-only report of how this environment stands against another, folder by folder and locale by locale. The environment in the path is the **target** — the one a later promotion would write into — and `from` names the source. Needs only `content:read`: running it twice answers the same report.
+         */
+        post: operations["promotion.compare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/documents": {
         parameters: {
             query?: never;
@@ -1376,6 +1396,35 @@ export interface components {
             /** @enum {string} */
             status: "created" | "updated" | "unchanged" | "deleted" | "not-found";
             version: number | null;
+        };
+        /** @description How one document stands in the target against the source: the two heads, and what a promotion of it would do. */
+        CompareItem: {
+            key: string;
+            locale: string;
+            /** @enum {string} */
+            status: "added" | "changed" | "unchanged" | "removed";
+            type: string;
+            targetType: string | null;
+            title: string | null;
+            sourceVersion: number | null;
+            sourceHash: string | null;
+            targetVersion: number | null;
+            targetHash: string | null;
+            metadataDiffers: boolean;
+            missingRefs: string[];
+        };
+        /** @description A page of a comparison between two environments. */
+        CompareResponse: {
+            from: string;
+            to: string;
+            summary: {
+                added: number;
+                changed: number;
+                removed: number;
+                unchanged: number;
+            } | null;
+            items: components["schemas"]["CompareItem"][];
+            nextCursor: string | null;
         };
         /** @description Two writers reached the same document at once and this one lost every attempt it was allowed. Nothing is broken: read again and retry. */
         Conflict: {
@@ -4138,6 +4187,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "promotion.compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                    scope: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
+                    /** @default 200 */
+                    limit?: number;
+                    /** @default null */
+                    cursor?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description One page of the report, newest scope first, with a summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
                 };
             };
             /** @description Something went wrong on our side. */

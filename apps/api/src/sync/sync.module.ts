@@ -30,5 +30,9 @@ import { SyncService } from './sync.service'
   imports: [AuthModule, KeysModule, ProjectsModule, DocumentsModule, WebhooksCoreModule],
   controllers: [SyncController],
   providers: [SyncService, SyncQueryService, EnvironmentParamGuard],
+  // The one thing another slice reads from here: `PromotionModule`'s compare
+  // is the CLI's compare over two environments rather than two machines, and
+  // both must cover exactly the same rows (§4.5).
+  exports: [SyncQueryService],
 })
 export class SyncModule {}

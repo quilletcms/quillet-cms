@@ -66,6 +66,7 @@ import {
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
 import { previewTokenViewSchema } from '../preview/views.schema'
+import { compareItemSchema, compareResponseSchema } from '../promotion/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
@@ -116,6 +117,8 @@ export const RESPONSE_VIEWS = {
   AuthOptionsView: authOptionsViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
+  CompareItem: compareItemSchema,
+  CompareResponse: compareResponseSchema,
   CreatedWebhookView: createdWebhookViewSchema,
   DeliveryAttempt: deliveryAttemptSchema,
   DeliveryDetailView: deliveryDetailViewSchema,

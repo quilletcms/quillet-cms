@@ -134,6 +134,11 @@ config:
   assetUploadRateLimit: 60
   assetUploadRateLimitWindowMs: 60000
 
+  # Compares, promotions and clones per actor per window — one budget across
+  # the three, so a key that has spent its compares cannot go on promoting.
+  promotionRateLimit: 60
+  promotionRateLimitWindowMs: 60000
+
 # Sign in with a provider. Each is off unless enabled, and then needs its client
 # id and its allow-list here and its client secret in `secret` or in
 # `existingSecret`. Register the client with the callback URL

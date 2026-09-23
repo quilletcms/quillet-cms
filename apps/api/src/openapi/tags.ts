@@ -32,6 +32,12 @@ export const TAGS = [
   { name: 'publishing', description: 'Deciding what the delivery API serves.' },
   { name: 'sync', description: 'Comparing and pushing a working copy — the routes the CLI calls.' },
   {
+    name: 'promotion',
+    description:
+      'Comparing two environments, copying a chosen subset from one into the other, and ' +
+      'the record of every promotion that committed.',
+  },
+  {
     name: 'import',
     description: 'Restoring a project archive: stage the metadata, upload the bytes, commit.',
   },
