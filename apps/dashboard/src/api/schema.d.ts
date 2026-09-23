@@ -377,7 +377,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created.
+         * @description Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created. `cloneFrom` names another environment of this project to start from: every document that is **published** there is copied in as version 1, already published here, and `includeDrafts` copies the draft head too — as a second version where it differs, and as the only version for a document that was never published. `includeDrafts` without `cloneFrom` is refused. A clone copies content and nothing else: `previewUrl` is per environment and is never copied, a translation’s review is not carried over, and the schema binding, references, assets and preview of every row are derived again from the body that landed. The environment appears only once the copy is complete, and a clone that fails leaves nothing behind. It shares the promotion rate limit, and it is recorded in this environment’s promotion trail as a `clone`.
          */
         post: operations["environments.create"];
         delete?: never;
@@ -4076,6 +4076,9 @@ export interface operations {
                 "application/json": {
                     key: string;
                     name: string;
+                    cloneFrom?: string;
+                    /** @default false */
+                    includeDrafts?: boolean;
                 };
             };
         };
@@ -4123,6 +4126,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
                 };
             };
             /** @description Something went wrong on our side. */

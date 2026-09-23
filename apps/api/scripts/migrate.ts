@@ -92,6 +92,63 @@ export async function warnReservedEnvironments(
   })
 }
 
+/** Content found under an `envId` no environment has, as one line of output. */
+export type OrphanReport = {
+  project: string
+  /** The id the rows were written under. There is no key: nothing names it. */
+  envId: string
+  documents: number
+  versions: number
+}
+
+/**
+ * Rows written under an `envId` no environment has.
+ *
+ * What a crashed clone can leave behind between a chunk and its clean-up (§6.2,
+ * R10). A **warning**, never a delete: the job reports so an operator can
+ * decide, and there is no sweep anywhere that would remove them — the clone's
+ * own compensating `deleteMany` is the cleanup, and this is what says when it
+ * did not run.
+ *
+ * It covers the orphaned *versions* too, and by construction rather than by a
+ * second query: a clone writes its `promotions` record in the same transaction
+ * as the environment row, so a version whose `origin.promotionId` names no
+ * record is a version under an environment that was never inserted — one of
+ * these very rows.
+ *
+ * One `distinct` per project rather than one over the collection, so the scan
+ * is a prefix of `{ projectId, envId, key, locale }` rather than a walk of all
+ * the content there is.
+ */
+export async function warnOrphanEnvironments(connection: Connection): Promise<OrphanReport[]> {
+  const reports: OrphanReport[] = []
+  const projects = await connection.models.Project.find()
+    .select({ slug: 1 })
+    .lean<{ _id: Types.ObjectId; slug: string }[]>()
+    .exec()
+  for (const project of projects) {
+    const used = (await connection.models.Document.distinct('envId', {
+      projectId: project._id,
+    })) as Types.ObjectId[]
+    if (used.length === 0) continue
+    const known = await connection.models.Environment.find({ _id: { $in: used } })
+      .select({ _id: 1 })
+      .lean<{ _id: Types.ObjectId }[]>()
+      .exec()
+    const exists = new Set(known.map((environment) => String(environment._id)))
+    for (const envId of used) {
+      if (exists.has(String(envId))) continue
+      reports.push({
+        project: project.slug,
+        envId: String(envId),
+        documents: await connection.models.Document.countDocuments({ envId }),
+        versions: await connection.models.DocumentVersion.countDocuments({ envId }),
+      })
+    }
+  }
+  return reports
+}
+
 /** What one environment's back-fill did, as one line of the job's output. */
 export type BoundSchemaReport = {
   project: string
@@ -421,6 +478,12 @@ async function migrate(): Promise<void> {
     // has no rename.
     for (const shadowed of await warnReservedEnvironments(connection)) {
       process.stdout.write(`${JSON.stringify({ event: 'environment.reserved', ...shadowed })}\n`)
+    }
+    // Beside the reserved-key warning and for the same reason: a report, not a
+    // failure and not a delete. A deploy must not be stopped over rows the job
+    // is not allowed to remove, and nothing else removes them either (R10).
+    for (const orphan of await warnOrphanEnvironments(connection)) {
+      process.stdout.write(`${JSON.stringify({ event: 'environment.orphaned', ...orphan })}\n`)
     }
     // After the indexes, because it writes: a back-fill that ran before the
     // unique index was built would be a back-fill over rows the index has not

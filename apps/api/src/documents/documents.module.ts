@@ -11,6 +11,7 @@ import { SchemasModule } from '../schemas/schemas.module'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { DocumentsController } from './documents.controller'
 import { DocumentsQueryService } from './documents-query.service'
+import { DerivedFieldsService } from './derived-fields'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
@@ -72,6 +73,7 @@ import { WorkQueueService } from './work-queue.service'
   controllers: [DocumentsController, PublishingController, SchemasController],
   providers: [
     FoldersService,
+    DerivedFieldsService,
     DocumentsService,
     DocumentsQueryService,
     PublishImpactService,
@@ -84,6 +86,9 @@ import { WorkQueueService } from './work-queue.service'
   ],
   exports: [
     FoldersService,
+    // The five fields a body has to be read a second way to get, shared by the
+    // import's restore and the clone (R7).
+    DerivedFieldsService,
     DocumentsService,
     DocumentsQueryService,
     PublishingService,

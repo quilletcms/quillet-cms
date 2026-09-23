@@ -1,7 +1,18 @@
-import { Body, Controller, Delete, Get, Patch, Post, Req, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Patch,
+  Post,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
+import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { EnvironmentParamGuard, environmentOf } from '../documents/environment-param'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
@@ -9,6 +20,8 @@ import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
+import { CloneService } from '../promotion/clone.service'
+import { CloneRateLimitGuard } from '../promotion/promotion-rate-limit.guard'
 import { EnvironmentDeletionService } from './environment-deletion.service'
 import { environmentKey, environmentName } from './environment-key'
 import { EnvironmentsService } from './environments.service'
@@ -22,16 +35,27 @@ import {
 } from './views'
 
 /**
- * The key and the name, from the one module that defines them.
+ * The key and the name, from the one module that defines them — and what the
+ * environment starts with (§6).
  *
  * `POST /projects` writes environments too, and a rule that lived here would
  * be a rule that route had to copy — so a key this one refuses is a key that
  * one refuses, by construction rather than by review.
  */
-const createEnvironmentSchema = z.object({
-  key: environmentKey,
-  name: environmentName,
-})
+const createEnvironmentSchema = z
+  .object({
+    key: environmentKey,
+    name: environmentName,
+    /** The key of an environment in this project; absent creates it empty. */
+    cloneFrom: z.string('Name the environment to clone.').optional(),
+    includeDrafts: z.boolean('Choose yes or no.').optional().default(false),
+  })
+  // There is no second route, because a cloned environment is created the way
+  // any environment is and the difference is what it starts with (§6).
+  .refine((body) => body.cloneFrom !== undefined || !body.includeDrafts, {
+    path: ['includeDrafts'],
+    message: 'Choose an environment to clone first.',
+  })
 
 /**
  * What may be changed about an environment that exists (§5).
@@ -52,6 +76,7 @@ export class EnvironmentsController {
   constructor(
     private readonly environments: EnvironmentsService,
     private readonly deletion: EnvironmentDeletionService,
+    private readonly cloning: CloneService,
   ) {}
 
   @Get()
@@ -77,20 +102,36 @@ export class EnvironmentsController {
    */
   @Post()
   @RequireRole('owner')
+  // The promotion budget, and only when this call is a clone: a clone is a
+  // promotion seen from another angle and shares its allowance (§10), while
+  // creating an empty environment writes one row and has never been limited.
+  @UseGuards(CloneRateLimitGuard)
   @ApiRoute({
     id: 'environments.create',
     summary: 'Create an environment',
     description:
       'Owners only. An environment is part of the project’s shape rather than its ' +
       'content, and every one of them is another copy for editors to keep in step. ' +
-      'Never the default — that is decided when the project is created.',
+      'Never the default — that is decided when the project is created. ' +
+      '`cloneFrom` names another environment of this project to start from: every ' +
+      'document that is **published** there is copied in as version 1, already ' +
+      'published here, and `includeDrafts` copies the draft head too — as a second ' +
+      'version where it differs, and as the only version for a document that was ' +
+      'never published. `includeDrafts` without `cloneFrom` is refused. A clone ' +
+      'copies content and nothing else: `previewUrl` is per environment and is ' +
+      'never copied, a translation’s review is not carried over, and the schema ' +
+      'binding, references, assets and preview of every row are derived again from ' +
+      'the body that landed. The environment appears only once the copy is ' +
+      'complete, and a clone that fails leaves nothing behind. It shares the ' +
+      'promotion rate limit, and it is recorded in this environment’s promotion ' +
+      'trail as a `clone`.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: createEnvironmentSchema,
     status: 201,
     response: view('EnvironmentView'),
     responseDescription: 'The environment that was created.',
-    errors: ['forbidden', 'notFound', 'validation'],
+    errors: ['forbidden', 'notFound', 'rateLimited', 'validation'],
   })
   async create(@Req() req: Request, @Body() body: unknown): Promise<EnvironmentView> {
     const parsed = createEnvironmentSchema.safeParse(body)
@@ -100,12 +141,23 @@ export class EnvironmentsController {
         'Could not create the environment.',
       )
     }
-    const created = await this.environments.create(
-      projectOf(req)._id.toString(),
-      parsed.data.key,
-      parsed.data.name,
+    const project = projectOf(req)
+    const { key, name, cloneFrom, includeDrafts } = parsed.data
+    if (cloneFrom === undefined) {
+      return toEnvironmentView(await this.environments.create(project._id.toString(), key, name))
+    }
+    // Unreachable behind `ActorGuard`; a 401 rather than a crash if the route
+    // ever loses it in a refactor, exactly as `contextOf` does it.
+    const actor = req.actor
+    if (!actor) throw new UnauthorizedException(NOT_SIGNED_IN)
+    const source = await this.cloning.resolveSource(project._id.toString(), cloneFrom)
+    return toEnvironmentView(
+      await this.cloning.clone({ project, actor, role: req.membership?.role ?? null }, source, {
+        key,
+        name,
+        includeDrafts,
+      }),
     )
-    return toEnvironmentView(created)
   }
 
   /**
