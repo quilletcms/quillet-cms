@@ -801,6 +801,80 @@ The default environment key is `prod` now
 environments its owner asked for. Every sentence in §9 that reads `main` or
 `staging` interpolates the environment's key; the examples above are examples.
 
+### R18 — §9.5's "stopped at" example cannot happen, and the sentence is what stands
+
+"Stopped at chunk 3 of 4. 1 000 documents were promoted; 200 were not."
+describes 1 200 entries in four chunks, which chunks of 500 cannot produce. The
+**sentence** is the contract and its numbers are interpolated; the example is
+corrected to a run that can exist — 1 200 entries, chunks of 500/500/200, the
+third refused: "Stopped at chunk 3 of 3. 1 000 documents were promoted; 200
+were not."
+
+### R19 — The confirmation closes as the run starts, not as it ends
+
+A modal is `aria-hidden` over everything it covers, so the progressbar and the
+result list cannot be drawn behind one that is still open. The dialog therefore
+closes the moment Promote is pressed, and the run reports on the page. A
+refusal that arrives while it is still open goes in its `error` (R13/R28);
+every refusal after it closes is §9.6's, on the banner or on the row. In
+practice the dialog closes first, so its `error` is unreachable from this
+screen and is not wired.
+
+### R20 — "3 will be added and 10 changed" counts the unchanged rows among the changed
+
+A selected `unchanged` row still becomes a version in the target, so the
+dialog's two numbers are *added* and *everything else that is not a deletion*.
+The sentence is about what lands, not about what the compare called it.
+
+### R21 — The deletions a confirmation names stop where `nameKeys` stops
+
+"deletions named in full up to five, 'and N more' past that" is
+`errors.ts`' `nameKeys` — the rule the in-use refusals already name their
+referrers by. One rule and two callers, so the two places in the dashboard that
+name-some-then-count stop at the same place.
+
+### R22 — A 422's field path is shown without its `entries.N.` prefix
+
+§9.6 places each sentence on the row it is about, and the row already says
+which entry it is. What goes in mono beside it is the path *inside the body* —
+`content.title`, not `entries.0.content.title`.
+
+### R23 — The two refusal envelopes are keyed as §5.4 spells them, and the dashboard depends on it
+
+`batch_forbidden`'s `fields` are keyed by **document key** (`landing/hero`),
+never by the entry's position — that is what lets §9.6 list the keys with a
+reason under each. `base_mismatch`'s conflicts are
+`{ key, locale, remoteVersion, remoteHash }`; `remoteVersion` is exactly what
+§9.6's "Changed in `<to>`" mark shows, so a client that cannot read it cannot
+draw the mark.
+
+### R24 — "Compare again" is derived, and it keeps what the run did until the new report lands
+
+"Re-apply the selection to rows whose `targetHash` is unchanged" is a statement
+about two reports. The hashes of the report being replaced are remembered and
+the selection is filtered against the new one **at render**: pruning it when
+the refetch lands would be `setState` inside an effect, which this dashboard
+refuses, and would have no answer for the window while the refetch is in
+flight. For the same reason the results and the "Stopped at chunk N of M"
+banner stay on screen until the fresh report actually arrives — they are the
+only record that some of the run's transactions committed, and a screen that
+wiped them on the click would take that record away before it had anything to
+put in its place.
+
+### R25 — A promotion record's timestamp is rendered in UTC
+
+`12 Sep 2026, 09:14` is formatted from the record's instant in UTC, from a
+month table rather than through a locale: `en-GB` renders September as "Sept"
+and nothing else short, and a locale-dependent format would make one audit row
+read two ways on two machines. The exact instant is on the `<time>` element's
+`dateTime` and `title`, as every other timestamp in this dashboard carries it.
+
+### R26 — A recent-promotions row omits the counts that are zero
+
+"3 added, 10 changed, 1 deleted" names only the counts that happened; a record
+that changed nothing reads "nothing changed". A row that spelled out every zero
+would be four fifths noise on the promotions people actually look at.
+
 ### Not changed by this re-validation
 
 - The transaction boundary of §5.2 (validate → read source → folder policy →
