@@ -66,7 +66,12 @@ import {
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
 import { previewTokenViewSchema } from '../preview/views.schema'
-import { compareItemSchema, compareResponseSchema } from '../promotion/views.schema'
+import {
+  compareItemSchema,
+  compareResponseSchema,
+  promoteResponseSchema,
+  promoteResultSchema,
+} from '../promotion/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
@@ -158,6 +163,8 @@ export const RESPONSE_VIEWS = {
   PreviewTokenView: previewTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
+  PromoteResponse: promoteResponseSchema,
+  PromoteResult: promoteResultSchema,
   PublishBlocker: publishBlockerSchema,
   PublishImpactView: publishImpactViewSchema,
   PublishResponse: publishResponseSchema,

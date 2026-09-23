@@ -502,6 +502,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote documents from another environment
+         * @description Copies the named documents from `from` into this environment in one transaction: the source’s current head becomes a new draft here, a key the source no longer has is deleted here, and `publish: true` makes them live in the same transaction. Every entry is guarded by the target head the caller last saw. Nothing is applied on any refusal.
+         */
+        post: operations["promotion.promote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/publish": {
         parameters: {
             query?: never;
@@ -2023,6 +2043,21 @@ export interface components {
             /** @enum {string|null} */
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
+        };
+        /** @description What a promotion applied, in the order it was asked for. */
+        PromoteResponse: {
+            promotion: string;
+            results: components["schemas"]["PromoteResult"][];
+        };
+        /** @description What one entry of a promotion did in the target. */
+        PromoteResult: {
+            key: string;
+            locale: string;
+            /** @enum {string} */
+            status: "created" | "updated" | "unchanged" | "deleted" | "not-found";
+            version: number | null;
+            /** @enum {string|null} */
+            publishStatus: "published" | "unchanged" | null;
         };
         /** @description One entry of `problems`, taken apart: `path` is the field the refusal is reported at, `message` is the sentence, and `target` is the key of the document the refusal is about — `null` when it is about this body alone, such as a field the schema requires and the body does not hold. */
         PublishBlocker: {
@@ -4731,6 +4766,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "promotion.promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                    scope?: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
+                    entries: {
+                        key: string;
+                        locale?: string;
+                        baseHash?: string | null;
+                        sourceHash?: string | null;
+                    }[];
+                    /** @default false */
+                    publish?: boolean;
+                    message?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What each entry did, in the order it was asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: either the actor may not use this route at all, or it named documents in folders it may not change — the second names every one. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"] | components["schemas"]["ForbiddenBatch"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A lost race (`conflict` — retry as you are), a stale base (`base_mismatch` — pull first), or a deletion of something still referenced (`in_use` — nothing was applied); the body says which. One key rather than three, because a route documents one body per status and these three share 409. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["BaseMismatch"] | components["schemas"]["InUse"];
+                };
+            };
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadTooLarge"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
                 };
             };
         };

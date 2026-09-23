@@ -1,17 +1,56 @@
-import { ForbiddenException, Injectable } from '@nestjs/common'
-import { FieldValidationException } from '../common/errors/field-error'
+import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
+import { actorRef } from '../auth/actor'
+import { BaseMismatchException, type BaseConflict } from '../common/errors/base-mismatch'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
-import { identityOf } from '../documents/key.util'
+import {
+  announceSchema,
+  announceSearchable,
+  announceSettings,
+  DocumentsService,
+  isLostRace,
+  MAX_ATTEMPTS,
+  type LocaleBases,
+  type SourceHead,
+  type UpsertInput,
+  type WriteOutcome,
+} from '../documents/documents.service'
+import {
+  FOLDER_DEFAULTS,
+  FoldersService,
+  type EffectiveFolderSettings,
+} from '../documents/folders.service'
+import { identityOf, type ParsedKey } from '../documents/key.util'
+import { parseRequestKey, resolveLocale } from '../documents/inputs'
+import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
+import { checkMayWriteAll } from '../documents/sync-source'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
-import { parseScope, type SyncScope } from '../sync/inputs'
+import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
+import {
+  collectFields,
+  inScope,
+  OUTSIDE_LOCALES,
+  OUTSIDE_PREFIXES,
+  parseScope,
+  reindexed,
+  underAnyPrefix,
+  type SyncScope,
+} from '../sync/inputs'
 import { SyncQueryService } from '../sync/sync-query.service'
+import type { ContentItem, DeletedItem } from '../webhooks/events'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import {
   classifyHead,
   decodeCursor,
   encodeCursor,
   metadataDiffers,
   missingRefsOf,
+  promotionOrder,
   type ComparePosition,
   type CompareStatus,
   type HeadFacts,
@@ -19,19 +58,100 @@ import {
 import {
   BAD_CURSOR,
   COULD_NOT_COMPARE,
+  COULD_NOT_PROMOTE,
+  DUPLICATE_PROMOTION_ENTRY,
   MAX_SCOPE_DOCUMENTS,
   NO_SUCH_ENVIRONMENT,
+  PROMOTION_BASE_MOVED,
+  PROMOTION_RACE_LOST,
   SAME_ENVIRONMENT,
   type CompareInput,
+  type PromoteInput,
 } from './inputs'
 import { sourceContextOf } from './promotion-source'
-import type { CompareItemView, CompareResponse, CompareSummary } from './views'
+import { Promotion, type PromotionDocument } from './schemas/promotion.schema'
+import type {
+  CompareItemView,
+  CompareResponse,
+  CompareSummary,
+  PromoteResponse,
+  PromoteResultView,
+} from './views'
+
+/**
+ * One entry, settled: what the source holds decides whether it is a write.
+ *
+ * Nothing here says what to do — that is read from the source inside the
+ * transaction — so an entry is a key, a locale, the two bases it claims, and
+ * where in the request it came from.
+ */
+type PreparedEntry = {
+  parsed: ParsedKey
+  locale: string
+  /** The target head this entry claims; `undefined` is a `--force`. */
+  base: string | null | undefined
+  /** The source head this entry claims (§8.7); `undefined` is "whatever it holds". */
+  sourceBase: string | null | undefined
+  /** Its position in the request, so the response keeps request order. */
+  index: number
+}
+
+/** What one committed promotion produced, for the announcement and the response. */
+type AppliedPromotion = {
+  promotionId: Types.ObjectId
+  results: PromoteResultView[]
+  /** `key@locale` of every entry whose write put a published document back. */
+  revived: Set<string>
+  /** `key@locale` of every entry whose own `searchable` moved (R16). */
+  searchableMoved: Set<string>
+  /** Every entry this call made live, for §5.5's events; empty without `publish`. */
+  published: PublishChangedEvent[]
+  /** Every schema key this call made live, for the `SCHEMA_CHANGED` after it. */
+  publishedSchemas: string[]
+  enqueued: number
+}
+
+/**
+ * A 403 that names every entry it refused — the push's own, for its reason.
+ *
+ * `ForbiddenException` carries one message, which is the right shape for one
+ * document and the wrong shape for a selection: somebody told about the first
+ * of six folders they may not write would need six promotions to learn what
+ * their release is actually blocked on.
+ */
+class BatchForbiddenException extends HttpException {
+  constructor(fields: FieldErrors, message: string) {
+    super({ error: 'batch_forbidden', message, fields }, HttpStatus.FORBIDDEN)
+  }
+}
+
+/** The heading a 403 from a promotion carries, above the per-key reasons. */
+const REFUSED = 'Some of these documents are in folders this actor may not change.'
+
+/**
+ * `noSuchSchema`'s sentence, read backwards to recover the name in it.
+ *
+ * The save says "This project has no schema named "hero"." from two different
+ * places — the binding check and the validation — and only one of them knows
+ * the name from the entry. Matching the sentence catches both and names the
+ * schema that is actually missing, which is the whole point of re-wording it.
+ */
+const NO_SUCH_SCHEMA = /^This project has no schema named "(.+)"\.$/
+
+/** The type a save refuses a change away from, out of its own sentence. */
+const TARGET_TYPE = /^This document is (\w+)\./
 
 @Injectable()
 export class PromotionService {
   constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @InjectModel(Promotion.name) private readonly promotions: Model<PromotionDocument>,
     private readonly environments: EnvironmentsService,
     private readonly queries: SyncQueryService,
+    private readonly documents: DocumentsService,
+    private readonly folders: FoldersService,
+    private readonly events: EventEmitter2,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -90,6 +210,606 @@ export class PromotionService {
       items,
       nextCursor,
     }
+  }
+
+  /**
+   * Applies a chosen subset of a compare to the target, or none of it (§5).
+   *
+   * `SyncService.bulk`'s stages, in the same order and for the same reasons,
+   * with one addition: the **source is read inside the transaction**, so what
+   * lands is what the source held at the moment the promotion ran. An entry
+   * whose source is absent becomes a deletion; every other entry becomes a
+   * write of the source's type, body and metadata.
+   *
+   * A promotion of four hundred pages that half-landed would leave the target
+   * in a state nobody asked for and no report describes, which is why every
+   * refusal below refuses the whole call.
+   */
+  async promote(ctx: ContentContext, input: PromoteInput): Promise<PromoteResponse> {
+    const scope = input.scope ? parseScope(ctx.project, input.scope, COULD_NOT_PROMOTE) : null
+    const source = await this.resolveSource(ctx, input.from, COULD_NOT_PROMOTE)
+    // Before a row of either environment is read, exactly as compare does it: a
+    // key bound to the target may not read the source (§10).
+    this.assertMayReadSource(ctx, source)
+    const sourceCtx = sourceContextOf(ctx, source)
+    const entries = this.prepareEntries(ctx, input, scope)
+    const message = input.message ?? `Promoted from ${source.key}`
+
+    // One folder read for the whole set, writes and deletions alike, before the
+    // transaction opens — so a set the actor may not apply changes nothing.
+    const { settings, refused } = await checkMayWriteAll(
+      this.folders,
+      ctx,
+      entries.map((entry) => entry.parsed),
+    )
+    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, REFUSED)
+
+    // The push's bounded loop, for the push's reason: two writers appending to
+    // one document collide on the unique `(documentId, number)` index, which
+    // carries no transient label and comes straight back out.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        // One schema cache per attempt, not per call: a retry re-runs the whole
+        // transaction against a tree somebody else has moved.
+        const applied = await this.applyPromotion(
+          ctx,
+          sourceCtx,
+          entries,
+          settings,
+          newSchemaBatchCache(),
+          { publish: input.publish, message, scope },
+        )
+        // After the commit, beside the events, exactly as a push does it.
+        if (applied.enqueued > 0) this.outbox.wake()
+        await this.announce(ctx, applied)
+        return { promotion: applied.promotionId.toString(), results: applied.results }
+      } catch (err) {
+        if (!isLostRace(err)) throw err
+        if (attempt < MAX_ATTEMPTS) continue
+        throw new WriteConflictException(PROMOTION_RACE_LOST)
+      }
+    }
+  }
+
+  /**
+   * Every entry validated, and all the failures reported together (§5.2 step 1).
+   *
+   * The mistakes a caller fixes in a form, heard about one call at a time, are
+   * the slowest possible way to fix a selection — so the key grammar, the
+   * locale, the duplicates and the scope are all checked before any of them is
+   * refused.
+   */
+  private prepareEntries(
+    ctx: ContentContext,
+    input: PromoteInput,
+    scope: SyncScope[] | null,
+  ): PreparedEntry[] {
+    const fields: FieldErrors = {}
+    const seen = new Set<string>()
+    const prepared: PreparedEntry[] = []
+
+    input.entries.forEach((entry, index) => {
+      const at = `entries.${index}`
+      const parsed = collectFields(fields, at, () => parseRequestKey(entry.key, COULD_NOT_PROMOTE))
+      const locale = collectFields(fields, at, () =>
+        resolveLocale(ctx.project, entry.locale, COULD_NOT_PROMOTE),
+      )
+      if (!parsed || locale === undefined) return
+
+      const identity = identityOf(parsed.key, locale)
+      if (seen.has(identity)) {
+        fields[`${at}.key`] = DUPLICATE_PROMOTION_ENTRY
+        return
+      }
+      seen.add(identity)
+
+      if (scope && !inScope(scope, parsed.key, locale)) {
+        // Which half of the scope refused it, so the sentence is actionable: a
+        // folder that is not named at all and a locale that is not are two
+        // different things to fix.
+        const underFolder = underAnyPrefix(scope, parsed.key)
+        fields[`${at}.${underFolder ? 'locale' : 'key'}`] = underFolder
+          ? OUTSIDE_LOCALES
+          : OUTSIDE_PREFIXES
+        return
+      }
+
+      prepared.push({ parsed, locale, base: entry.baseHash, sourceBase: entry.sourceHash, index })
+    })
+
+    if (Object.keys(fields).length > 0) {
+      throw new FieldValidationException(fields, COULD_NOT_PROMOTE)
+    }
+    return prepared
+  }
+
+  /**
+   * One attempt: a fresh session, one transaction, all of it (§5.2).
+   *
+   * A new session per attempt rather than a reused one, exactly as a push does
+   * — a session that has already ended a transaction is not the thing to start
+   * the next one with — and every accumulator is **reset** inside the callback,
+   * because `withTransaction` runs it again on a transient error and a second
+   * run must not report the first one's results twice nor write its rows twice.
+   */
+  private async applyPromotion(
+    ctx: ContentContext,
+    sourceCtx: ContentContext,
+    entries: PreparedEntry[],
+    settings: Map<string, EffectiveFolderSettings>,
+    schemas: SchemaBatchCache,
+    options: { publish: boolean; message: string; scope: SyncScope[] | null },
+  ): Promise<AppliedPromotion> {
+    const session = await this.connection.startSession()
+    let applied: AppliedPromotion | undefined
+    try {
+      await session.withTransaction(async () => {
+        const now = new Date()
+        const promotionId = new Types.ObjectId()
+        const results = new Array<PromoteResultView>(entries.length)
+        const revived = new Set<string>()
+        const searchableMoved = new Set<string>()
+        // By request index, so a consumer reading the promotion's
+        // `content.published` row reads it in the order the call was written.
+        const revivedAt = new Array<ContentItem | null>(entries.length).fill(null)
+        const deletedItems: DeletedItem[] = []
+        let enqueued = 0
+
+        // The source environment, re-read in the session: one deleted between
+        // the guard and the commit would otherwise read as "absent everywhere"
+        // and turn every entry into a deletion (§8.8).
+        await this.assertSourceStillThere(session, sourceCtx)
+
+        // The source heads for every entry, in this transaction: one `$or` and
+        // one `$in`, as `headsOf` does it.
+        const heads = await this.documents.sourceHeadsOf(
+          session,
+          sourceCtx,
+          entries.map((entry) => ({ key: entry.parsed.key, locale: entry.locale })),
+        )
+        const held = (entry: PreparedEntry): boolean =>
+          heads.has(identityOf(entry.parsed.key, entry.locale))
+        const writes = entries.filter(held)
+        const deletions = entries.filter((entry) => !held(entry))
+
+        // Every base, the target's and the source's, before anything is written.
+        await this.assertBases(session, ctx, entries, heads)
+
+        // The write order of §5.2 step 5, applied to the writes only.
+        const ordered = promotionOrder(
+          writes.map((write) => ({ ...write, key: write.parsed.key })),
+          ctx.project.defaultLocale,
+        )
+        const indexes = ordered.filter((entry) => entry.parsed.isIndex)
+        const rest = ordered.filter((entry) => !entry.parsed.isIndex)
+
+        // Every default-locale body a translation of this promotion could fall
+        // back to, read once and before any of it is applied.
+        const bases = await this.documents.currentBases(
+          session,
+          ctx,
+          ordered
+            .filter((entry) => entry.locale !== ctx.project.defaultLocale)
+            .map((entry) => entry.parsed.key),
+        )
+
+        const apply = async (
+          entry: PreparedEntry,
+          folders: Map<string, EffectiveFolderSettings>,
+        ): Promise<void> => {
+          const head = heads.get(identityOf(entry.parsed.key, entry.locale))
+          // Unreachable: `ordered` is built from the entries that have a head.
+          if (!head) throw new Error('A promoted entry lost its source head.')
+          const outcome = await this.writeOne(
+            session,
+            ctx,
+            entry,
+            head,
+            options.message,
+            sourceCtx.environment.key,
+            promotionId,
+            folders,
+            schemas,
+            bases,
+          )
+          results[entry.index] = outcome.result
+          if (outcome.revived) revived.add(identityOf(entry.parsed.key, entry.locale))
+          if (outcome.searchableMoved) {
+            searchableMoved.add(identityOf(entry.parsed.key, entry.locale))
+          }
+          revivedAt[entry.index] = outcome.revivedItem
+        }
+
+        for (const entry of indexes) await apply(entry, settings)
+
+        // Re-read *inside* the transaction, and only when this call has
+        // actually written a folder index: `settings` was read before the
+        // transaction opened, which is right for the policy question and a
+        // version behind for the binding one.
+        const binding =
+          indexes.length > 0
+            ? await this.bindingSettings(session, ctx, [...rest, ...deletions])
+            : settings
+
+        for (const entry of rest) await apply(entry, binding)
+
+        // Every deletion of the call, guarded together and after the writes: a
+        // page and the component it stops using are promoted in one call, and
+        // the guard has to be looking at the edits above.
+        await this.documents.assertDeletableAll(
+          session,
+          ctx,
+          deletions.map((entry) => ({ key: entry.parsed.key, locale: entry.locale })),
+        )
+        for (const entry of deletions) {
+          const outcome = await this.documents.removeInSession(
+            session,
+            ctx,
+            entry.parsed,
+            entry.locale,
+            binding.get(entry.parsed.key) ?? FOLDER_DEFAULTS,
+          )
+          results[entry.index] = {
+            key: entry.parsed.key,
+            locale: entry.locale,
+            // The second run of an idempotent promotion deletes what is already
+            // gone, so `not-found` is an answer rather than a problem.
+            status: outcome.deleted ? 'deleted' : 'not-found',
+            version: null,
+            publishStatus: null,
+          }
+          if (outcome.deleted) {
+            deletedItems.push({
+              key: entry.parsed.key,
+              locale: entry.locale,
+              wasPublished: outcome.wasPublished,
+            })
+          }
+        }
+
+        // Task 5 inserts the publish step here, before the record.
+        const published: PublishChangedEvent[] = []
+        const publishedSchemas: string[] = []
+
+        // One row per kind for the whole promotion (R1), after the last write
+        // and sharing this transaction's `now`.
+        const revivedItems = revivedAt.filter((item): item is ContentItem => item !== null)
+        if (revivedItems.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.published',
+            occurredAt: now,
+            data: { items: revivedItems },
+          })
+        }
+        if (deletedItems.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.deleted',
+            occurredAt: now,
+            data: { items: deletedItems },
+          })
+        }
+
+        // The record, in the same transaction: a committed promotion has its
+        // record and an aborted one has none (§3.1).
+        await this.promotions.create(
+          [
+            {
+              _id: promotionId,
+              projectId: ctx.project._id,
+              kind: 'promote',
+              fromEnvId: sourceCtx.environment._id,
+              fromKey: sourceCtx.environment.key,
+              toEnvId: ctx.environment._id,
+              toKey: ctx.environment.key,
+              actor: actorRef(ctx.actor),
+              at: now,
+              scope:
+                options.scope?.map((entry) => ({
+                  prefix: entry.prefix,
+                  locales: entry.locales ?? null,
+                })) ?? null,
+              publish: options.publish,
+              message: options.message,
+              counts: countsOf(results),
+              entries: results.map((result) => ({
+                key: result.key,
+                locale: result.locale,
+                status: result.status,
+                version: result.version,
+                published: result.publishStatus === 'published',
+              })),
+            },
+          ],
+          { session, ordered: true },
+        )
+
+        applied = {
+          promotionId,
+          results,
+          revived,
+          searchableMoved,
+          published,
+          publishedSchemas,
+          enqueued,
+        }
+      })
+    } finally {
+      await session.endSession()
+    }
+    // Unreachable: `withTransaction` propagates whatever the callback threw.
+    if (!applied) throw new Error('The promotion transaction committed nothing.')
+    return applied
+  }
+
+  /** The source, still there when the transaction opened (§8.8). */
+  private async assertSourceStillThere(
+    session: ClientSession,
+    sourceCtx: ContentContext,
+  ): Promise<void> {
+    const still = await this.environments.existsInSession(session, sourceCtx.environment._id)
+    if (!still) throw new FieldValidationException({ from: NO_SUCH_ENVIRONMENT }, COULD_NOT_PROMOTE)
+  }
+
+  /**
+   * Every entry that named a base, checked against the head it will be applied
+   * to — inside the transaction, so the check and the write see one snapshot.
+   *
+   * One mismatch refuses the whole call, and every entry is checked before any
+   * of them is refused, so a selection that has fallen behind on six rows
+   * learns about six in one compare. `sourceHash` is checked here too (§8.7):
+   * the dashboard does not send it, and a caller that must copy exactly what it
+   * compared does.
+   */
+  private async assertBases(
+    session: ClientSession,
+    ctx: ContentContext,
+    entries: PreparedEntry[],
+    sourceHeads: Map<string, SourceHead>,
+  ): Promise<void> {
+    const claimed = entries.filter((entry) => entry.base !== undefined)
+    const targetHeads = claimed.length
+      ? await this.documents.headsOf(
+          session,
+          ctx,
+          claimed.map((entry) => ({ key: entry.parsed.key, locale: entry.locale })),
+        )
+      : new Map<string, { version: number; hash: string }>()
+
+    const conflicts: BaseConflict[] = []
+    for (const entry of entries) {
+      const identity = identityOf(entry.parsed.key, entry.locale)
+      if (entry.base !== undefined) {
+        const head = targetHeads.get(identity) ?? null
+        const matches = entry.base === null ? head === null : head?.hash === entry.base
+        if (!matches) {
+          conflicts.push({
+            key: entry.parsed.key,
+            locale: entry.locale,
+            remoteVersion: head?.version ?? null,
+            remoteHash: head?.hash ?? null,
+          })
+          continue
+        }
+      }
+      if (entry.sourceBase !== undefined) {
+        const head = sourceHeads.get(identity) ?? null
+        const matches = entry.sourceBase === null ? head === null : head?.hash === entry.sourceBase
+        if (!matches) {
+          // The source moved between the compare and the promotion. Same code,
+          // same envelope; `remoteHash` names the source's current hash.
+          conflicts.push({
+            key: entry.parsed.key,
+            locale: entry.locale,
+            remoteVersion: head?.version ?? null,
+            remoteHash: head?.hash ?? null,
+          })
+        }
+      }
+    }
+    // Not a lost race, so the retry loop rethrows it untouched and
+    // `withTransaction` aborts: nothing the call had written survives.
+    if (conflicts.length > 0) throw new BaseMismatchException(conflicts, PROMOTION_BASE_MOVED)
+  }
+
+  /** The folder settings, re-read in the session after the `_index` group landed. */
+  private async bindingSettings(
+    session: ClientSession,
+    ctx: ContentContext,
+    entries: { parsed: ParsedKey }[],
+  ): Promise<Map<string, EffectiveFolderSettings>> {
+    if (entries.length === 0) return new Map()
+    return this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      entries.map((entry) => entry.parsed.key),
+      ctx.project.defaultLocale,
+      'current',
+      session,
+    )
+  }
+
+  /**
+   * One entry, written into the target through the ordinary save path.
+   *
+   * `writeInSession` and nothing else: the body is sanitised, hashed,
+   * ref-extracted, asset-extracted (both walks — R6), preview-derived and
+   * binding-stamped by exactly the code a `PUT` uses, so a promoted document is
+   * a saved document in every way but its message and its `origin`.
+   *
+   * Validation happens **in the target** (§2): a body is measured against the
+   * schema in force *there*, because that is where it is about to live. The two
+   * refusals a promotion re-words are the ones whose fix is a second row in the
+   * same table — a missing schema and a type conflict — and everything else is
+   * the save's own sentence, re-keyed under the entry.
+   */
+  private async writeOne(
+    session: ClientSession,
+    ctx: ContentContext,
+    entry: PreparedEntry,
+    head: SourceHead,
+    message: string,
+    fromEnvKey: string,
+    promotionId: Types.ObjectId,
+    settings: Map<string, EffectiveFolderSettings>,
+    schemas: SchemaBatchCache,
+    bases: LocaleBases,
+  ): Promise<WriteOutcome & { result: PromoteResultView }> {
+    const input: UpsertInput = {
+      key: entry.parsed.key,
+      locale: entry.locale,
+      type: head.type,
+      content: head.content,
+      title: head.title,
+      order: head.order,
+      tags: head.tags,
+      searchable: head.searchable,
+      schema: head.schemaName,
+      message,
+    }
+
+    let outcome: WriteOutcome
+    try {
+      outcome = await this.documents.writeInSession(
+        session,
+        ctx,
+        { parsed: entry.parsed, locale: entry.locale, input },
+        settings.get(entry.parsed.key) ?? FOLDER_DEFAULTS,
+        schemas,
+        bases,
+        { kind: 'promote', fromEnvKey, fromVersion: head.version, promotionId },
+      )
+    } catch (err) {
+      throw reindexed(
+        this.reword(err, ctx, head, fromEnvKey),
+        `entries.${entry.index}`,
+        COULD_NOT_PROMOTE,
+      )
+    }
+
+    // `created`, `updated`, `unchanged` — the push's three, with one refinement
+    // (§5.3): a promotion whose only effect is a title says `updated`, because
+    // that is what it did. A push keeps saying `unchanged` for that case, since
+    // a lock file records bodies.
+    const status = outcome.created
+      ? 'created'
+      : outcome.appended || outcome.revived || outcome.metadataChanged
+        ? 'updated'
+        : 'unchanged'
+
+    return {
+      ...outcome,
+      result: {
+        key: entry.parsed.key,
+        locale: entry.locale,
+        status,
+        version: outcome.view.version,
+        publishStatus: null,
+      },
+    }
+  }
+
+  /**
+   * The two refusals a promotion says better than a save can.
+   *
+   * A save says "this project has no schema named hero"; a promotion can say
+   * which environment lacks it and that promoting `_schemas/hero` in the same
+   * call is the fix. A save says "delete it and create a new one"; a promotion
+   * can name both environments and both types. Everything else travels
+   * untouched — the save's sentences are the right sentences, and `reindexed`
+   * puts them under the entry.
+   */
+  private reword(err: unknown, ctx: ContentContext, head: SourceHead, fromEnvKey: string): unknown {
+    if (!(err instanceof FieldValidationException)) return err
+    const fields = (err.getResponse() as { fields: FieldErrors }).fields
+    const missing = typeof fields.schema === 'string' ? NO_SUCH_SCHEMA.exec(fields.schema) : null
+    if (missing) {
+      // The name out of the sentence rather than off the entry: the schema that
+      // is missing may be the target folder's default rather than the one this
+      // document names (§8.3), and that is the one to promote.
+      const name = missing[1]
+      return new FieldValidationException(
+        {
+          schema: `No schema "${name}" in ${ctx.environment.key}; promote _schemas/${name} with it.`,
+        },
+        COULD_NOT_PROMOTE,
+      )
+    }
+    const conflicting =
+      typeof fields.type === 'string' ? TARGET_TYPE.exec(fields.type)?.[1] : undefined
+    if (conflicting !== undefined) {
+      // `writeInSession` refuses a type change; the entry is the one that has
+      // to say which environment holds which type.
+      return new FieldValidationException(
+        {
+          type:
+            `This document is ${conflicting} in ${ctx.environment.key} and ${head.type} in ` +
+            `${fromEnvKey}. Delete it in ${ctx.environment.key} first.`,
+        },
+        COULD_NOT_PROMOTE,
+      )
+    }
+    return err
+  }
+
+  /**
+   * What a committed promotion tells the rest of the process.
+   *
+   * `SyncService.announce`, handler for handler, because a promotion writes
+   * drafts exactly as a push does and the four exceptions are the same four: a
+   * moved `searchable` (R16), a revive, a folder's `_index` and a schema
+   * document — plus, with `publish`, the publish's own `PUBLISH_CHANGED` and
+   * `SCHEMA_CHANGED` per entry it made live (§5.5, R3).
+   *
+   * After the commit, awaited one at a time: the 200 is the caller's evidence
+   * that the delivery cache has forgotten and the search index has moved.
+   * Nothing here can fail the promotion — `@nestjs/event-emitter` wraps every
+   * `@OnEvent` listener in a try/catch — so a broken subscriber logs and is
+   * skipped rather than rejecting a transaction that has already committed.
+   */
+  private async announce(ctx: ContentContext, applied: AppliedPromotion): Promise<void> {
+    for (const result of applied.results) {
+      const identity = identityOf(result.key, result.locale)
+      // Ahead of the status branches and raised for every status: re-promoting
+      // an identical body with `searchable: false` reports `unchanged` and has
+      // still moved the flag. The set is what decides (R16).
+      await announceSearchable(
+        this.events,
+        ctx,
+        result.key,
+        result.locale,
+        applied.searchableMoved.has(identity),
+      )
+      if (result.status === 'created' || result.status === 'updated') {
+        await announceSchema(this.events, ctx, result.key)
+        await announceSettings(this.events, ctx, result.key, true)
+        // A write to a key somebody had deleted leaves `publishedVersionId`
+        // alone, so the document is live again the moment this commits.
+        if (applied.revived.has(identity)) await this.emitPublishChanged(ctx, result)
+        continue
+      }
+      if (result.status !== 'deleted') continue
+      // A deleted schema is a rule the environment no longer has.
+      await announceSchema(this.events, ctx, result.key)
+      await this.emitPublishChanged(ctx, result)
+    }
+    // Task 5's half: everything this call made live.
+    for (const event of applied.published) await this.events.emitAsync(PUBLISH_CHANGED, event)
+    for (const key of applied.publishedSchemas) await announceSchema(this.events, ctx, key)
+  }
+
+  /** The event that says what this environment serves for a key has moved. */
+  private async emitPublishChanged(ctx: ContentContext, result: PromoteResultView): Promise<void> {
+    const event: PublishChangedEvent = {
+      projectId: ctx.project._id.toString(),
+      envId: ctx.environment._id.toString(),
+      key: result.key,
+      locale: result.locale,
+    }
+    await this.events.emitAsync(PUBLISH_CHANGED, event)
   }
 
   /**
@@ -212,6 +932,24 @@ export class PromotionService {
     }
     return summary
   }
+}
+
+/** The totals the record stores, so the listing needs no `entries` (§3.1). */
+function countsOf(results: PromoteResultView[]): {
+  created: number
+  updated: number
+  unchanged: number
+  deleted: number
+  notFound: number
+  published: number
+} {
+  const counts = { created: 0, updated: 0, unchanged: 0, deleted: 0, notFound: 0, published: 0 }
+  for (const result of results) {
+    if (result.status === 'not-found') counts.notFound += 1
+    else counts[result.status] += 1
+    if (result.publishStatus === 'published') counts.published += 1
+  }
+  return counts
 }
 
 /** One `key@locale` as both sides hold it. */
