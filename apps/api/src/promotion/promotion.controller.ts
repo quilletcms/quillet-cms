@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { contextOf } from '../documents/context'
@@ -15,10 +15,11 @@ import {
   COULD_NOT_PROMOTE,
   parseInput,
   promoteSchema,
+  promotionsQuerySchema,
 } from './inputs'
 import { PromotionRateLimitGuard } from './promotion-rate-limit.guard'
 import { PromotionService } from './promotion.service'
-import type { CompareResponse, PromoteResponse } from './views'
+import type { CompareResponse, PromoteResponse, PromotionPage, PromotionView } from './views'
 
 /**
  * Compare, promote and the record — all addressed at the **target**.
@@ -106,5 +107,48 @@ export class PromotionController {
     // needs, and this one is needed only when the body asks for it.
     if (input.publish) assertScope(req, 'content:publish')
     return this.promotion.promote(contextOf(req), input)
+  }
+
+  @Get('promotions')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'promotion.list',
+    summary: 'List the promotions into an environment',
+    description:
+      'Every promotion and clone that committed **into** this environment, newest ' +
+      'first. Summaries only: the entries are on the one-record route, so ten ' +
+      'records cost ten small rows.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    query: promotionsQuerySchema,
+    status: 200,
+    response: view('PromotionPage'),
+    responseDescription: 'A page of the trail, newest first.',
+    errors: ['forbidden', 'notFound', 'rateLimited', 'validation'],
+  })
+  async list(@Req() req: Request, @Query() query: unknown): Promise<PromotionPage> {
+    return this.promotion.list(
+      contextOf(req),
+      parseInput(promotionsQuerySchema, query, COULD_NOT_COMPARE),
+    )
+  }
+
+  @Get('promotions/:id')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'promotion.get',
+    summary: 'Read one promotion',
+    description: 'One record with what each of its entries did, in the order it was asked for.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'promotion'],
+    status: 200,
+    response: view('PromotionView'),
+    responseDescription: 'The record, with its entries.',
+    errors: ['forbidden', 'notFound', 'rateLimited'],
+  })
+  async one(@Req() req: Request, @Param('id') id: string): Promise<PromotionView> {
+    return this.promotion.one(contextOf(req), id)
   }
 }

@@ -71,6 +71,9 @@ import {
   compareResponseSchema,
   promoteResponseSchema,
   promoteResultSchema,
+  promotionPageSchema,
+  promotionSummaryViewSchema,
+  promotionViewSchema,
 } from '../promotion/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
@@ -165,6 +168,9 @@ export const RESPONSE_VIEWS = {
   ProjectView: projectViewSchema,
   PromoteResponse: promoteResponseSchema,
   PromoteResult: promoteResultSchema,
+  PromotionPage: promotionPageSchema,
+  PromotionSummaryView: promotionSummaryViewSchema,
+  PromotionView: promotionViewSchema,
   PublishBlocker: publishBlockerSchema,
   PublishImpactView: publishImpactViewSchema,
   PublishResponse: publishResponseSchema,
