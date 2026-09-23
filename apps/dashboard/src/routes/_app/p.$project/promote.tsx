@@ -1,9 +1,21 @@
 import { useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
-import { isApiError } from '@/api/errors'
-import { useCompare, type CompareInput, type ScopeEntry } from '@/api/hooks/promotion'
-import { CompareTable } from '@/components/promote/compare-table'
+import { errorMessage, isApiError } from '@/api/errors'
+import { useMyRole } from '@/api/hooks/members'
+import {
+  useCompare,
+  usePromotionRun,
+  type CompareInput,
+  type PromotionRun,
+  type ScopeEntry,
+} from '@/api/hooks/promotion'
+import { CompareTable, rowId, type RowMark } from '@/components/promote/compare-table'
+import { PromoteDialog } from '@/components/promote/promote-dialog'
+import { PromoteFooter } from '@/components/promote/promote-footer'
+import { PromoteRefusals } from '@/components/promote/promote-refusals'
+import { PromoteResults } from '@/components/promote/promote-results'
+import { RecentPromotions } from '@/components/promote/recent-promotions'
 import { ScopeForm, type ScopeRow } from '@/components/promote/scope-form'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { MAX_SCOPE_ENTRIES } from '@/lib/copy'
@@ -76,8 +88,26 @@ function PromotePage() {
     askedScope === undefined || from === null ? null : { from, scope: askedScope },
   )
   const [selection, setSelection] = useState<Set<string>>(new Set())
+  // Whether the promoted versions go live in the same step (§9.5).
+  const [publish, setPublish] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  /**
+   * The target heads a refused report was built on, kept so a fresh comparison
+   * can be diffed against it (§9.6).
+   *
+   * Derived rather than applied: "re-apply the selection to the rows whose
+   * `targetHash` is unchanged" is a statement about two reports, and pruning
+   * the selection in an effect when the second one lands would be `setState`
+   * inside an effect — which this repo refuses, and which would also have to
+   * decide what to do while the refetch is still in flight. Held as the *old*
+   * hashes instead, the answer falls out of a render: a row is still selected
+   * while it still hashes the way it did.
+   */
+  const [comparedHashes, setComparedHashes] = useState<Map<string, string | null> | null>(null)
 
   const report = useCompare(project.slug, to, request)
+  const run = usePromotionRun(project.slug, to)
+  const { role } = useMyRole(project.slug)
   useBreadcrumb([{ label: 'Promote' }])
 
   // The API's own sentences, kept until the next attempt: a 422 about
@@ -92,6 +122,8 @@ function PromotePage() {
   const compare = () => {
     setFields({})
     setSelection(new Set())
+    setComparedHashes(null)
+    run.reset()
     const scope = rows.map(entryOf(locales))
     void navigate({
       to: '.',
@@ -113,6 +145,52 @@ function PromotePage() {
     if (added.length === 0) return
     setRows([...rows, ...added].slice(0, MAX_SCOPE_ENTRIES))
   }
+
+  const marks = marksOf(run)
+
+  /**
+   * A fresh comparison, with the selection carried across it (§9.6).
+   *
+   * The hashes of the report being replaced are remembered first, so the rows
+   * that moved under it drop out of the selection as soon as the new report
+   * lands and the rest stay ticked. A refusal is cleared with it: the banner
+   * and the row marks are about a report that is being replaced.
+   */
+  const compareAgain = () => {
+    setComparedHashes(new Map(report.items.map((item) => [rowId(item), item.targetHash])))
+    run.reset()
+    report.refetch()
+  }
+
+  /** The selection as the screen acts on it: minus whatever moved under it. */
+  const kept =
+    comparedHashes === null
+      ? selection
+      : new Set(
+          [...selection].filter((id) => {
+            const was = comparedHashes.get(id)
+            const item = report.items.find((row) => rowId(row) === id)
+            // A row that has left the report entirely is not a row anybody can
+            // still be promoting; one this screen never compared is left alone.
+            if (item === undefined) return was === undefined
+            return was === undefined || was === item.targetHash
+          }),
+        )
+
+  // The rows the screen is actually acting on, in the report's own order —
+  // which is the order the chunks go out in (§9.5). Read off `kept` rather
+  // than off `selection`, so the footer's count, the dialog's sentences and
+  // the entries that go to the API are three views of one set.
+  const selected = report.items.filter((item) => kept.has(rowId(item)))
+
+  const takeOver = (next: Set<string>) => {
+    // An explicit click is the person taking the selection back, so nothing
+    // prunes it from here on.
+    setComparedHashes(null)
+    setSelection(next)
+  }
+
+  const running = run.state === 'running' || run.state === 'done'
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
@@ -143,29 +221,133 @@ function PromotePage() {
         onCompare={compare}
       />
 
-      <CompareTable
+      <RecentPromotions slug={project.slug} to={to} />
+
+      <PromoteRefusals
         slug={project.slug}
+        to={to}
+        error={run.state === 'refused' ? run.error : null}
+        onCompareAgain={compareAgain}
+        onDeselect={(keys) => {
+          const drop = new Set(keys)
+          takeOver(new Set([...kept].filter((id) => !drop.has(id.slice(0, id.lastIndexOf('@'))))))
+          run.reset()
+        }}
+        onRetry={() => {
+          run.reset()
+          setConfirming(true)
+        }}
+      />
+
+      {run.state === 'idle' ? null : (
+        <PromoteResults
+          run={run}
+          to={to}
+          onCompareAgain={() => {
+            setSelection(new Set())
+            setComparedHashes(null)
+            run.reset()
+            report.refetch()
+          }}
+        />
+      )}
+
+      {running ? null : (
+        <>
+          <CompareTable
+            slug={project.slug}
+            from={from ?? ''}
+            to={to}
+            items={report.items}
+            summary={report.summary}
+            state={report.state}
+            error={report.error}
+            onRetry={report.refetch}
+            draining={report.draining}
+            loaded={report.loaded}
+            total={report.total}
+            comparedWhen={
+              report.comparedAt === null
+                ? JUST_NOW
+                : relativeTime(new Date(report.comparedAt).toISOString())
+            }
+            selection={kept}
+            onSelection={takeOver}
+            onAddToScope={addToScope}
+            marks={marks}
+          />
+
+          <PromoteFooter
+            to={to}
+            count={kept.size}
+            publish={publish}
+            onPublish={setPublish}
+            onClear={() => takeOver(new Set())}
+            role={role}
+            onPromote={() => setConfirming(true)}
+          />
+        </>
+      )}
+
+      <PromoteDialog
+        open={confirming}
+        onOpenChange={setConfirming}
         from={from ?? ''}
         to={to}
-        items={report.items}
-        summary={report.summary}
-        state={report.state}
-        error={report.error}
-        onRetry={report.refetch}
-        draining={report.draining}
-        loaded={report.loaded}
-        total={report.total}
-        comparedWhen={
-          report.comparedAt === null
-            ? JUST_NOW
-            : relativeTime(new Date(report.comparedAt).toISOString())
-        }
-        selection={selection}
-        onSelection={setSelection}
-        onAddToScope={addToScope}
+        selected={selected}
+        publish={publish}
+        error={confirming && isApiError(run.error) ? errorMessage(run.error) : null}
+        onConfirm={(message) => {
+          // Closed as the run starts, not when it ends: the progress and the
+          // result list are the screen behind this dialog, and a modal over
+          // them is `aria-hidden` on everything it covers.
+          setConfirming(false)
+          void run.run({
+            from: from ?? '',
+            entries: selected.map((item) => ({
+              key: item.key,
+              locale: item.locale,
+              baseHash: item.targetHash,
+            })),
+            publish,
+            message,
+          })
+        }}
       />
     </div>
   )
+}
+
+/**
+ * What a refusal said about particular rows, by `rowId` (§9.6).
+ *
+ * The two refusals that are about entries rather than about the call: a stale
+ * base names every row that moved, and a 422 keys each sentence by the entry's
+ * position **in its own chunk** — which is why the run keeps the entries of the
+ * chunk that refused. Without them `entries.3` is a number with nothing to
+ * point at.
+ */
+function marksOf(run: PromotionRun): Map<string, RowMark> {
+  const marks = new Map<string, RowMark>()
+  if (run.state !== 'refused' || !isApiError(run.error)) return marks
+
+  for (const conflict of run.error.conflicts) {
+    marks.set(`${conflict.key}@${conflict.locale}`, { movedTo: conflict.remoteVersion })
+  }
+
+  if (run.error.status === 422) {
+    for (const [path, message] of Object.entries(run.error.fields)) {
+      const at = /^entries\.(\d+)\.(.+)$/.exec(path)
+      if (at === null) continue
+      const entry = run.refusedEntries[Number(at[1])]
+      if (entry === undefined) continue
+      // The `entries.N.` is dropped: the row it lands on says which entry it
+      // is, and the part that is worth showing is the field inside the body.
+      marks.set(`${entry.key}@${entry.locale}`, { refusal: { path: at[2], message } })
+    }
+  }
+
+  return marks
 }
 
 /**

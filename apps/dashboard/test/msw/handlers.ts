@@ -1469,12 +1469,14 @@ export const handlers: RequestHandler[] = [
     // A folder the actor may not change refuses the whole batch, keyed by the
     // entry it is about (§9.6).
     const forbidden: Record<string, string> = {}
-    entries.forEach((entry, index) => {
-      if (entry.key.startsWith(LOCKED_PREFIX)) {
-        forbidden[`entries.${index}.key`] =
-          `Folder ${LOCKED_PREFIX} accepts changes only from the CLI.`
+    for (const entry of entries) {
+      // Keyed by the document key, as `ForbiddenBatch` documents it and as
+      // `checkMayWriteAll` builds it — not by the entry's position, which is
+      // how a 422 keys its own sentences and is a different envelope.
+      if (entry.key.startsWith(LOCKED_PREFIX) && !(entry.key in forbidden)) {
+        forbidden[entry.key] = `Folder ${LOCKED_PREFIX} accepts changes only from the CLI.`
       }
-    })
+    }
     if (Object.keys(forbidden).length > 0) {
       return HttpResponse.json(
         {
@@ -1496,9 +1498,10 @@ export const handlers: RequestHandler[] = [
       .map(({ row }) => ({
         key: row!.key,
         locale: row!.locale,
-        expected: null as string | null,
-        actual: row!.targetHash,
-        version: row!.targetVersion,
+        // The head the target holds now, in `BaseMismatch`'s own spelling —
+        // which is what §9.6 marks the row with.
+        remoteVersion: row!.targetVersion,
+        remoteHash: row!.targetHash,
       }))
     if (conflicts.length > 0) {
       return HttpResponse.json(

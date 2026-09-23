@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { queryOptions, useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import { qk } from '../keys'
@@ -10,6 +11,10 @@ export type PromotionPage = components['schemas']['PromotionPage']
 export type PromotionView = components['schemas']['PromotionView']
 type PromoteBody = operations['promotion.promote']['requestBody']['content']['application/json']
 type PromoteResponse = components['schemas']['PromoteResponse']
+/** What one entry of a promotion did in the target (§5.3). */
+export type PromoteResult = components['schemas']['PromoteResult']
+/** One record's summary, as the audit listing answers it (§7). */
+export type PromotionSummaryView = components['schemas']['PromotionSummaryView']
 
 const COMPARE = '/api/v1/projects/{project}/envs/{env}/compare'
 const PROMOTE = '/api/v1/projects/{project}/envs/{env}/promote'
@@ -221,4 +226,165 @@ export function usePromote(slug: string, env: string) {
       void client.invalidateQueries({ queryKey: qk.promotions(slug, env) })
     },
   })
+}
+
+/**
+ * The cap §10 puts on one promotion, which is the size of a chunk.
+ *
+ * `MAX_BATCH_ENTRIES` on the API's side. Here rather than in `copy.ts`, where
+ * the scope's cap lives, because no sentence on this screen names the number —
+ * it is the size the run divides by, and nothing tells anybody about it.
+ */
+export const MAX_BATCH_ENTRIES = 500
+
+/** One entry as the promote route takes it, with the head it was compared against. */
+export interface PromoteEntry {
+  key: string
+  locale: string
+  /**
+   * The target head the compare handed out — `null` where the target held
+   * none.
+   *
+   * Always sent, `null` included: `null` means "expect nothing here", so a key
+   * somebody created in the target between the compare and the press is
+   * refused rather than silently overwritten (§8.7).
+   */
+  baseHash: string | null
+}
+
+export interface PromotionRunInput {
+  from: string
+  entries: PromoteEntry[]
+  publish: boolean
+  /** The version message, or nothing for the API's own `Promoted from <from>`. */
+  message?: string
+}
+
+export interface PromotionRun {
+  /** Nothing run yet, chunks in flight, every chunk applied, or a refusal. */
+  state: 'idle' | 'running' | 'done' | 'refused'
+  /** Every result that landed, chunk by chunk, in request order. */
+  results: PromoteResult[]
+  /** The chunk in flight, or the one that refused; 1-based, 0 before the run. */
+  chunk: number
+  chunks: number
+  /** How many entries have been applied, and how many were asked for. */
+  done: number
+  total: number
+  /** Whether this run asked for a publish, which the result list reads. */
+  publish: boolean
+  /** What refused, if anything did. */
+  error: unknown
+  /**
+   * The entries of the chunk that refused, in the order they were sent.
+   *
+   * A 422 keys its sentences `entries.N.<field>` where `N` is a position in
+   * *that request*, so mapping one back to a row needs the chunk it was in and
+   * not the whole selection.
+   */
+  refusedEntries: PromoteEntry[]
+  run: (input: PromotionRunInput) => Promise<void>
+  reset: () => void
+}
+
+/** `(key, locale)` ascending, by code unit — the order §4.2 pages the report in. */
+function byKey(a: PromoteEntry, b: PromoteEntry): number {
+  if (a.key !== b.key) return a.key < b.key ? -1 : 1
+  if (a.locale === b.locale) return 0
+  return a.locale < b.locale ? -1 : 1
+}
+
+const IDLE = {
+  state: 'idle',
+  results: [],
+  chunk: 0,
+  chunks: 0,
+  done: 0,
+  total: 0,
+  publish: false,
+  error: null,
+  refusedEntries: [],
+} satisfies Omit<PromotionRun, 'run' | 'reset'>
+
+/**
+ * A whole selection promoted, however many transactions it takes (§9.5).
+ *
+ * `usePromote`'s caller: one request is one transaction and the API takes 500
+ * entries at a time, so a larger selection is chunked — in key order, each
+ * chunk its own transaction, and **the first refusal stops the run**.
+ *
+ * Stopping is the point. The chunks before a refused one have committed and
+ * cannot be taken back, so the alternative — carrying on through the rest —
+ * would leave a person with a screen that says "refused" over an environment
+ * that is half promoted, and no way to tell which half. Instead the results so
+ * far are kept, the chunk that stopped is named, and §9.5's sentence says how
+ * many documents did and did not land.
+ *
+ * The progress is state rather than the mutation's own flags because a run is
+ * a sequence of mutations and `isPending` describes one of them: what the
+ * progressbar is about is the *run*.
+ */
+export function usePromotionRun(slug: string, env: string): PromotionRun {
+  const promote = usePromote(slug, env)
+  const [run, setRun] = useState<Omit<PromotionRun, 'run' | 'reset'>>(IDLE)
+
+  return {
+    ...run,
+    reset: () => setRun(IDLE),
+    run: async (input: PromotionRunInput) => {
+      const entries = [...input.entries].sort(byKey)
+      const chunks: PromoteEntry[][] = []
+      for (let at = 0; at < entries.length; at += MAX_BATCH_ENTRIES) {
+        chunks.push(entries.slice(at, at + MAX_BATCH_ENTRIES))
+      }
+
+      const total = entries.length
+      const results: PromoteResult[] = []
+      setRun({
+        state: 'running',
+        results,
+        chunk: chunks.length === 0 ? 0 : 1,
+        chunks: chunks.length,
+        done: 0,
+        total,
+        publish: input.publish,
+        error: null,
+        refusedEntries: [],
+      })
+
+      for (const [index, chunk] of chunks.entries()) {
+        // The chunk is announced before it is sent, so the progressbar names
+        // the batch somebody is waiting on rather than the last one that
+        // landed.
+        setRun((was) => ({ ...was, chunk: index + 1 }))
+        try {
+          const answer = await promote.mutateAsync({
+            from: input.from,
+            entries: chunk.map((entry) => ({
+              key: entry.key,
+              locale: entry.locale,
+              baseHash: entry.baseHash,
+            })),
+            publish: input.publish,
+            ...(input.message ? { message: input.message } : {}),
+          })
+          results.push(...answer.results)
+          setRun((was) => ({ ...was, results: [...results], done: results.length }))
+        } catch (error) {
+          // Everything before this chunk committed in transactions of its own,
+          // so the results stand and the run stops here.
+          setRun((was) => ({
+            ...was,
+            state: 'refused',
+            chunk: index + 1,
+            error,
+            refusedEntries: chunk,
+          }))
+          return
+        }
+      }
+
+      setRun((was) => ({ ...was, state: 'done' }))
+    },
+  }
 }
