@@ -9,6 +9,9 @@ export const COULD_NOT_COMPARE = 'Could not compare the environments.'
 /** The heading on every 422 the promote route raises. */
 export const COULD_NOT_PROMOTE = 'Could not promote.'
 
+/** The heading on every 422 the promotions listing raises (§7). */
+export const COULD_NOT_LIST_PROMOTIONS = 'Could not list the promotions.'
+
 /** What a `from` naming no environment of this project is told. */
 export const NO_SUCH_ENVIRONMENT = 'No such environment.'
 
@@ -128,7 +131,11 @@ export const promotionsQuerySchema = z.strictObject({
   cursor: z
     .string()
     .optional()
-    .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
+    .meta({
+      description:
+        'The `nextCursor` of the previous page — the last record’s id. Pass it back ' +
+        'unchanged; the page after it is the records older than it.',
+    }),
 })
 
 export type PromotionsQuery = z.infer<typeof promotionsQuerySchema>
