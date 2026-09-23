@@ -513,7 +513,7 @@ export interface paths {
         put?: never;
         /**
          * Promote documents from another environment
-         * @description Copies the named documents from `from` into this environment in one transaction: the source’s current head becomes a new draft here, a key the source no longer has is deleted here, and `publish: true` makes them live in the same transaction. Every entry is guarded by the target head the caller last saw. Nothing is applied on any refusal.
+         * @description Copies the named documents from `from` into this environment in one transaction: the source’s current head becomes a new draft here, a key the source no longer has is deleted here, and `publish: true` makes them live in the same transaction — which needs `content:publish` as well, and measures every body against this environment’s **published** schemas. Every entry is guarded by the target head the caller last saw. Nothing is applied on any refusal.
          */
         post: operations["promotion.promote"];
         delete?: never;

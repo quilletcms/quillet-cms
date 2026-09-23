@@ -231,9 +231,9 @@ The 422 `fields` a write can raise are the save's, re-keyed under the entry (`en
 
 ### 5.5 `publish: true`
 
-The entries that were written — `created`, `updated` and `unchanged` alike — are published as one batch inside the same transaction; deletions have already taken their keys out of delivery. To do that, `PublishingService.apply`'s transaction body is extracted as `publishInSession(session, ctx, targets, now)` — load, `assertPublishable`, decide, write — returning the results and the events to raise; `apply` becomes a caller of it that opens a session, and promotion is the second caller. The checks are the publish's own: every `json` document is measured against the target's **published** schema, a translation against its resolved body over the default locale's published body (with a default locale published *in this same batch* counted as the base, as `alsoPublishing` and `batchByIdentity` already do), a typed reference must have a live target or one this batch is publishing, a schema's bare `$ref`s must be published or in the batch. A refusal is 422 `entries.N.<field>` with the publish's sentences (`Publish the schema "hero" first.`, `Publish "components/hero" first.`), and nothing — no draft, no publish — is applied.
+The entries that were written — `created`, `updated` and `unchanged` alike — are published as one batch inside the same transaction; deletions have already taken their keys out of delivery. To do that, `PublishingService.apply`'s transaction body is extracted as `publishInSession(session, ctx, targets, now, message, type, decide, check)` — load, check, decide, write — returning the results, the events to raise and the outbox items to enqueue (R2); `apply` becomes a caller of it that opens a session, and promotion is the second caller. The decision and the check are `PublishingService.publishBatchArgs(ctx, message, at)`, so the promotion runs the *same* two callbacks the publish route does rather than a second reading of the rules below. The promotion publishes its entries in **request** order, not the write order its drafts needed: every draft has landed by then, so no entry of the batch depends on another being decided first. The checks are the publish's own: every `json` document is measured against the target's **published** schema, a translation against its resolved body over the default locale's published body (with a default locale published *in this same batch* counted as the base, as `alsoPublishing` and `batchByIdentity` already do), a typed reference must have a live target or one this batch is publishing, a schema's bare `$ref`s must be published or in the batch. A refusal is 422 `entries.N.<field>` with the publish's sentences (`Publish the schema "hero" first.`, `Publish "components/hero" first.`) under the heading `Could not promote.`, and nothing — no draft, no publish — is applied. The field path is where the two callers differ and the only thing the promotion says differently: `publishBatchArgs` takes a `FieldAt` labeller, `documents.N` for the publish route and `entries.N` for a promotion, so neither has to read a key back out of the other's paths.
 
-`publish: true` needs `content:publish` on a key and `editor` on a person, the same as `POST …/publish`: a key holding `content:write` alone is refused with 403 `forbidden` before anything is read.
+`publish: true` needs `content:publish` on a key and `editor` on a person, the same as `POST …/publish`: a key holding `content:write` alone is refused with 403 `forbidden` before anything is read. `RequireScope` states what a route always needs, so a requirement that depends on the body is `assertScope(req, 'content:publish')` in the handler — the same function `ProjectRoleGuard` enforces the decorator with, so there is one rule and two callers.
 
 A `publish: true` promotion of an `unchanged` entry whose target head is already live is a `publishStatus: "unchanged"` — the case where somebody promoted yesterday, forgot to publish, and is now told the truth rather than an error.
 
@@ -538,6 +538,18 @@ and writes no outbox row and raises no event. `apply` becomes its first caller
 and keeps doing both; `PromotionService` is the second and merges the items into
 its own rows (R1). The extraction is otherwise behaviour-preserving, and
 `publishing.e2e-spec.ts` is the evidence.
+
+**Settled while implementing it:** the publish's `decide` and `check` stay
+closures rather than becoming free functions. Both close over `ctx` — the
+environment a refusal names — and `decide` also reaches for `this.versions`,
+`this.documents`, `this.stateOf` and `this.refuseDangling`; freeing them would
+mean passing the service and the context back in as parameters, which is the
+closure written out longhand. They are handed to a second caller by
+`publishBatchArgs(ctx, message, at)` instead. A promotion that both revives and
+publishes one key contributes **one** item for it to the merged
+`content.published` row — the publish's, naming the version that is live when
+the transaction commits — and one `PUBLISH_CHANGED` for it, because the version
+the revive put back was serving for no part of that transaction.
 
 ### R3 — The search index follows a promotion through `PUBLISH_CHANGED`
 

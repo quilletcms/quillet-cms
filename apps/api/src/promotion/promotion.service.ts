@@ -27,9 +27,11 @@ import {
 import { identityOf, type ParsedKey } from '../documents/key.util'
 import { parseRequestKey, resolveLocale } from '../documents/inputs'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
+import { PublishingService, type PublishInSessionResult } from '../documents/publishing.service'
 import { checkMayWriteAll } from '../documents/sync-source'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
+import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
 import {
   collectFields,
@@ -149,6 +151,8 @@ export class PromotionService {
     private readonly environments: EnvironmentsService,
     private readonly queries: SyncQueryService,
     private readonly documents: DocumentsService,
+    // The publish, run inside the promotion's own transaction (§5.5, R2).
+    private readonly publishing: PublishingService,
     private readonly folders: FoldersService,
     private readonly events: EventEmitter2,
     private readonly outbox: WebhooksOutbox,
@@ -371,6 +375,9 @@ export class PromotionService {
           heads.has(identityOf(entry.parsed.key, entry.locale))
         const writes = entries.filter(held)
         const deletions = entries.filter((entry) => !held(entry))
+        const byIdentity = new Map(
+          writes.map((entry) => [identityOf(entry.parsed.key, entry.locale), entry]),
+        )
 
         // Every base, the target's and the source's, before anything is written.
         await this.assertBases(session, ctx, entries, heads)
@@ -467,12 +474,48 @@ export class PromotionService {
           }
         }
 
-        // Task 5 inserts the publish step here, before the record.
+        // Everything that was written — `created`, `updated` and `unchanged`
+        // alike — made live as one batch inside this same transaction (§5.5),
+        // so a release is one instant on the target's timeline. The deletions
+        // are not in it: they have already taken their keys out of delivery.
         const published: PublishChangedEvent[] = []
         const publishedSchemas: string[] = []
+        const publishSchemaItems: { name: string; version: number | null }[] = []
+        if (options.publish && writes.length > 0) {
+          const batch = await this.publishBatch(session, ctx, writes, now)
+          for (const result of batch.results) {
+            const entry = byIdentity.get(identityOf(result.key, result.locale))
+            // Unreachable: the batch was built from `writes`.
+            if (!entry) throw new Error('A published entry left the promotion.')
+            results[entry.index] = {
+              ...results[entry.index],
+              // `published` when this call made the head live; `unchanged` when
+              // it was live already (§5.3).
+              publishStatus: result.status === 'published' ? 'published' : 'unchanged',
+            }
+          }
+          published.push(...batch.changed)
+          publishedSchemas.push(...batch.schemaItems.map((item) => `${SCHEMAS_PREFIX}${item.name}`))
+          publishSchemaItems.push(...batch.schemaItems)
+          // Over the revive's own item rather than beside it: a key this call
+          // both revived and published was live at the old version for no part
+          // of this transaction, and a consumer must not be told about a
+          // version nothing was ever served from. Where the publish changed
+          // nothing — a revive of an identical body, still pointing at the
+          // version it was serving — the revive's item is the true one and
+          // stays.
+          for (const item of batch.items) {
+            const entry = byIdentity.get(identityOf(item.key, item.locale))
+            // Unreachable: the batch was built from `writes`.
+            if (!entry) throw new Error('A published entry left the promotion.')
+            revivedAt[entry.index] = item
+          }
+        }
 
         // One row per kind for the whole promotion (R1), after the last write
-        // and sharing this transaction's `now`.
+        // and sharing this transaction's `now`. `revivedAt` is indexed by
+        // request position, so the merged row reads in the order the call was
+        // written.
         const revivedItems = revivedAt.filter((item): item is ContentItem => item !== null)
         if (revivedItems.length > 0) {
           enqueued += await this.outbox.enqueue(session, {
@@ -481,6 +524,15 @@ export class PromotionService {
             type: 'content.published',
             occurredAt: now,
             data: { items: revivedItems },
+          })
+        }
+        if (publishSchemaItems.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'schema.published',
+            occurredAt: now,
+            data: { items: publishSchemaItems },
           })
         }
         if (deletedItems.length > 0) {
@@ -713,6 +765,47 @@ export class PromotionService {
   }
 
   /**
+   * Every entry this promotion wrote, made live in the transaction that wrote
+   * it (§5.5).
+   *
+   * `PublishingService`'s own decision and its own check, asked for rather than
+   * written again: a body about to be served is measured against the target's
+   * **published** schemas, a typed reference must be live already or be in this
+   * batch, and a schema's bare `$ref`s must be too. They are the publish
+   * route's rules because they are literally the publish route's rules, and a
+   * second reading of §5.5 here would be a thing to keep in step.
+   *
+   * In **request** order rather than the write order the drafts needed: by now
+   * every draft has landed, so no entry of the batch depends on another being
+   * decided first, and the items it hands back go straight into the promotion's
+   * own `content.published` row in the order the call was written (R1).
+   */
+  private async publishBatch(
+    session: ClientSession,
+    ctx: ContentContext,
+    writes: PreparedEntry[],
+    now: Date,
+  ): Promise<PublishInSessionResult> {
+    const { type, decide, check } = this.publishing.publishBatchArgs(
+      ctx,
+      COULD_NOT_PROMOTE,
+      // A publish keys its refusals under `documents.N`; this caller sent
+      // `entries`, and §5.5 says the 422 names the entry the person chose.
+      (at) => `entries.${writes[at]?.index ?? at}`,
+    )
+    return this.publishing.publishInSession(
+      session,
+      ctx,
+      writes.map((entry) => ({ key: entry.parsed.key, locale: entry.locale })),
+      now,
+      COULD_NOT_PROMOTE,
+      type,
+      decide,
+      check,
+    )
+  }
+
+  /**
    * The two refusals a promotion says better than a save can.
    *
    * A save says "this project has no schema named hero"; a promotion can say
@@ -771,6 +864,11 @@ export class PromotionService {
    * skipped rather than rejecting a transaction that has already committed.
    */
   private async announce(ctx: ContentContext, applied: AppliedPromotion): Promise<void> {
+    // What the publish step already speaks for. A key this call both revived
+    // and published has one thing to say about what delivery now serves, not
+    // two (R3), and the publish's own event is the one that names the version
+    // a reader will get.
+    const live = new Set(applied.published.map((event) => identityOf(event.key, event.locale)))
     for (const result of applied.results) {
       const identity = identityOf(result.key, result.locale)
       // Ahead of the status branches and raised for every status: re-promoting
@@ -788,7 +886,9 @@ export class PromotionService {
         await announceSettings(this.events, ctx, result.key, true)
         // A write to a key somebody had deleted leaves `publishedVersionId`
         // alone, so the document is live again the moment this commits.
-        if (applied.revived.has(identity)) await this.emitPublishChanged(ctx, result)
+        if (applied.revived.has(identity) && !live.has(identity)) {
+          await this.emitPublishChanged(ctx, result)
+        }
         continue
       }
       if (result.status !== 'deleted') continue

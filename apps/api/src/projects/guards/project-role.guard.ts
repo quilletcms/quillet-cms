@@ -10,14 +10,14 @@ import { Reflector } from '@nestjs/core'
 import type { Request } from 'express'
 import type { Actor } from '../../auth/actor'
 import { NOT_SIGNED_IN } from '../../auth/guards/session.guard'
-import { SCOPE_MIN_ROLE, type Scope } from '../../keys/scopes'
+import type { Scope } from '../../keys/scopes'
 import { MembershipsService } from '../memberships.service'
 import { ProjectsService } from '../projects.service'
 import { atLeast, type Role } from '../roles'
 import type { MembershipDocument } from '../schemas/membership.schema'
 import type { ProjectDocument } from '../schemas/project.schema'
 import { REQUIRE_ROLE } from './require-role.decorator'
-import { REQUIRE_SCOPE } from './require-scope.decorator'
+import { assertScope, REQUIRE_SCOPE } from './require-scope.decorator'
 
 /**
  * The single answer for "no such project" and "not your project".
@@ -121,10 +121,11 @@ export class ProjectRoleGuard implements CanActivate {
       // what a stranger hears, rather than anything that would confirm the
       // project exists.
       if (actor.projectId !== project._id.toString()) throw new NotFoundException(NO_SUCH_PROJECT)
-      this.authoriseKey(actor, required, scopes)
+      this.authoriseKey(actor, required)
       req.project = project
       // A key belongs to no person, so there is no membership to speak of.
       req.membership = null
+      for (const scope of scopes) assertScope(req, scope)
       return true
     }
 
@@ -137,25 +138,17 @@ export class ProjectRoleGuard implements CanActivate {
     if (required && !atLeast(membership.role, required)) {
       throw new ForbiddenException(`This needs the ${required} role.`)
     }
-    for (const scope of scopes) {
-      // A person holds no scopes, so their role has to answer for them, or
-      // every scoped route would be shut to the dashboard.
-      if (!atLeast(membership.role, SCOPE_MIN_ROLE[scope])) {
-        throw new ForbiddenException(`This needs the ${scope} scope.`)
-      }
-    }
-
     req.project = project
     req.membership = membership
+    // Assigned before the scopes are asked about, because the rule reads them:
+    // one function answers "does this caller hold this scope" for the guard and
+    // for a handler whose requirement depends on the body it was sent (§5.5).
+    for (const scope of scopes) assertScope(req, scope)
     return true
   }
 
-  /** Throws unless the key satisfies the route's role and every scope on it. */
-  private authoriseKey(
-    actor: Extract<Actor, { kind: 'key' }>,
-    required: Role | undefined,
-    scopes: Scope[],
-  ): void {
+  /** Throws unless the key satisfies the route's key kind and its role. */
+  private authoriseKey(actor: Extract<Actor, { kind: 'key' }>, required: Role | undefined): void {
     // An allow-list, not a refusal of `delivery`: the management API belongs to
     // CLI keys, and a kind added later — an `mcp` key, say — has to be shut out
     // until somebody decides what it may do, rather than admitted by a check
@@ -169,14 +162,6 @@ export class ProjectRoleGuard implements CanActivate {
     if (required === 'owner') throw new ForbiddenException(OWNER_IS_A_PERSON)
     if (required === 'editor' && !actor.scopes.includes(EDITOR_SCOPE)) {
       throw new ForbiddenException(`This needs the ${EDITOR_SCOPE} scope.`)
-    }
-
-    // Literally, and every one of them: a key was minted with a list of the
-    // things it may do, and that list is the whole of what it may do.
-    for (const scope of scopes) {
-      if (!actor.scopes.includes(scope)) {
-        throw new ForbiddenException(`This needs the ${scope} scope.`)
-      }
     }
   }
 }
