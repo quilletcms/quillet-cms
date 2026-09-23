@@ -8,6 +8,7 @@ import {
   backfillBoundSchemas,
   backfillPublishedRefs,
   syncEveryIndex,
+  warnOrphanEnvironments,
   warnReservedEnvironments,
 } from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
@@ -16,6 +17,10 @@ import {
   type EnvironmentDocument,
 } from '../src/environments/schemas/environment.schema'
 import { apiDirectory } from '../src/openapi/workspace'
+import {
+  DocumentVersion as DocumentVersionSchemaClass,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
 import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
@@ -203,6 +208,77 @@ describe('the index migration', () => {
 
     await environments.deleteMany({ key: 'assets' }).exec()
     expect(await warnReservedEnvironments(connection)).toEqual([])
+  })
+
+  /**
+   * What a crashed clone leaves behind: rows under an `envId` no environment
+   * has (§6.2, R10).
+   *
+   * A warning and never a delete — asserted by reading the rows back after the
+   * report, because the whole point of R10 is that the job reports and an
+   * operator decides. Nothing else removes them either: the clone's own
+   * compensating `deleteMany` is the cleanup, and this is what says when it did
+   * not run.
+   */
+  it('warns about content under an environment that does not exist, and removes nothing', async () => {
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    const documents = harness.app.get<Model<DocumentDocument>>(
+      getModelToken(DocumentSchemaClass.name),
+    )
+    const versions = harness.app.get<Model<DocumentVersionDocument>>(
+      getModelToken(DocumentVersionSchemaClass.name),
+    )
+    const projectId = new Types.ObjectId(project.id)
+    const envId = new Types.ObjectId()
+    const documentId = new Types.ObjectId()
+
+    await documents.insertMany([
+      {
+        _id: documentId,
+        projectId,
+        envId,
+        key: 'landing/hero',
+        locale: 'en-US',
+        type: 'json',
+        createdBy: 'user:crashed',
+      },
+      {
+        projectId,
+        envId,
+        key: 'landing/footer',
+        locale: 'en-US',
+        type: 'json',
+        createdBy: 'user:crashed',
+      },
+    ])
+    await versions.create({
+      documentId,
+      projectId,
+      envId,
+      number: 1,
+      content: { headline: 'Half a clone' },
+      contentHash: 'a'.repeat(64),
+      createdBy: 'user:crashed',
+    })
+
+    expect(await warnOrphanEnvironments(connection)).toContainEqual({
+      project: project.slug,
+      envId: envId.toString(),
+      documents: 2,
+      versions: 1,
+    })
+    // Still there: a warning, never a delete.
+    expect(await documents.countDocuments({ envId }).exec()).toBe(2)
+    expect(await versions.countDocuments({ envId }).exec()).toBe(1)
+
+    await documents.deleteMany({ envId }).exec()
+    await versions.deleteMany({ envId }).exec()
+    expect(
+      (await warnOrphanEnvironments(connection)).filter(
+        (report) => report.envId === envId.toString(),
+      ),
+    ).toEqual([])
   })
 
   it('is idempotent: running it again changes nothing and still succeeds', async () => {

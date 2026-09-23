@@ -552,6 +552,16 @@ export type DocumentVersionView = {
   publishedAt: Date | null
   unpublishedAt: Date | null
   /**
+   * `origin` without the ids (§3.3) — what the history list draws.
+   *
+   * The ids stay off the wire for the reason every other view keeps them off:
+   * an environment id is an internal handle, and the key is the thing a person
+   * recognises. `kind` travels too, because §9.9 asks the history to say
+   * "Promoted from staging (v7)" for one and "Cloned from main (v3)" for the
+   * other, and nothing else on the view can tell them apart.
+   */
+  promotedFrom: { env: string; version: number; kind: 'promote' | 'clone' } | null
+  /**
    * Present only when the request asked for bodies. A history of two hundred
    * versions of a long page is two hundred bodies to draw a list of dates, and
    * a list of dates is what a version panel opens with.
@@ -569,6 +579,13 @@ export function toVersionView(version: DocumentVersion, withBody: boolean): Docu
     createdAt: version.createdAt,
     publishedAt: version.publishedAt,
     unpublishedAt: version.unpublishedAt,
+    promotedFrom: version.origin
+      ? {
+          env: version.origin.fromEnvKey,
+          version: version.origin.fromVersion,
+          kind: version.origin.kind,
+        }
+      : null,
     ...(withBody ? { content: version.content } : {}),
   }
 }

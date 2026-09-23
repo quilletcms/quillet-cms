@@ -88,7 +88,7 @@ export class RateLimitGuard implements CanActivate {
    * `providers` of the module whose controller uses it, since Nest builds it
    * like any other injectable.
    */
-  static with(options: RateLimitOptions): Type<CanActivate> {
+  static with(options: RateLimitOptions): Type<RateLimitGuard> {
     // No constructor of its own, on purpose: `Reflect.getMetadata` walks the
     // prototype chain, so Nest resolves the parent's dependencies for it.
     @Injectable()

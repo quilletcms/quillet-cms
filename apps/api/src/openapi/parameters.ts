@@ -106,6 +106,13 @@ export const PATH_PARAMETERS = {
     description: 'The webhook’s id, as the list reports it.',
     schema: { type: 'string', pattern: '^[0-9a-f]{24}$', example: '66f1c0b8a1b2c3d4e5f60718' },
   },
+  /** The key is `promotion`; the wire name is `id`, as the path spells it. */
+  promotion: {
+    name: 'id',
+    required: true,
+    description: 'The promotion’s id, as `GET …/promotions` reports it.',
+    schema: { type: 'string', pattern: '^[0-9a-f]{24}$', example: '66f1c0b8a1b2c3d4e5f60718' },
+  },
   deliveryId: {
     name: 'deliveryId',
     required: true,

@@ -238,7 +238,9 @@ describe('environment deletion', () => {
       .expect(200)
     // Three documents, where the count said two: `deleted` reports rows
     // removed, and the `docs/_index` the count left out is a row.
-    expect(res.body).toEqual({ deleted: { documents: 3, versions: 4, keys: 2 } })
+    // `promotions: 0` because nothing has promoted into staging; the count is
+    // on every deletion's answer all the same.
+    expect(res.body).toEqual({ deleted: { documents: 3, versions: 4, keys: 2, promotions: 0 } })
 
     // The row is gone, from the list and by key.
     const list = await http()
@@ -315,6 +317,25 @@ describe('environment deletion', () => {
       .delete(`/api/v1/projects/${project.slug}/environments/staging`)
       .set('Cookie', cookie)
       .expect(404)
+  })
+
+  it('counts the promotion records it removed with the environment', async () => {
+    // Its own project, because the one above has already lost its `staging`.
+    const fresh = await createProject(ctx.app, cookie)
+    await http()
+      .post(`/api/v1/projects/${fresh.slug}/environments`)
+      .set('Cookie', cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+
+    const deleted = await http()
+      .delete(`/api/v1/projects/${fresh.slug}/environments/staging`)
+      .set('Cookie', cookie)
+      .expect(200)
+
+    // Zero, because nothing has promoted into it — but the field is there, and
+    // Task 6's suite is what proves it counts.
+    expect(deleted.body.deleted.promotions).toBe(0)
   })
 })
 

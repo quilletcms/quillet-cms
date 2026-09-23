@@ -414,6 +414,48 @@ describe('the history sheet', () => {
     expect(rows[59]).toHaveTextContent('v1')
   })
 
+  // A version an environment promotion wrote is the one version in a history
+  // whose author is not the whole story: "you" is true and says nothing about
+  // where the bytes came from (§9.9).
+  it('says which environment and version a promoted or cloned version came from', async () => {
+    state.versions.set(documentId('docs/intro', 'en-US'), [
+      fx.versionView({
+        number: 2,
+        contentHash: 'def',
+        content: '# Intro',
+        promotedFrom: { env: 'staging', version: 4, kind: 'promote' },
+      }),
+      fx.versionView({
+        number: 1,
+        contentHash: 'v1',
+        content: '# First words',
+        promotedFrom: { env: 'main', version: 9, kind: 'clone' },
+      }),
+    ])
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+
+    const sheet = await screen.findByRole('dialog')
+    const rows = within(sheet).getAllByRole('listitem')
+    expect(within(rows[0]).getByText('Promoted from staging (v4)')).toBeInTheDocument()
+    // The other word for the other kind: a clone is not a promotion, and a
+    // history that called it one would be the only record saying otherwise.
+    expect(within(rows[1]).getByText('Cloned from main (v9)')).toBeInTheDocument()
+  })
+
+  it('says nothing about a promotion for a version nobody promoted', async () => {
+    historyOfIntro()
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).queryByText(/Promoted from|Cloned from/)).toBeNull()
+  })
+
   it('says so rather than showing a blank panel when there is no history', async () => {
     state.versions.set(documentId('docs/intro', 'en-US'), [])
     await renderRoute(INTRO)
@@ -532,6 +574,35 @@ describe('viewing a past version', () => {
     await act(() => router.navigate({ href: `${INTRO}&version=2` }))
     expect(await screen.findByText('Viewing v2 — the current draft is v2')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // The second of the two places that show two bodies of one key, and it shows
+  // them the same way the Promote screen does (§9.4, §9.9).
+  it('compares the version being read with the draft, on the same screen', async () => {
+    historyOfIntro()
+    await renderRoute(`${INTRO}&version=1`)
+    await screen.findByRole('textbox', { name: readOnlyLabel('v1') })
+
+    const toggle = screen.getByRole('button', { name: copy.promote.compareWithDraft })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(toggle)
+
+    // Both bodies at once, named for what each of them is — and the version's
+    // own single pane gone, because the diff is the same thing said better.
+    const diff = await screen.findByRole('group', { name: 'v1 compared with Draft' })
+    expect(within(diff).getByText('v1')).toBeInTheDocument()
+    expect(within(diff).getByText('Draft')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: readOnlyLabel('v1') })).toBeNull()
+    // Read-only on both sides: a version is immutable and the draft is not
+    // edited from here.
+    for (const pane of within(diff).getAllByRole('textbox')) {
+      expect(pane).toHaveAttribute('aria-readonly', 'true')
+    }
+
+    // And back: it is a toggle, not a door.
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(await screen.findByRole('textbox', { name: readOnlyLabel('v1') })).toBeInTheDocument()
   })
 
   it('says so when the address names a version that is not there', async () => {

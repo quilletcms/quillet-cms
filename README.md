@@ -215,6 +215,12 @@ empty list is refused, because a project with no environment could hold no
 content. A missing `name` is the key with its first letter capitalised, which
 is the same rule for every environment and not a table of conventional names.
 
+`POST …/environments` adds one later, and takes two optional fields the
+project form does not: `cloneFrom`, the environment to start it as a copy of,
+and `includeDrafts`, whether to copy each document's current draft as a second
+version beside the published one. Both are described where they belong —
+[Promoting between environments](#promoting-between-environments).
+
 Omit both fields and the project gets one environment, `prod`. It used to be
 `main`, and a project created before that changed still has it and still
 works: nothing resolves an environment by name — the default is the row
@@ -2035,6 +2041,232 @@ show the siblings that do not exist yet.
 - **Anything in `@quillet/sdk` beyond passing the token through.** The snippets
   above are plain `fetch`, and the SDK will wrap exactly them.
 
+## Promoting between environments
+
+Two environments hold two copies of the same content, and sooner or later a
+change made in one has to become the change in the other. **Promotion** is that
+move: compare `staging` against `prod`, choose the rows, and write them into
+`prod` as new versions in one transaction — optionally publishing them in the
+same step. Nothing is ever read out of the target and written back into the
+source: the source is read and never written.
+
+Continuing the `handbook` project from the transcript above.
+
+**1. Clone `prod` into `staging`.** An environment can be created as a copy of
+another one, which is how a second environment stops being empty. `cloneFrom`
+names the source; `includeDrafts` copies each document's current draft as a
+second version as well as the published one. History is not copied — every
+document starts at version 1 — and the environment does not exist until the
+copy is complete, so nothing ever serves half of it.
+
+```bash
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/environments" \
+  -b cookies.txt -H 'Content-Type: application/json' \
+  -d '{"key":"staging","name":"Staging","cloneFrom":"prod","includeDrafts":true}'
+# {"id":"...","key":"staging","name":"Staging","isDefault":false,"previewUrl":null,"createdAt":"..."}
+```
+
+Cloning is an owner's, over a session, as creating an environment already is. A
+source of more than 20 000 documents is refused with the sentence that says
+what to do instead: create the environment empty and promote it in scopes.
+
+**2. Change something in `staging`.** An ordinary save and an ordinary new
+document — promotion adds no second way of writing content.
+
+```bash
+curl -s -X PUT \
+  ".../projects/handbook/envs/staging/documents/guides/intro?locale=en-US" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"md","content":"# Introduction\n\nWelcome to the handbook, revised.","title":"Introduction"}'
+
+curl -s -X PUT \
+  ".../projects/handbook/envs/staging/documents/guides/style?locale=en-US" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"md","content":"# House style","title":"House style"}'
+```
+
+**3. Compare.** The route is addressed at the **target** — the environment a
+promotion would write into — and the source is a field of the body. `scope` is
+`sync/diff`'s: a list of folder prefixes, each with the locales it covers, and
+`""` for the whole environment. Every `key@locale` under it comes back with its
+status, both versions and both hashes.
+
+```bash
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/prod/compare" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"from":"staging","scope":[{"prefix":"guides/"}]}'
+# {"from":"staging","to":"prod",
+#  "summary":{"added":1,"changed":1,"removed":0,"unchanged":0},
+#  "items":[
+#    {"key":"guides/intro","locale":"en-US","status":"changed","type":"md","targetType":"md",
+#     "title":"Introduction","sourceVersion":2,"sourceHash":"deb891ca...","targetVersion":1,
+#     "targetHash":"b26043d4...","metadataDiffers":false,"missingRefs":[]},
+#    {"key":"guides/style","locale":"en-US","status":"added","type":"md","targetType":null,
+#     "title":"House style","sourceVersion":1,"sourceHash":"ebfb5c74...","targetVersion":null,
+#     "targetHash":null,"metadataDiffers":false,"missingRefs":[]}],
+#  "nextCursor":null}
+```
+
+The four statuses are the whole vocabulary: `added` (in the source, not in the
+target), `changed` (in both, different bodies), `unchanged` (in both, the same
+body) and `removed` (in the target, gone from the source). The `summary` counts
+the whole scope and is computed on the first page only; the rest is a keyset
+page of at most 500 rows, drained with `nextCursor`. A scope of more than
+20 000 documents on either side is refused rather than answered slowly.
+
+**4. Promote, and publish in the same step.** Each entry carries the
+`targetHash` the compare reported as its `baseHash` — "this is the version I
+was looking at" — and `baseHash: null` says "there must be nothing here". The
+whole call is one transaction: if any entry is refused, nothing is written.
+
+```bash
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/prod/promote" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"from":"staging","publish":true,"entries":[
+        {"key":"guides/intro","locale":"en-US","baseHash":"b26043d4..."},
+        {"key":"guides/style","locale":"en-US","baseHash":null}]}'
+# {"promotion":"6ab442aa...","results":[
+#   {"key":"guides/intro","locale":"en-US","status":"updated","version":2,"publishStatus":"published"},
+#   {"key":"guides/style","locale":"en-US","status":"created","version":1,"publishStatus":"published"}]}
+```
+
+Without `publish` the promoted versions are drafts in the target and
+`publishStatus` is `null`; with it they go live at one instant and the
+environment's delivery cache is invalidated, exactly as a batch publish does.
+`publish: true` needs `content:publish` as well as `content:write`.
+
+So the website now serves what somebody wrote in `staging`:
+
+```bash
+curl -s "http://localhost:3000/d/v1/handbook/prod/content/guides/intro" -u "$DELIVERY"
+# {"key":"guides/intro","locale":"en-US","type":"md",
+#  "content":"# Introduction\n\nWelcome to the handbook, revised.",
+#  "_meta":{"resolvedLocale":"en-US","version":2, ... }}
+```
+
+**5. A stale base is a 409, and nothing is applied.** Sending the same
+`baseHash` again — now that `prod`'s head has moved — names every conflict and
+writes nothing:
+
+```bash
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/prod/promote" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"from":"staging","entries":[{"key":"guides/intro","locale":"en-US","baseHash":"b26043d4..."}]}'
+# HTTP 409
+# {"error":"base_mismatch","message":"Another writer changed these documents; compare again and retry.",
+#  "conflicts":[{"key":"guides/intro","locale":"en-US","remoteVersion":2,"remoteHash":"deb891ca..."}]}
+```
+
+The other refusals are the ones a batch write already has: `409 in_use` for a
+deletion live content still points at, `403 batch_forbidden` for a folder this
+actor may not change, and a per-entry `422` naming the field — including
+`No schema "hero" in prod; promote _schemas/hero with it.` for a document whose
+component the target does not have, which is why a `_schemas/` key and the
+documents bound to it can be promoted in one call.
+
+**6. What happened, afterwards.** Every promotion and every clone is recorded
+against the environment it wrote into.
+
+```bash
+curl -s ".../projects/handbook/envs/prod/promotions?limit=2" -u "$CLI"
+# {"items":[{"id":"6ab442aa...","kind":"promote","from":"staging","to":"prod",
+#   "actor":"key:qk_...","at":"...","scope":null,"publish":true,
+#   "message":"Promoted from staging",
+#   "counts":{"created":1,"updated":1,"unchanged":0,"deleted":0,"notFound":0,"published":2}}],
+#  "nextCursor":null}
+```
+
+`GET …/promotions/{id}` adds the entries. And each promoted version says where
+it came from, which is what the history sheet draws as "Promoted from staging
+(v2)":
+
+```bash
+curl -s ".../projects/handbook/envs/prod/versions/guides/intro?locale=en-US" -u "$CLI"
+# {"items":[{"number":2,"message":"Promoted from staging", ... ,
+#            "promotedFrom":{"env":"staging","version":2,"kind":"promote"}}, ... ]}
+```
+
+Compare, promote and clone share **one rate-limit budget per actor**:
+`PROMOTION_RATE_LIMIT` per `PROMOTION_RATE_LIMIT_WINDOW_MS`, a hundred a minute
+by default. That is the arithmetic of the largest thing the feature does — the
+20 000 documents a scope may cover are forty pages of 500 rows to drain and
+forty chunks of 500 entries to promote — with the rest as headroom for a
+clone, the audit trail and part of a retry (a Try again re-drains the whole
+report by design, so it is never one request). A key bound to a single
+environment may do none of the three: both halves read an environment it is
+not bound to.
+
+### In the dashboard
+
+**Promote** in the project navigation, between Components and Settings, opens
+`/p/<project>/promote`. The environment switcher is the **target**, and the
+screen never changes it behind your back; **From** is the source, and the two
+selects hide each other's environment rather than offering a swap.
+
+Under **Folders** you name what to compare — a folder path like `landing/`, or
+an empty one for everything — with the locales each row covers, up to 50 rows.
+Press **Compare** and the report arrives as a table: a status chip with an icon
+_and_ a word, the key, the locale, the type, the title, `v7 → v3`, and **Show
+diff**, which draws the two bodies side by side. A row whose body is identical
+but whose title or tags are not says "Metadata differs" and opens a small table
+of the five fields that a hash cannot see. A row pointing at a document neither
+environment has under this scope says so and offers **Add to scope**. A row that
+is `md` on one side and `json` on the other cannot be promoted at all, and its
+checkbox says why rather than disappearing.
+
+The whole report is drained before it is filtered, so a selection is made
+across all of it and not across a page: the filters, the key box and the
+**Select** menu ("Select all added", "Select all changed", "Select all removed
+(deletes them in prod)", "Select all shown", "Clear selection") act on
+everything that arrived. `Unchanged` is off to begin with, and removed rows are
+never caught by "Select all shown" — a deletion is chosen deliberately.
+
+The footer counts what it would promote and asks before doing it: the
+confirmation names both environments, how many will be added and changed, and
+every deletion in full up to five. **Publish after promoting** is the same
+checkbox as the API's `publish`, and it changes the last sentence of the dialog
+and the word on its button. A selection larger than 500 goes in chunks of 500,
+each its own transaction, with a progress bar — and if one chunk is refused the
+screen says which, so nothing is claimed that did not happen. Afterwards the
+table is replaced by one row per entry and its outcome.
+
+A refusal lands where it is about: a stale base is a banner with **Compare
+again** and a mark on each row that moved, a per-entry 422 is a sentence on that
+row, and a folder policy refusal offers **Deselect them**.
+
+**Recent promotions into prod** sits under the setup, open by default: the last
+ten records, each a line with the instant in UTC, who did it, where from, the
+counts and whether it published — and a clone reading "Cloned from prod · 3 410
+documents" instead. Opening one shows its entries.
+
+Cloning has its own way in: Settings › **Environments** › **Clone** on any row.
+The dialog takes a Key and a Name exactly as the create form does, names the
+source in a read-only **From** field, and offers **Include unpublished drafts**.
+While it runs it says "Cloning prod… this can take a minute for a large
+environment." Beside **New environment** in the same header, **Compare &
+promote** opens the promote screen with the environment you are on as the
+target.
+
+Every role may open the screen and compare. A viewer gets one sentence where
+the footer would be — "Viewers can compare. Ask an editor to promote." — for
+the reason the Keys tab is absent rather than disabled.
+
+### Not in this slice
+
+- **A CLI command.** `quillet promote` is designed (§13 of the promotion
+  design) and not built; nothing in these routes has to change for it.
+- **Scheduling, approvals or named releases.** A promotion is a thing somebody
+  does now, and the record says who did it.
+- **Merging two edits of one document.** A promotion replaces the target's body
+  with the source's; conflicting edits are a `base_mismatch` and a decision for
+  a person, not a three-way merge.
+- **Promoting assets.** Assets are project-scoped and shared by every
+  environment already, so there is nothing to move: a promotion copies the
+  pointers and the URLs byte for byte.
+- **A promotion that publishes without re-checking.** `publish: true` measures
+  every body against the **target's published schema**, inside the same
+  transaction — so a promotion can be refused for a rule the source never had.
+
 ## Backing up and restoring a project
 
 `quillet backup` reads a whole project out through the management API — every
@@ -2289,26 +2521,28 @@ with all of the offending names listed, rather than failing on the first
 request. [`.env.example`](.env.example) is the authoritative list — a test keeps
 the two in step.
 
-| Variable                                | Default | What it does                                                                                                                                             |
-| --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                 |
-| `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
-| `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
-| `REDIS_KEY_PREFIX`                      | `q:`    | What every Redis key begins with. Change it only to share one Redis between installations that must not see each other.                                  |
-| `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
-| `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
-| `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
-| `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
-| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                              |
-| `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                   |
-| `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                       |
-| `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
-| `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                     |
-| `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
-| `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
-| `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
-| `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                             |
-| `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
+| Variable                                | Default | What it does                                                                                                                                                                               |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                                                   |
+| `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                                                              |
+| `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                                                             |
+| `REDIS_KEY_PREFIX`                      | `q:`    | What every Redis key begins with. Change it only to share one Redis between installations that must not see each other.                                                                    |
+| `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                                                   |
+| `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                                                        |
+| `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                                                    |
+| `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                                                  |
+| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                                                                |
+| `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                                                     |
+| `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                                                         |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                                                     |
+| `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                                                       |
+| `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                                                     |
+| `PROMOTION_RATE_LIMIT`                  | `100`   | Compares, promotions and clones per actor per window — one budget across the three, counted per person or per key. A 20 000-document report is 40 pages to drain and 40 chunks to promote. |
+| `PROMOTION_RATE_LIMIT_WINDOW_MS`        | `60000` | Length of that window.                                                                                                                                                                     |
+| `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                                                            |
+| `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                                                               |
+| `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                                                               |
+| `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes.                                   |
 
 Signing in has a group of its own. Each provider sits behind a switch, and its
 three variables are read only while the switch is `on` — so
@@ -2928,6 +3162,35 @@ change in behaviour — they were true before and undocumented.
   `search` that is to be kept has to be sent with it.
 - `?preview=` or `?at=` on the search route is 422 on that parameter, and the check
   runs before the rest of the query is read.
+
+### What changed for clients in the environment-promotion work
+
+**Additive, and safe to ignore until you want them.**
+
+- `POST /api/v1/projects/{project}/envs/{env}/compare` — `{ from, scope, limit?,
+cursor? }`, answering `CompareResponse` with `CompareItem` in the contract:
+  every `key@locale` under the scope with its status, both versions and both
+  hashes, a `summary` on the first page, and a keyset `nextCursor`. `viewer` or
+  `content:read`.
+- `POST /api/v1/projects/{project}/envs/{env}/promote` — `{ from, scope?, entries,
+publish?, message? }`, answering `PromoteResponse`: the record's id and one
+  result per entry with its status and `publishStatus`. At most 500 entries, one
+  transaction. `editor` or `content:write`, and `content:publish` in addition for
+  `publish: true`.
+- `GET …/envs/{env}/promotions` and `GET …/envs/{env}/promotions/{id}` — the trail
+  of what was promoted or cloned **into** this environment, as
+  `PromotionSummaryView` and `PromotionView`. `viewer` or `content:read`.
+- `POST /api/v1/projects/{project}/environments` takes two optional fields,
+  `cloneFrom` and `includeDrafts`. Owner and session only, as the route already
+  was.
+- `VersionView.promotedFrom` — `{ env, version, kind }` or `null` on every version
+  of every document, so a history can say where a version came from.
+- `PROMOTION_RATE_LIMIT` and `PROMOTION_RATE_LIMIT_WINDOW_MS`, one budget per actor
+  across compare, promote and clone.
+
+**Nothing an existing client sends changes meaning.** No route was removed, no
+field changed shape, and an environment created without `cloneFrom` behaves
+exactly as it did.
 
 ## Layout
 

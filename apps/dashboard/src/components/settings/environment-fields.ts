@@ -6,6 +6,8 @@
  * fast refresh has to reload whole.
  */
 
+import { z } from 'zod'
+
 /**
  * The environment a project is created with unless its creator says otherwise.
  *
@@ -53,6 +55,31 @@ export const environmentCopy = {
   addLabel: 'Environment key',
   addPlaceholder: 'staging',
 } as const
+
+/**
+ * The two fields an environment is created with, and the only rules they are
+ * held to on the way in.
+ *
+ * Here rather than in the dialog that submits them, because there are two of
+ * those now — New environment and Clone environment (§9.8) — and "Key and Name
+ * as the create form has them" has to be a fact rather than a copied
+ * paragraph. The sentences are `environmentCopy`'s, so a key refused in one
+ * dialog is refused with the same words in the other and in the project form
+ * above them both.
+ */
+export const newEnvironmentSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .min(2, environmentCopy.tooShort)
+    .max(64, environmentCopy.tooLong)
+    .regex(ENVIRONMENT_KEY_PATTERN, environmentCopy.badKey),
+  name: z.string().trim().min(1, 'Give the environment a name.'),
+})
+
+/** The Help under Key, wherever an environment is created. */
+export const NEW_ENVIRONMENT_KEY_HELP =
+  'Lowercase letters, numbers and hyphens; cannot be changed later.'
 
 /**
  * The name an environment gets when nobody wrote one: the key with its first

@@ -377,7 +377,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created.
+         * @description Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created. `cloneFrom` names another environment of this project to start from: every document that is **published** there is copied in as version 1, already published here, and `includeDrafts` copies the draft head too — as a second version where it differs, and as the only version for a document that was never published. `includeDrafts` without `cloneFrom` is refused. A clone copies content and nothing else: `previewUrl` is per environment and is never copied, a translation’s review is not carried over, and the schema binding, references, assets and preview of every row are derived again from the body that landed. The environment appears only once the copy is complete, and a clone that fails leaves nothing behind. It shares the promotion rate limit, and it is recorded in this environment’s promotion trail as a `clone`.
          */
         post: operations["environments.create"];
         delete?: never;
@@ -412,6 +412,26 @@ export interface paths {
          * @description Owners only. The name, the website preview URL, or both; a field left out is left as it is, and `previewUrl: null` clears it. The key and `isDefault` cannot be changed — the key is what published content is addressed by. `previewUrl` is held to the same address rule as a webhook URL, with the same sentences: `https://` unless the installation sets `WEBHOOK_ALLOW_HTTP`, no username or password, at most 2048 characters, and a host that resolves to a private address is refused unless the installation sets `WEBHOOK_ALLOW_PRIVATE_NETWORKS`. Quillet never requests the URL itself — the editor’s browser does — so the check is defence in depth rather than egress control.
          */
         patch: operations["environments.update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare two environments
+         * @description A read-only report of how this environment stands against another, folder by folder and locale by locale. The environment in the path is the **target** — the one a later promotion would write into — and `from` names the source. Needs only `content:read`: running it twice answers the same report.
+         */
+        post: operations["promotion.compare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project}/envs/{env}/documents": {
@@ -476,6 +496,66 @@ export interface paths {
          * @description A pass to one document, in one locale, of this environment, valid for fifteen minutes, and the address on the customer’s own site to open it at — the environment’s `previewUrl` with `token`, `key` and `locale` appended, keeping any query it already carried. **Editors and owners only, and people only:** an API key is refused however it is scoped, because a token that opens unpublished work belongs to somebody accountable for it; a personal access token is that person and is accepted. Thirty a minute per credential. The token is not a credential for this API — the delivery read it opens still needs the site’s delivery key — and it is not stored, so it cannot be revoked one at a time. Set the environment’s preview URL first, or this answers 422 on `_form`.
          */
         post: operations["environments.previewToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote documents from another environment
+         * @description Copies the named documents from `from` into this environment in one transaction: the source’s current head becomes a new draft here, a key the source no longer has is deleted here, and `publish: true` makes them live in the same transaction — which needs `content:publish` as well, and measures every body against this environment’s **published** schemas. Every entry is guarded by the target head the caller last saw. Nothing is applied on any refusal.
+         */
+        post: operations["promotion.promote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the promotions into an environment
+         * @description Every promotion and clone that committed **into** this environment, newest first. Summaries only: the entries are on the one-record route, so ten records cost ten small rows.
+         */
+        get: operations["promotion.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/promotions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one promotion
+         * @description One record with what each of its entries did, in the order it was asked for.
+         */
+        get: operations["promotion.get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1377,6 +1457,35 @@ export interface components {
             status: "created" | "updated" | "unchanged" | "deleted" | "not-found";
             version: number | null;
         };
+        /** @description How one document stands in the target against the source: the two heads, and what a promotion of it would do. */
+        CompareItem: {
+            key: string;
+            locale: string;
+            /** @enum {string} */
+            status: "added" | "changed" | "unchanged" | "removed";
+            type: string;
+            targetType: string | null;
+            title: string | null;
+            sourceVersion: number | null;
+            sourceHash: string | null;
+            targetVersion: number | null;
+            targetHash: string | null;
+            metadataDiffers: boolean;
+            missingRefs: string[];
+        };
+        /** @description A page of a comparison between two environments. */
+        CompareResponse: {
+            from: string;
+            to: string;
+            summary: {
+                added: number;
+                changed: number;
+                removed: number;
+                unchanged: number;
+            } | null;
+            items: components["schemas"]["CompareItem"][];
+            nextCursor: string | null;
+        };
         /** @description Two writers reached the same document at once and this one lost every attempt it was allowed. Nothing is broken: read again and retry. */
         Conflict: {
             /** @enum {string} */
@@ -1601,6 +1710,7 @@ export interface components {
                 documents: number;
                 versions: number;
                 keys: number;
+                promotions: number;
             };
         };
         /** @description One environment and what it holds — what a client names before asking whether to delete it. */
@@ -1974,6 +2084,91 @@ export interface components {
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
         };
+        /** @description What a promotion applied, in the order it was asked for. */
+        PromoteResponse: {
+            promotion: string;
+            results: components["schemas"]["PromoteResult"][];
+        };
+        /** @description What one entry of a promotion did in the target. */
+        PromoteResult: {
+            key: string;
+            locale: string;
+            /** @enum {string} */
+            status: "created" | "updated" | "unchanged" | "deleted" | "not-found";
+            version: number | null;
+            /** @enum {string|null} */
+            publishStatus: "published" | "unchanged" | null;
+        };
+        /** @description A page of the promotions into one environment, newest first. */
+        PromotionPage: {
+            items: components["schemas"]["PromotionSummaryView"][];
+            /** @description The last record’s id, to send back as `cursor`; `null` when this page was the last one. */
+            nextCursor: string | null;
+        };
+        /** @description One promotion or clone that committed. The listing answers these, so ten records cost ten small rows. */
+        PromotionSummaryView: {
+            id: string;
+            /** @enum {string} */
+            kind: "promote" | "clone";
+            from: string;
+            to: string;
+            actor: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            at: string;
+            scope: {
+                prefix: string;
+                locales: string[] | null;
+            }[] | null;
+            publish: boolean;
+            message: string;
+            counts: {
+                created: number;
+                updated: number;
+                unchanged: number;
+                deleted: number;
+                notFound: number;
+                published: number;
+            };
+        };
+        /** @description One promotion, with what each of its entries did. */
+        PromotionView: {
+            id: string;
+            /** @enum {string} */
+            kind: "promote" | "clone";
+            from: string;
+            to: string;
+            actor: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            at: string;
+            scope: {
+                prefix: string;
+                locales: string[] | null;
+            }[] | null;
+            publish: boolean;
+            message: string;
+            counts: {
+                created: number;
+                updated: number;
+                unchanged: number;
+                deleted: number;
+                notFound: number;
+                published: number;
+            };
+            entries: {
+                key: string;
+                locale: string;
+                /** @enum {string} */
+                status: "created" | "updated" | "unchanged" | "deleted" | "not-found";
+                version: number | null;
+                published: boolean;
+            }[];
+        };
         /** @description One entry of `problems`, taken apart: `path` is the field the refusal is reported at, `message` is the sentence, and `target` is the key of the document the refusal is about — `null` when it is about this body alone, such as a field the schema requires and the body does not hold. */
         PublishBlocker: {
             path: string;
@@ -2241,6 +2436,13 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             unpublishedAt: string | null;
+            /** @description The environment, version and kind this was promoted or cloned from. */
+            promotedFrom: {
+                env: string;
+                version: number;
+                /** @enum {string} */
+                kind: "promote" | "clone";
+            } | null;
             content?: unknown;
         };
         /** @description The same bytes are already in the project with the other visibility, and the upload named the one it wanted. Nothing was stored and the existing file is unchanged — not even its visibility; `asset` is that file, so a client can offer it as it stands without a second request. An upload that sent no `visibility` part expressed no preference and is answered 200 with the existing asset instead. */
@@ -3875,6 +4077,9 @@ export interface operations {
                 "application/json": {
                     key: string;
                     name: string;
+                    cloneFrom?: string;
+                    /** @default false */
+                    includeDrafts?: boolean;
                 };
             };
         };
@@ -3922,6 +4127,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
                 };
             };
             /** @description Something went wrong on our side. */
@@ -4130,6 +4344,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "promotion.compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                    scope: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
+                    /** @default 200 */
+                    limit?: number;
+                    /** @default null */
+                    cursor?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description One page of the report, in (key, locale) order, with a summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
                 };
             };
             /** @description Something went wrong on our side. */
@@ -4581,6 +4888,278 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "promotion.promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                    scope?: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
+                    entries: {
+                        key: string;
+                        locale?: string;
+                        baseHash?: string | null;
+                        sourceHash?: string | null;
+                    }[];
+                    /** @default false */
+                    publish?: boolean;
+                    message?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What each entry did, in the order it was asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: either the actor may not use this route at all, or it named documents in folders it may not change — the second names every one. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"] | components["schemas"]["ForbiddenBatch"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A lost race (`conflict` — retry as you are), a stale base (`base_mismatch` — pull first), or a deletion of something still referenced (`in_use` — nothing was applied); the body says which. One key rather than three, because a route documents one body per status and these three share 409. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["BaseMismatch"] | components["schemas"]["InUse"];
+                };
+            };
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadTooLarge"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "promotion.list": {
+        parameters: {
+            query?: {
+                /** @description How many records to return: 1 to 50. Defaults to 10. */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page — the last record’s id. Pass it back unchanged; the page after it is the records older than it. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the trail, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionPage"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "promotion.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The promotion’s id, as `GET …/promotions` reports it. */
+                id: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record, with its entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
                 };
             };
         };
