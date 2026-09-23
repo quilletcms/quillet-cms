@@ -111,6 +111,15 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
+    // Before a compare, which is the state this screen is arrived at in. The
+    // report, the row diff and the confirmation are audited by
+    // `component-states.spec.ts`, which can afford to write into a project of
+    // its own; the worker's seed is read-only.
+    path: (seed) => `/p/${seed.full}/promote`,
+    ready: (page) => page.getByRole('heading', { name: 'Choose what to compare' }),
+    signedIn: true,
+  },
+  {
     path: (seed) => `/p/${seed.full}/settings`,
     ready: (page) => page.getByRole('button', { name: 'Save changes' }),
     signedIn: true,
@@ -774,5 +783,76 @@ test.describe('signed in', () => {
     await tree.getByRole('treeitem', { name: 'readme' }).focus()
     await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Save')
     expect((await activeElement(page)).text).toBe('Save')
+  })
+
+  /**
+   * The Promote screen from the scope form to the button that promotes
+   * (promotion design §11).
+   *
+   * The one keyboard path on this screen that crosses three separate pieces —
+   * the setup form, the table's rows and the footer — and the one where a row
+   * that made its checkbox unreachable would be invisible to every other test:
+   * a pointer never notices a tab order.
+   *
+   * A project of its own, because a compare wants two environments that differ
+   * and the worker's seed is read-only. Nothing here promotes; the button only
+   * has to be reachable and armed.
+   */
+  test('the promote screen is walkable from the scope form to Promote', async ({ page }) => {
+    const slug = await createProject(page.request, {
+      slug: `a11yp-${unique()}`,
+      name: 'Promotion',
+      defaultLocale: 'en-US',
+      locales: ['en-US'],
+    })
+    await putDocument(page.request, {
+      slug,
+      key: 'landing/hero',
+      type: 'json',
+      content: { title: 'Hello' },
+      title: 'Hero',
+    })
+    await publishDocuments(page.request, slug, [{ key: 'landing/hero', locale: 'en-US' }])
+    const cloned = await page.request.post(`/api/v1/projects/${slug}/environments`, {
+      data: { key: 'staging', name: 'Staging', cloneFrom: 'prod' },
+    })
+    expect(cloned.ok(), `clone answered ${cloned.status()}`).toBe(true)
+    await putDocument(page.request, {
+      slug,
+      env: 'staging',
+      key: 'landing/hero',
+      type: 'json',
+      content: { title: 'Hello there' },
+      title: 'Hero',
+    })
+
+    await page.goto(`/p/${slug}/promote`)
+    const setup = page.getByRole('form', { name: 'What to compare' })
+    await expect(setup).toBeVisible()
+
+    // From the first control of the setup, Tab reaches the button that runs
+    // the comparison — and Enter runs it, because it is a submit.
+    await setup.getByLabel('From').focus()
+    await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Compare')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('checkbox', { name: 'landing/hero (en-US)' })).toBeVisible()
+
+    // On through the filters and the Select menu to a row's own checkbox,
+    // which Space ticks: a checkbox that could only be reached with a pointer
+    // would make the whole table pointer-only.
+    await setup.getByLabel('From').focus()
+    await tabUntil(
+      page,
+      (active) => active.role === 'checkbox' && active.name === 'landing/hero (en-US)',
+    )
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('checkbox', { name: 'landing/hero (en-US)' })).toBeChecked()
+
+    // And from the row to the footer, where the button now counts what it
+    // would promote rather than refusing to say.
+    await tabUntil(page, (active) => active.text === 'Promote 1 document')
+    const promote = page.getByRole('button', { name: 'Promote 1 document' })
+    await expect(promote).toBeFocused()
+    await expect(promote).not.toHaveAttribute('aria-disabled', 'true')
   })
 })

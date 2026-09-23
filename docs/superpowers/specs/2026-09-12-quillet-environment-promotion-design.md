@@ -875,6 +875,45 @@ read two ways on two machines. The exact instant is on the `<time>` element's
 that changed nothing reads "nothing changed". A row that spelled out every zero
 would be four fifths noise on the promotions people actually look at.
 
+### R27 — An absent side is a sentence in place of a pane, not a pane holding a sentence
+
+§9.4 puts "Nothing in main." *as the left document* for an `added` row,
+which reads as if the sentence were the pane's content. It cannot be: an
+editor holding that string and an editor holding a document that genuinely
+says it look identical, so "this key does not exist in `prod`" would be
+indistinguishable from "this key exists in `prod` and reads 'Nothing in
+prod.'". `BodyDiff` therefore builds no `MergeView` at all when a side is
+absent — it draws the sentence where that side's editor would have been, and
+one read-only pane beside it. A side is absent when the caller says so in
+words (`absent`), never because of what is in `body`: `null` is a valid JSON
+document.
+
+### R28 — The row action is **Clone**; "Promote into…" was not built
+
+§9.1 names three ways in and the third is "the 'Promote into…' action on an
+environment row". §9.8, written later in the same document, gives the row a
+**Clone** action and the header a "Compare & promote" button. The two
+sentences describe one row and cannot both be the design; §9.8 is the one
+that shipped. The ways into the promote screen are therefore **Promote** in
+`ProjectNav`, for every role, and "Compare & promote" in the environments
+panel header, for an owner — carrying the shell's `?env=` as the target, and
+omitting it when the target is the project's default environment, as every
+link in the shell does. The row's action is Clone, and it is an owner's too.
+
+### R29 — A promotion that publishes can make its own next compare read `changed`
+
+`publish: true` runs `assertPublishable` inside the promotion's transaction,
+on versions `writeInSession` wrote moments earlier, and that check
+*sanitises*: it rewrites `content` and `contentHash` where the **published**
+schema's `richtext` paths say so, while the draft was measured against the
+draft schema's. Where the two schemas agree — the ordinary case — nothing
+moves. Where they differ, the promoted version's `contentHash` can differ
+from the source's for a reason the report cannot see, and the next compare of
+that pair calls the key `changed` although nobody touched it. This is not new
+and it is not promotion's: saving and publishing in the target by hand today
+has exactly the same effect. It is recorded because promotion is the first
+screen that shows somebody a diff of the result.
+
 ### Not changed by this re-validation
 
 - The transaction boundary of §5.2 (validate → read source → folder policy →
@@ -888,3 +927,114 @@ would be four fifths noise on the promotions people actually look at.
   chunk and the per-actor rate limit stand as written.
 - §13's CLI remains out of scope: nothing in these rulings forecloses
   `quillet promote`, and no CLI work is planned for this slice.
+
+## Confirmed at implementation
+
+What the sentences above turned out to mean once there was code under them.
+Nothing here contradicts the design — a contradiction is an `R` item in the
+section above — and nothing here was decided by this section: each line was
+settled while a task was being written and is gathered here so the design
+describes what shipped rather than what was expected.
+
+### The API
+
+- **§4.5 — the 20 000 bound is checked on the first page only.** The scope
+  cannot change while a report is being drained, so asking again on page two
+  would buy nothing and cost a client draining 20 000 rows forty more pairs of
+  `countDocuments`. The check sits beside the summary, which already walks
+  both sides once, on the one page that pays for it.
+- **§4.2 — a row with no current version is excluded in the query, not after
+  it.** Absent by §4.3 either way, but a row dropped after the read would
+  still have spent one of the `limit + 1` slots, and a drop landing on the
+  probe row would have ended a drain with rows left unread.
+- **§10 — the 429 body is deliberately generic.** `Too many attempts. Try
+  again in a minute.` is one message for every budget in the API, and one
+  budget here covers compare, promote and clone (§10), so the envelope cannot
+  say which of the three was refused without saying something the other two
+  would have to repeat. A client that wants to name the operation writes its
+  own sentence over it — which is what §9.6 does for the promote screen and
+  what §9.8 deliberately does not do for the clone dialog.
+- **§7 — the promotions listing takes a strict query object.** An unknown
+  parameter is 422, as it is on compare, and *unlike* the documents listing
+  and the work queue, whose schemas ignore one. That is this feature's
+  convention and it is what shipped; whether the API should hold one line
+  across every listing is a question for the API as a whole and not for this
+  design.
+- **§5.5 — a `_schemas/` key promoted and published raises `SCHEMA_CHANGED`
+  twice**, once for the draft rule and once for the published one. Not
+  deduplicated the way `PUBLISH_CHANGED` is: the event carries no version, its
+  subscriber forgets a compiled validator, and the two really are two facts.
+- **§5.5 — the four publishing types `PublishBatchArgs` names are `@internal`.**
+  `TransitionState`, `Transition`, `ResolvedTarget` and `VersionLookup` are
+  exported because the argument type names them, not because a caller may
+  assemble a publish out of them.
+
+### The Promote screen
+
+- **§9.2 — the two selects hide each other's environment rather than offering a
+  swap.** Comparing an environment with itself is not a mistake worth allowing
+  and then reporting; `Choose a different environment to compare with.` stays
+  for addresses that arrive already saying it.
+- **§9.2 — the folders are a draft and the environments are not.** To *is* the
+  environment switcher, so it moves `?env=` at once; the scope is written to
+  `?scope=` when Compare is pressed. A compare runs on Compare, or on arriving
+  at an address that already named a scope — never on changing a select,
+  because a compare costs both environments a walk.
+- **§9.2 — the cap sentence is `A compare covers at most 50 folders.`**,
+  rendered always and revealed by `hidden`, with the button `aria-disabled`
+  and describing it.
+- **§9.2 — an entry whose locales are all of the project's is sent without
+  `locales`.** A scope that listed them would go stale the moment a locale was
+  added.
+- **§9.2 — a refusal about a folder keeps the report it was run over.** The
+  sentences land under their inputs and the last good report stays mounted: a
+  typo in a folder must not cost somebody the comparison they already have.
+- **§9.3 — the thousands separator in `Loading 1 200 of 3 400…` is an ordinary
+  space**, and the line carries `whitespace-nowrap`.
+- **§9.3 — the filters and the key box are component state, not the address.**
+  They are a view of an answer that is already here; what is in the address is
+  what was compared.
+- **§9.4 — the two bodies are read per environment through `qk.document`**, and
+  a side the report calls absent is never requested: a 404 here means *deleted
+  since the compare*, and asking for a key that `added` means would make that
+  sentence unreachable.
+- **§9.4 — the metadata table's columns are Field, `<to>`, `<from>` and the
+  mark**, with `differs` on the rows whose two values disagree.
+- **§9.4 — the two labels are a pair above the panes.** `MergeView` owns both
+  panes' DOM, so a label cannot be interleaved between them; at 1024 px
+  (§9.10) the labels and the panes stack together.
+- **§9.4 — the merge view collapses long unchanged stretches** (`margin: 3`,
+  `minSize: 4`) and shows no revert controls, both sides being read-only.
+- **§9.4 — the component stays behind a lazy boundary.** `BodyDiff` is reached
+  through `React.lazy` from the version viewer and from the promote row, which
+  is what keeps `@codemirror/merge` in a chunk of its own. A static import
+  anywhere else under `src/` is a lint error, exactly as TipTap and the
+  CodeMirror grammars are.
+- **§9.9 — "Compare with draft" is a toggle with `aria-pressed`**, keeping its
+  name in both states, and `VersionViewer` takes the draft body as a prop from
+  the document the version screen already holds. Nothing new is fetched.
+- **§4.2 / §3.1 — a promotion's record spells its entries with
+  `published: boolean`** while the promote *response* spells them
+  `publishStatus: 'published' | 'unchanged' | null`. Both are in
+  `openapi.json`; §7's example is the record's spelling.
+
+### The clone dialog
+
+- **§9.8 — the "From" line is a read-only input, not static text.** That is what
+  gives the `cloneFrom` 422 a field to land under; as a paragraph it would have
+  become a banner about a line nobody chose.
+- **§9.8 — "Include unpublished drafts" is not a form field.** The one 422 the
+  API raises on `includeDrafts` is `Choose an environment to clone first.`,
+  which this dialog cannot provoke, so a form holding the path would file that
+  message silently under a checkbox instead of saying it in the banner.
+- **§9.8 — a clone refused by the budget shows the API's own sentence**, `Too
+  many attempts. Try again in a minute.`, and not §9.6's wording, which is
+  about promoting.
+- **§9.8 — "for that session" means for as long as the panel stays mounted.**
+  The "Cloned from staging" note is the panel's own state: the API records
+  what an environment was cloned from on the `promotions` trail and not on the
+  environment row, so a reload has nothing to read it back from.
+- **§9.8 — creating an environment, cloned or empty, refetches the environment
+  list and invalidates the router**, so the new environment is in the switcher
+  immediately. The shell reads that list through `ensureQueryData`, and a mark
+  alone left the switcher offering everything but the environment just made.
