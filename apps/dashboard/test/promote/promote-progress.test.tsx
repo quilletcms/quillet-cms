@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { renderHookWithProviders, renderRoute, renderWithProviders } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { PromoteResults } from '@/components/promote/promote-results'
-import { usePromotionRun, type PromoteEntry, type PromotionRun } from '@/api/hooks/promotion'
+import { useQuery } from '@tanstack/react-query'
+import {
+  promotionsQuery,
+  usePromotionRun,
+  type PromoteEntry,
+  type PromotionRun,
+} from '@/api/hooks/promotion'
 import { copy } from '@/lib/copy'
 import type { CompareItem } from '../msw/fixtures'
 
@@ -101,6 +107,97 @@ describe('chunking a selection larger than one transaction', () => {
     // The two transactions that committed are still the truth.
     expect(result.current.results).toHaveLength(1000)
     expect(result.current.refusedEntries).toHaveLength(200)
+  })
+
+  it('puts every _schemas/ document in the first chunk, whatever it sorts after', async () => {
+    // `_` is 0x5F and a digit is 0x30, so a folder whose name starts with one
+    // sorts *before* `_schemas/` by key alone — and a component that landed in
+    // chunk 2 behind six hundred documents bound to it in chunk 1 would have
+    // the first chunk refused for a schema the target does not have yet
+    // (§8.3, §5.2).
+    const chunks: PromoteEntry[][] = []
+    recordChunks(chunks)
+    const { result } = renderHookWithProviders(() => usePromotionRun('acme', 'main'))
+
+    const bound: PromoteEntry[] = Array.from({ length: 600 }, (_, i) => ({
+      key: `2026/${String(i).padStart(4, '0')}`,
+      locale: 'en-US',
+      baseHash: null,
+    }))
+    const schema: PromoteEntry = { key: '_schemas/hero', locale: 'en-US', baseHash: null }
+    const settings: PromoteEntry = { key: '2026/_index', locale: 'en-US', baseHash: null }
+
+    await act(async () => {
+      await result.current.run({
+        from: 'staging',
+        // Sent in the worst order there is: the component last.
+        entries: [...bound, settings, schema],
+        publish: false,
+      })
+    })
+
+    expect(chunks).toHaveLength(2)
+    const first = chunks[0].map((entry) => entry.key)
+    // §5.2's order: the folder's settings, then the component, then the rest.
+    expect(first[0]).toBe('2026/_index')
+    expect(first[1]).toBe('_schemas/hero')
+    expect(chunks[1].map((entry) => entry.key)).not.toContain('_schemas/hero')
+  })
+
+  it('refetches the audit trail once a run is over, not once a chunk', async () => {
+    // The panel is mounted beside the table for the whole run (§9.7), so a
+    // refetch per chunk would be forty requests out of the budget §10 sizes
+    // for the promotion itself (R31).
+    const chunks: PromoteEntry[][] = []
+    recordChunks(chunks)
+    let listed = 0
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/promotions', () => {
+        listed += 1
+        return HttpResponse.json({ items: [], nextCursor: null })
+      }),
+    )
+    const { result } = renderHookWithProviders(() => {
+      // Mounted exactly as the screen mounts it: the listing is a live query
+      // beside the run, which is what makes an invalidation a request.
+      useQuery(promotionsQuery('acme', 'main'))
+      return usePromotionRun('acme', 'main')
+    })
+    await waitFor(() => expect(listed).toBe(1))
+
+    await act(async () => {
+      await result.current.run({ from: 'staging', entries: entries(1200), publish: false })
+    })
+
+    expect(chunks).toHaveLength(3)
+    // One more than the mount's own: three chunks, one refetch.
+    await waitFor(() => expect(listed).toBe(2))
+    await delay(20)
+    expect(listed).toBe(2)
+  })
+
+  it('refetches the audit trail after a run that stopped, because the chunks before it landed', async () => {
+    const chunks: PromoteEntry[][] = []
+    recordChunks(chunks, 3)
+    let listed = 0
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/promotions', () => {
+        listed += 1
+        return HttpResponse.json({ items: [], nextCursor: null })
+      }),
+    )
+    const { result } = renderHookWithProviders(() => {
+      useQuery(promotionsQuery('acme', 'main'))
+      return usePromotionRun('acme', 'main')
+    })
+    await waitFor(() => expect(listed).toBe(1))
+
+    await act(async () => {
+      await result.current.run({ from: 'staging', entries: entries(1200), publish: false })
+    })
+
+    expect(result.current.state).toBe('refused')
+    await waitFor(() => expect(listed).toBe(2))
   })
 
   it('sends a selection inside the cap as one transaction', async () => {

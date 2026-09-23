@@ -29,9 +29,15 @@ describe('sending a test event', () => {
     await pick('Send test event')
     const status = await screen.findByRole('status', { name: 'Test event' })
     expect(status).toHaveTextContent('Sending a test event to Marketing site…')
-    await waitFor(() =>
-      expect(status).toHaveTextContent('Delivered — Marketing site answered 204 in 143 ms.'),
-    )
+    // `findByText` rather than `waitFor` over the node captured above: the
+    // banner is re-rendered when the answer lands, and a `waitFor` holding the
+    // element from before it would be asserting against a node the screen has
+    // moved past — which is a timeout on a loaded machine and a pass on an
+    // idle one. Queried afresh, the settled sentence is found whenever it
+    // arrives.
+    expect(
+      await screen.findByText('Delivered — Marketing site answered 204 in 143 ms.'),
+    ).toBeInTheDocument()
   })
 
   it("reports a dead endpoint with the API's own sentence, and offers the log", async () => {
