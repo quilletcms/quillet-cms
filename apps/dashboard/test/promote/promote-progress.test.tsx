@@ -229,6 +229,44 @@ describe('the result list a finished promotion leaves', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument()
   })
 
+  /**
+   * The result list is the only record that the run committed anything, so a
+   * re-compare must not take it away before there is a report to replace it.
+   */
+  it('keeps what the run did on screen until the fresh report lands', async () => {
+    let compares = 0
+    const rows: CompareItem[] = Array.from({ length: 2 }, (_, i) => ({
+      ...state.compare[1],
+      key: `bulk/${String(i).padStart(4, '0')}`,
+      targetHash: `hash-${i}`,
+    }))
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', async () => {
+        compares += 1
+        // The second compare — the one “Compare again” asks for — is held.
+        if (compares > 1) await delay('infinite')
+        return HttpResponse.json({
+          from: 'staging',
+          to: 'main',
+          summary: { added: 0, changed: 2, removed: 0, unchanged: 0 },
+          items: rows,
+          nextCursor: null,
+        })
+      }),
+    )
+    recordChunks([])
+    await compareAndSelectAll(2)
+    await promote(2)
+    const heading = copy.promote.promotedInto(2, 'main')
+    await screen.findByText(heading)
+
+    await userEvent.click(screen.getByRole('button', { name: copy.promote.compareAgain }))
+
+    // Still the record of what landed, because nothing has replaced it yet.
+    expect(screen.getByText(heading)).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
   it('shows the progressbar while a run is still in flight', async () => {
     serveReport(2)
     server.use(

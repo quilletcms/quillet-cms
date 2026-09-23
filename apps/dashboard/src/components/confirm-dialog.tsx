@@ -131,11 +131,6 @@ export function ConfirmDialog({
     onOpenChange?.(next)
   }
 
-  function handleOpenChange(next: boolean) {
-    if (next) fired.current = false
-    setOpen(next)
-  }
-
   async function handleConfirm() {
     if (fired.current) return
     fired.current = true
@@ -147,14 +142,26 @@ export function ConfirmDialog({
       // The caller owns the mutation and therefore owns the message, which it
       // hands back through `error`. All this has to do is let the person press
       // the button again — or cancel, now that they know why.
-      fired.current = false
     } finally {
+      // The attempt is over, so the guard comes off — whether it succeeded or
+      // not, and whoever opens the dialog next.
+      //
+      // Released here rather than when the dialog opens, because Radix calls
+      // `onOpenChange` only when *Radix* changes openness: a parent that owns
+      // `open` and flips it is never heard, so a dialog that stays mounted
+      // between attempts kept this attempt's guard and refused every later one
+      // — Retry after a 429, Promote after "Compare again", Promote after
+      // "Deselect them" all armed the button and sent nothing. Nothing is lost
+      // by releasing it here: a second click can only land while `onConfirm`
+      // is still running, and for the whole of that window the guard is set
+      // and the button is disabled.
+      fired.current = false
       setPending(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={setOpen}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>

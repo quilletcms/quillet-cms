@@ -15,8 +15,6 @@ interface PromoteDialogProps {
   selected: CompareItem[]
   /** Whether the footer's checkbox is on, which changes two sentences and a button. */
   publish: boolean
-  /** Why the last attempt failed; the caller owns the run and the message. */
-  error: string | null
   onConfirm: (message: string) => void | Promise<void>
 }
 
@@ -43,7 +41,6 @@ export function PromoteDialog({
   to,
   selected,
   publish,
-  error,
   onConfirm,
 }: PromoteDialogProps) {
   const [message, setMessage] = useState('')
@@ -58,8 +55,10 @@ export function PromoteDialog({
     <ConfirmDialog
       open={open}
       onOpenChange={(next) => {
-        // A message belongs to the attempt it was typed for, not to the screen.
-        if (next) setMessage('')
+        // A message belongs to the attempt it was typed for, not to the screen,
+        // and this dialog stays mounted between attempts — so it is dropped
+        // when the dialog closes rather than when the next one opens.
+        if (!next) setMessage('')
         onOpenChange(next)
       }}
       title={copy.promote.confirmTitle(selected.length, from, to)}
@@ -93,7 +92,10 @@ export function PromoteDialog({
           )}
         </FieldLayout>
       }
-      error={error}
+      // No `error`: this dialog closes as the run starts, so a refusal never
+      // arrives while it is open. §9.6 puts every one of them on the page —
+      // on the banner for what is about the call, and on the row for what is
+      // about an entry — which is where they can actually be acted on.
       // A promotion that deletes is the one shape of this that destroys
       // something in the target, and the button says so.
       destructive={deleted.length > 0}

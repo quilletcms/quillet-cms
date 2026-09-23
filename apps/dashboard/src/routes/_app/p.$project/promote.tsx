@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
-import { errorMessage, isApiError } from '@/api/errors'
+import { isApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
 import {
   useCompare,
@@ -114,6 +114,18 @@ function PromotePage() {
    * while it still hashes the way it did.
    */
   const [comparedHashes, setComparedHashes] = useState<Map<string, string | null> | null>(null)
+  /**
+   * When the report a finished run was made against was last answered, or
+   * `null` while no re-compare has been asked for (§9.5).
+   *
+   * Pressing "Compare again" does not wipe what the run did. The results and
+   * the "Stopped at chunk N of M" banner are the only record that two of three
+   * transactions committed, and throwing it away the instant somebody asks for
+   * a fresh comparison would take it off the screen before there is anything
+   * to replace it with. So the run stays until the new report actually lands,
+   * which is when `comparedAt` moves.
+   */
+  const [staleSince, setStaleSince] = useState<number | null>(null)
 
   const report = useCompare(project.slug, to, request)
   const run = usePromotionRun(project.slug, to)
@@ -144,6 +156,7 @@ function PromotePage() {
     setFields({})
     setSelection(new Set())
     setComparedHashes(null)
+    setStaleSince(null)
     run.reset()
     const scope = rows.map(entryOf(locales))
     void navigate({
@@ -167,19 +180,28 @@ function PromotePage() {
     setRows([...rows, ...added].slice(0, MAX_SCOPE_ENTRIES))
   }
 
-  const marks = marksOf(run)
+  /**
+   * The run as the screen reads it: the one that is still about this report.
+   *
+   * A run whose report has since been replaced is history — its banners are
+   * about heads that have moved and its row marks point at rows that may not
+   * exist any more — so it stops being drawn the moment the fresh report
+   * lands, and not before.
+   */
+  const showing = run.state === 'idle' || replaced(report.comparedAt, staleSince) ? null : run
+  const marks = showing === null ? new Map<string, RowMark>() : marksOf(showing)
 
   /**
    * A fresh comparison, with the selection carried across it (§9.6).
    *
    * The hashes of the report being replaced are remembered first, so the rows
    * that moved under it drop out of the selection as soon as the new report
-   * lands and the rest stay ticked. A refusal is cleared with it: the banner
-   * and the row marks are about a report that is being replaced.
+   * lands and the rest stay ticked. What the run already did stays on screen
+   * until then.
    */
   const compareAgain = () => {
     setComparedHashes(new Map(report.items.map((item) => [rowId(item), item.targetHash])))
-    run.reset()
+    setStaleSince(report.comparedAt)
     report.refetch()
   }
 
@@ -211,7 +233,7 @@ function PromotePage() {
     setSelection(next)
   }
 
-  const running = run.state === 'running' || run.state === 'done'
+  const running = showing?.state === 'running' || showing?.state === 'done'
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
@@ -247,7 +269,7 @@ function PromotePage() {
       <PromoteRefusals
         slug={project.slug}
         to={to}
-        error={run.state === 'refused' ? run.error : null}
+        error={showing?.state === 'refused' ? showing.error : null}
         onCompareAgain={compareAgain}
         onDeselect={(keys) => {
           const drop = new Set(keys)
@@ -260,14 +282,14 @@ function PromotePage() {
         }}
       />
 
-      {run.state === 'idle' ? null : (
+      {showing === null ? null : (
         <PromoteResults
-          run={run}
+          run={showing}
           to={to}
           onCompareAgain={() => {
             setSelection(new Set())
             setComparedHashes(null)
-            run.reset()
+            setStaleSince(report.comparedAt)
             report.refetch()
           }}
         />
@@ -300,7 +322,7 @@ function PromotePage() {
 
           <PromoteFooter
             to={to}
-            count={kept.size}
+            count={selected.length}
             publish={publish}
             onPublish={setPublish}
             onClear={() => takeOver(new Set())}
@@ -317,12 +339,12 @@ function PromotePage() {
         to={to}
         selected={selected}
         publish={publish}
-        error={confirming && isApiError(run.error) ? errorMessage(run.error) : null}
         onConfirm={(message) => {
           // Closed as the run starts, not when it ends: the progress and the
           // result list are the screen behind this dialog, and a modal over
           // them is `aria-hidden` on everything it covers.
           setConfirming(false)
+          setStaleSince(null)
           void run.run({
             from: from ?? '',
             entries: selected.map((item) => ({
@@ -337,6 +359,16 @@ function PromotePage() {
       />
     </div>
   )
+}
+
+/**
+ * Whether the report a run was made against has been answered again since.
+ *
+ * `null` for a screen nobody has asked to re-compare, which is every screen
+ * until somebody presses the button.
+ */
+function replaced(comparedAt: number | null, staleSince: number | null): boolean {
+  return staleSince !== null && comparedAt !== staleSince
 }
 
 /**
