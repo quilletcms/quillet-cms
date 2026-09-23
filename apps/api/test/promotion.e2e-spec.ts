@@ -1,7 +1,10 @@
 import type { INestApplication } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose'
 import { Types, type Connection, type Model } from 'mongoose'
 import request from 'supertest'
+import { FOLDER_SETTINGS_CHANGED } from '../src/documents/folders.events'
+import { MAX_NESTING_DEPTH } from '../src/documents/inputs'
 import { MAX_SCOPE_DOCUMENTS } from '../src/promotion/inputs'
 import {
   WebhookDelivery,
@@ -294,6 +297,9 @@ describe('compare', () => {
   })
 })
 
+/** The actor a directly-seeded row records, where no request made it. */
+const SEEDED_BY = 'user:000000000000000000000000'
+
 /** A project with two environments, the compare report, and the owner's client. */
 type Seeded = {
   cookie: string[]
@@ -371,6 +377,15 @@ describe('promote', () => {
     }
   }
 
+  /** One of the project's environment ids, for a fixture that seeds rows itself. */
+  async function envId(fx: Seeded, key: string): Promise<string> {
+    const environments = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${fx.slug}/environments`)
+      .set('Cookie', fx.cookie)
+      .expect(200)
+    return (environments.body as { id: string; key: string }[]).find((env) => env.key === key)!.id
+  }
+
   it('creates, updates and deletes, and answers a status per entry', async () => {
     const fx = await seedAndCompare()
 
@@ -419,6 +434,18 @@ describe('promote', () => {
     const head = await docs(app, fx.cookie, fx.slug, 'prod').get('landing/hero').expect(200)
     expect(head.body.content).toEqual({ headline: 'Next' })
     expect(head.body.title).toBe('Hero')
+
+    // `promotedFrom` is a view of `origin`, and `origin` points back at the
+    // record this very call wrote — the join `GET …/promotions/{id}` is for.
+    const stamped = await connection
+      .collection('document_versions')
+      .findOne({ contentHash: head.body.contentHash, number: 2 })
+    expect(stamped?.origin).toMatchObject({
+      kind: 'promote',
+      fromEnvKey: 'staging',
+      fromVersion: 1,
+    })
+    expect(stamped?.origin.promotionId.toString()).toBe(applied.body.promotion)
   })
 
   it('leaves the source untouched', async () => {
@@ -484,8 +511,12 @@ describe('promote', () => {
       .promote({
         from: 'staging',
         entries: [
+          // Stale: the target moved under it.
           { key: 'landing/hero', baseHash: fx.items['landing/hero'].targetHash },
-          { key: 'landing/spring', baseHash: null },
+          // Stale the other way: it claims a head where the target holds none.
+          { key: 'landing/spring', baseHash: 'f'.repeat(64) },
+          // Sound, and a deletion — so the call has something to half-apply.
+          { key: 'landing/winter', baseHash: fx.items['landing/winter'].targetHash },
         ],
       })
       .expect(409)
@@ -494,16 +525,15 @@ describe('promote', () => {
       error: 'base_mismatch',
       message: 'Another writer changed these documents; compare again and retry.',
     })
+    // Every stale entry, so a selection that has fallen behind on two rows
+    // learns about two in one compare — and in request order.
     expect(refused.body.conflicts).toEqual([
-      {
-        key: 'landing/hero',
-        locale: 'en-US',
-        remoteVersion: 2,
-        remoteHash: expect.any(String),
-      },
+      { key: 'landing/hero', locale: 'en-US', remoteVersion: 2, remoteHash: expect.any(String) },
+      { key: 'landing/spring', locale: 'en-US', remoteVersion: null, remoteHash: null },
     ])
-    // Nothing applied: the other entry did not land either.
+    // Nothing applied: neither the write nor the sound deletion landed.
     await docs(app, fx.cookie, fx.slug, 'prod').get('landing/spring').expect(404)
+    await docs(app, fx.cookie, fx.slug, 'prod').get('landing/winter').expect(200)
   })
 
   it('refuses a source that moved under a sourceHash', async () => {
@@ -721,13 +751,7 @@ describe('promote', () => {
 
   it('enqueues one outbox row per kind, in its own transaction (R1)', async () => {
     const fx = await seedAndCompare()
-    const environments = await request(app.getHttpServer())
-      .get(`/api/v1/projects/${fx.slug}/environments`)
-      .set('Cookie', fx.cookie)
-      .expect(200)
-    const prodId = (environments.body as { id: string; key: string }[]).find(
-      (env) => env.key === 'prod',
-    )!.id
+    const prodId = await envId(fx, 'prod')
     const hook = await seedWebhook(app, {
       projectId: fx.projectId,
       events: ['content.published', 'content.deleted'],
@@ -807,15 +831,151 @@ describe('promote', () => {
     expect(bound.body.message).toBe('This key is bound to prod and cannot read staging.')
   })
 
+  it('refuses a source body the target’s own save guards would refuse', async () => {
+    const fx = await seedAndCompare()
+    const staging = await envId(fx, 'staging')
+
+    // Seeded straight into the collection, which is the point: `prepareWrite`'s
+    // four pure guards ran when this row was *saved*, and a row that never went
+    // through a save — an import, or a project whose rules have moved since —
+    // has not passed them. The promotion measures a body by exactly what a
+    // `PUT` of it would be measured by, or it is a way around them.
+    const documentId = new Types.ObjectId()
+    const versionId = new Types.ObjectId()
+    let deep: unknown = { leaf: true }
+    for (let level = 0; level < MAX_NESTING_DEPTH + 4; level += 1) deep = { nested: deep }
+    await connection.collection('document_versions').insertOne({
+      _id: versionId,
+      documentId,
+      projectId: new Types.ObjectId(fx.projectId),
+      envId: new Types.ObjectId(staging),
+      number: 1,
+      content: deep,
+      contentHash: 'a'.repeat(64),
+      message: null,
+      createdBy: SEEDED_BY,
+      createdAt: new Date(),
+      publishedAt: null,
+      unpublishedAt: null,
+      origin: null,
+    })
+    await connection.collection('documents').insertOne({
+      _id: documentId,
+      projectId: new Types.ObjectId(fx.projectId),
+      envId: new Types.ObjectId(staging),
+      key: 'landing/deep',
+      locale: 'en-US',
+      type: 'json',
+      title: null,
+      order: 0,
+      tags: [],
+      searchable: null,
+      schemaName: null,
+      boundSchema: null,
+      refs: [],
+      publishedRefs: [],
+      assets: [],
+      review: null,
+      preview: null,
+      currentVersionId: versionId,
+      publishedVersionId: null,
+      createdBy: SEEDED_BY,
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+
+    const refused = await fx.client
+      .promote({
+        from: 'staging',
+        entries: [{ key: 'landing/deep' }, { key: 'landing/spring' }],
+      })
+      .expect(422)
+    expect(refused.body.message).toBe('Could not promote.')
+    expect(refused.body.fields['entries.0.content']).toBe(
+      `Nest at most ${MAX_NESTING_DEPTH} levels.`,
+    )
+    // The whole call, so the sound entry beside it did not land either.
+    await docs(app, fx.cookie, fx.slug, 'prod').get('landing/deep').expect(404)
+    await docs(app, fx.cookie, fx.slug, 'prod').get('landing/spring').expect(404)
+  })
+
+  it('promotes a folder’s _index with the documents its new default binds', async () => {
+    const fx = await seedAndCompare()
+    // In the source: a schema, a folder bound to it, and a page the folder
+    // binds without naming anything itself.
+    await request(app.getHttpServer())
+      .put(`/api/v1/projects/${fx.slug}/envs/staging/documents/_schemas%2Fhero`)
+      .set('Cookie', fx.cookie)
+      .send({
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { headline: { type: 'string' } },
+          required: ['headline'],
+        },
+      })
+      .expect(200)
+    await request(app.getHttpServer())
+      .put(`/api/v1/projects/${fx.slug}/envs/staging/documents/bound%2F_index`)
+      .set('Cookie', fx.cookie)
+      .send({ type: 'json', content: { defaultSchema: 'hero' } })
+      .expect(200)
+    await putDocument(app, fx.cookie, fx.slug, 'staging', 'bound/page', undefined, {
+      type: 'json',
+      content: { headline: 'Bound by the folder' },
+    }).expect(200)
+
+    const settingsMoved: { path: string }[] = []
+    const listener = (event: { path: string }) => settingsMoved.push(event)
+    app.get(EventEmitter2).on(FOLDER_SETTINGS_CHANGED, listener)
+    try {
+      // Sent page-first on purpose: the write order has to hoist the `_index`
+      // and then the schema, and re-read the binding in between, or the page is
+      // measured against a folder default that is not there yet (§5.2 step 5).
+      const applied = await fx.client
+        .promote({
+          from: 'staging',
+          entries: [{ key: 'bound/page' }, { key: 'bound/_index' }, { key: '_schemas/hero' }],
+        })
+        .expect(200)
+      expect(applied.body.results.map((result: { status: string }) => result.status)).toEqual([
+        'created',
+        'created',
+        'created',
+      ])
+    } finally {
+      app.get(EventEmitter2).off(FOLDER_SETTINGS_CHANGED, listener)
+    }
+
+    // The page is bound by the default this same call established.
+    const page = await docs(app, fx.cookie, fx.slug, 'prod').get('bound/page').expect(200)
+    expect(page.body.schema).toBeNull()
+    expect(page.body.effectiveSchema).toBe('hero')
+    expect(page.body.schemaSource).toBe('folder')
+    // …and the folder announced itself, so a delivery listing retires (§8.5).
+    expect(settingsMoved).toEqual([expect.objectContaining({ path: 'bound/' })])
+  })
+
+  it('refuses an entry in a locale the project does not have (§8.4)', async () => {
+    const fx = await seedAndCompare()
+    const refused = await fx.client
+      .promote({
+        from: 'staging',
+        entries: [{ key: 'landing/hero' }, { key: 'landing/spring', locale: 'fr-FR' }],
+      })
+      .expect(422)
+    expect(refused.body.message).toBe('Could not promote.')
+    expect(refused.body.fields).toEqual({
+      'entries.1.locale': 'This project does not have a fr-FR locale.',
+    })
+    // Refused in the validation pass, so the sound entry was never applied.
+    await docs(app, fx.cookie, fx.slug, 'prod').get('landing/spring').expect(404)
+  })
+
   it('refuses a compare whose scope is larger than a report (§4.5)', async () => {
     const fx = await seedAndCompare()
-    const environments = await request(app.getHttpServer())
-      .get(`/api/v1/projects/${fx.slug}/environments`)
-      .set('Cookie', fx.cookie)
-      .expect(200)
-    const staging = (environments.body as { id: string; key: string }[]).find(
-      (env) => env.key === 'staging',
-    )!.id
+    const staging = await envId(fx, 'staging')
 
     // Seeded straight into the collection: twenty thousand saves through HTTP
     // would take longer than the bound is worth proving.
