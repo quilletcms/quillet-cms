@@ -26,6 +26,23 @@ export type VisibilityMismatch = { asset: AssetView; requestedVisibility: AssetV
 export type UsedBy = { key: string; locale?: string; env?: string }
 
 /**
+ * One document a promotion would have written whose target head has moved
+ * (`base_mismatch`, 409, §5.4).
+ *
+ * `remoteVersion` and `remoteHash` are the head the target holds *now*, which
+ * is what lets the screen mark the row with the version it moved to rather
+ * than merely saying that something changed. Both are nullable: a key that was
+ * deleted in the target since the compare has no head at all, and that is a
+ * conflict exactly as a newer version is.
+ */
+export type BaseConflict = {
+  key: string
+  locale: string
+  remoteVersion: number | null
+  remoteHash: string | null
+}
+
+/**
  * What a folder still holds, on the one refusal that counts rather than names
  * (`in_use`, 409, on `DELETE .../folders/:id`). Every other `in_use` names its
  * referrers through `usedBy`; a folder's refusal has nothing to name — a file
@@ -84,6 +101,16 @@ export class ApiError extends Error {
      * so that choosing the existing file needs no second request.
      */
     readonly visibilityMismatch: VisibilityMismatch | null = null,
+    /**
+     * The documents whose target head moved under a promotion's `baseHash`
+     * (`base_mismatch`, 409) — empty on every other failure.
+     *
+     * Carried rather than summarised because the screen that raised it has a
+     * row per entry: §9.6 marks each conflicting row with the version the
+     * target holds now and *keeps the rest of the selection*, which needs the
+     * list and not a sentence about it.
+     */
+    readonly conflicts: BaseConflict[] = [],
   ) {
     super(message)
     this.name = 'ApiError'
@@ -143,6 +170,37 @@ function readUsedBy(value: unknown): UsedBy[] {
     })
   }
   return usedBy
+}
+
+/**
+ * `conflicts` as we are willing to render it: a key and a locale, and the two
+ * head fields where they are numbers and strings.
+ *
+ * `readUsedBy`'s rule, for `readUsedBy`'s reason: the screen puts the key on a
+ * row and the version in a mark beside it, so an entry that names no document
+ * is dropped and an entry whose head fields are the wrong type keeps the row
+ * and loses the mark rather than drawing `vNaN`.
+ */
+function readConflicts(value: unknown): BaseConflict[] {
+  if (!Array.isArray(value)) return []
+  const conflicts: BaseConflict[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const { key, locale, remoteVersion, remoteHash } = entry as {
+      key?: unknown
+      locale?: unknown
+      remoteVersion?: unknown
+      remoteHash?: unknown
+    }
+    if (typeof key !== 'string' || typeof locale !== 'string') continue
+    conflicts.push({
+      key,
+      locale,
+      remoteVersion: typeof remoteVersion === 'number' ? remoteVersion : null,
+      remoteHash: typeof remoteHash === 'string' ? remoteHash : null,
+    })
+  }
+  return conflicts
 }
 
 /**
@@ -210,6 +268,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     fields?: unknown
     usedBy?: unknown
     contains?: unknown
+    conflicts?: unknown
     requestedVisibility?: unknown
     asset?: unknown
   }
@@ -225,6 +284,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     readRetryAfter(res.headers.get('retry-after')),
     readContains(envelope.contains),
     readVisibilityMismatch(code, envelope),
+    readConflicts(envelope.conflicts),
   )
 }
 

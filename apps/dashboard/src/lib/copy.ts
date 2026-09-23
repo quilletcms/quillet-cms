@@ -25,6 +25,15 @@ function grouped(value: number): string {
   return value.toLocaleString('en-US').replace(/,/g, ' ')
 }
 
+/**
+ * The months, spelled the way §9.7 writes them.
+ *
+ * A table rather than `Intl`, for two reasons: `en-GB` renders September as
+ * "Sept" and nothing else short, and a format that varied with the machine's
+ * locale would make one audit row read two ways.
+ */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
 /** The word on screen for a provider name off the URL, or null for anything else. */
 export function providerName(provider: string | undefined): 'GitHub' | 'Google' | null {
   return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : null
@@ -176,6 +185,136 @@ export const copy = {
     loadingBoth: 'Loading both versions…',
     couldNotLoad: 'Could not load this document.',
     changedSince: 'This document has changed since you compared; compare again.',
+
+    // ── the footer (§9.5) ──────────────────────────────────────────────────
+    /** The button, which counts what it would promote rather than naming a verb. */
+    promoteCount: (count: number) =>
+      `Promote ${grouped(count)} ${count === 1 ? 'document' : 'documents'}`,
+    /** Why the button refuses, as its description rather than as a banner. */
+    selectAtLeastOne: 'Select at least one document.',
+    publishAfter: 'Publish after promoting',
+    publishAfterHelp: (to: string) => `Makes the promoted versions live in ${to} in the same step.`,
+    clearSelection: 'Clear selection',
+    /**
+     * What a viewer is given in place of the footer (§9.1).
+     *
+     * In place of, not over: the controls are absent for a *known* viewer for
+     * the reason the Keys tab is absent rather than disabled (R31), and a role
+     * nobody could work out leaves them up for the API to answer.
+     */
+    viewersCanCompare: 'Viewers can compare. Ask an editor to promote.',
+
+    // ── the confirmation (§9.5) ────────────────────────────────────────────
+    confirmTitle: (count: number, from: string, to: string) =>
+      `Promote ${grouped(count)} ${count === 1 ? 'document' : 'documents'} from ${from} to ${to}?`,
+    /** What the writes would do, which is the half of it nothing destroys. */
+    willWrite: (added: number, changed: number, to: string) =>
+      `${grouped(added)} will be added and ${grouped(changed)} changed in ${to}.`,
+    /**
+     * What the deletions would do, named in full up to five (§9.5).
+     *
+     * `nameKeys`' rule, borrowed rather than rewritten: a dialog that listed
+     * fifty keys is a dialog nobody reads to the end, and the two places that
+     * name some-then-count must not disagree about where they stop.
+     */
+    willDelete: (named: string, count: number, to: string) =>
+      `${grouped(count)} will be deleted from ${to}: ${named}.`,
+    draftsOnly: (to: string) => `New drafts are created in ${to}; nothing is published.`,
+    publishedWith: (to: string) => `They are published in ${to} as soon as the promotion finishes.`,
+    messageLabel: 'Message',
+    messageHelp: (to: string, from: string) =>
+      `Shown in each document’s history in ${to}. Defaults to “Promoted from ${from}”.`,
+    confirm: 'Promote',
+    confirmAndPublish: 'Promote and publish',
+
+    // ── the progress (§9.5) ────────────────────────────────────────────────
+    /** How far a chunked run has got, on the progressbar's own label. */
+    promotingOf: (done: number, total: number) =>
+      `Promoting ${grouped(done)} of ${grouped(total)}…`,
+    /**
+     * Where a refused run stopped, and what it had already applied.
+     *
+     * Each chunk is a transaction of its own, so the chunks before the refused
+     * one *did* land. Saying so is the whole point: nothing is claimed that did
+     * not happen, and nothing that happened is left unsaid.
+     */
+    stoppedAt: (chunk: number, chunks: number, promoted: number, notPromoted: number) =>
+      `Stopped at chunk ${chunk} of ${chunks}. ${grouped(promoted)} ${
+        promoted === 1 ? 'document was' : 'documents were'
+      } promoted; ${grouped(notPromoted)} ${notPromoted === 1 ? 'was' : 'were'} not.`,
+
+    // ── the results (§9.5) ─────────────────────────────────────────────────
+    promotedInto: (count: number, to: string) =>
+      `Promoted ${grouped(count)} ${count === 1 ? 'document' : 'documents'} into ${to}.`,
+    /** The outcome word for one entry, which is §5.3's five statuses in words. */
+    outcome: (status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'not-found') =>
+      ({
+        created: 'Created',
+        updated: 'Updated',
+        unchanged: 'Unchanged',
+        deleted: 'Deleted',
+        'not-found': 'Not found',
+      })[status],
+    published: 'Published',
+
+    // ── the refusals (§9.6) ────────────────────────────────────────────────
+    changedSinceCompared: (to: string) => `Changed in ${to} since you compared`,
+    /** The mark on the one row that moved, which carries the head it has now. */
+    changedIn: (to: string) => `Changed in ${to}`,
+    stillInUse: (to: string) => `Still in use in ${to}`,
+    inUseHelp:
+      'Deselect the deletion, or promote a version of these documents that no longer references it.',
+    forbiddenFolders: (count: number) =>
+      `${grouped(count)} ${count === 1 ? 'document is' : 'documents are'} in folders the dashboard may not change`,
+    deselectThem: 'Deselect them',
+    /** The mark on a row a 422 named, beside the sentence it was named with. */
+    refused: 'Refused',
+    nothingWasPromoted: 'Nothing was promoted.',
+    /**
+     * The 429, in this screen's words rather than the API's.
+     *
+     * The envelope says `Too many attempts. Try again in a minute.`, which is
+     * true of every route sharing the budget (§10). Here it is a promotion that
+     * was refused, and the sentence §9.6 gives says which.
+     */
+    tooManyPromotions: 'Too many promotions at once; try again in a minute.',
+    retry: 'Retry',
+
+    // ── recent promotions (§9.7) ───────────────────────────────────────────
+    recentInto: (to: string) => `Recent promotions into ${to}`,
+    noPromotionsYet: 'No promotions yet',
+    promotionsListedHere: (to: string) => `Promotions into ${to} will be listed here.`,
+    /**
+     * When a record committed, as a date somebody can place (§9.7).
+     *
+     * In UTC, and from the record's own instant rather than through a locale:
+     * an audit row is read beside the API's logs and the CLI's output, and a
+     * row that said 11:14 on one laptop and 09:14 on another would be a third
+     * answer to "when did this happen". The exact instant is on the `<time>`
+     * element's own `dateTime`, as every other timestamp in this dashboard
+     * carries it.
+     */
+    at: (iso: string): string => {
+      const when = new Date(iso)
+      if (Number.isNaN(when.getTime())) return iso
+      const day = when.getUTCDate()
+      const month = MONTHS[when.getUTCMonth()]
+      const hour = String(when.getUTCHours()).padStart(2, '0')
+      const minute = String(when.getUTCMinutes()).padStart(2, '0')
+      return `${day} ${month} ${when.getUTCFullYear()}, ${hour}:${minute}`
+    },
+    /** What a promotion did, in the three counts §9.7 puts on the row. */
+    promotionCounts: (counts: { created: number; updated: number; deleted: number }) => {
+      const parts = [
+        counts.created > 0 ? `${grouped(counts.created)} added` : null,
+        counts.updated > 0 ? `${grouped(counts.updated)} changed` : null,
+        counts.deleted > 0 ? `${grouped(counts.deleted)} deleted` : null,
+      ].filter((part): part is string => part !== null)
+      return parts.length === 0 ? 'nothing changed' : parts.join(', ')
+    },
+    /** A clone's own row, which has a source and a size and no counts (§9.7). */
+    clonedFrom: (from: string, documents: number) =>
+      `Cloned from ${from} · ${grouped(documents)} ${documents === 1 ? 'document' : 'documents'}`,
   },
   /** The search settings' sentences, which are the spec's own (§9). */
   search: {

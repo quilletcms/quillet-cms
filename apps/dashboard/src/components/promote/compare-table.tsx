@@ -37,6 +37,21 @@ export function rowId(item: Pick<CompareItem, 'key' | 'locale'>): string {
 type Status = CompareItem['status']
 
 /**
+ * What a refusal had to say about one row (§9.6).
+ *
+ * Both marks belong on the row rather than in the banner over the table: a
+ * sentence about `landing/spring` is only actionable beside `landing/spring`,
+ * and a person whose promotion was refused for two entries out of fourteen
+ * should not have to read a list of keys and find them again themselves.
+ */
+export interface RowMark {
+  /** The version the target holds now, for a row whose base moved under it. */
+  movedTo?: number | null
+  /** A 422's sentence, and the field path it was keyed by, minus `entries.N.`. */
+  refusal?: { path: string; message: string }
+}
+
+/**
  * The word and the icon each status is drawn with — never colour alone (§9.3).
  *
  * `Unchanged` is off to begin with because it is the one status nobody came
@@ -75,6 +90,8 @@ interface CompareTableProps {
   onSelection: (next: Set<string>) => void
   /** Adds the folders of a row's missing references to the scope form (§9.3). */
   onAddToScope: (folders: string[]) => void
+  /** What the last refusal said about particular rows, by `rowId` (§9.6). */
+  marks?: Map<string, RowMark>
 }
 
 /**
@@ -107,6 +124,7 @@ export function CompareTable({
   selection,
   onSelection,
   onAddToScope,
+  marks,
 }: CompareTableProps) {
   const [shown, setShown] = useState<Set<Status>>(new Set(DEFAULT_SHOWN))
   const [query, setQuery] = useState('')
@@ -298,6 +316,7 @@ export function CompareTable({
                             setOpen(next)
                           }}
                           onAddToScope={onAddToScope}
+                          mark={marks?.get(rowId(item))}
                         />
                       ))}
                 </tbody>
@@ -325,6 +344,8 @@ interface RowProps {
   onToggle: () => void
   onExpand: () => void
   onAddToScope: (folders: string[]) => void
+  /** What the last refusal said about this row, if it said anything. */
+  mark?: RowMark
 }
 
 function Row({
@@ -337,6 +358,7 @@ function Row({
   onToggle,
   onExpand,
   onAddToScope,
+  mark,
 }: RowProps) {
   const id = useId()
   const conflict = conflicted(item)
@@ -396,6 +418,21 @@ function Row({
           {reason ? (
             <span id={`${id}-reason`} className="mt-0.5 block text-xs text-destructive">
               {reason}
+            </span>
+          ) : null}
+          {mark?.movedTo !== undefined ? (
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-destructive">
+              {copy.promote.changedIn(to)}
+              <span className="font-mono tabular-nums">{version(mark.movedTo)}</span>
+            </span>
+          ) : null}
+          {mark?.refusal ? (
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-destructive">
+              <Badge variant="outline" className="text-destructive">
+                {copy.promote.refused}
+              </Badge>
+              <code className="font-mono">{mark.refusal.path}</code>
+              <span>{mark.refusal.message}</span>
             </span>
           ) : null}
         </td>
