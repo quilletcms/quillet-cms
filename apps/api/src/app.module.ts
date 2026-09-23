@@ -19,6 +19,7 @@ import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
 import { PreviewCoreModule } from './preview/preview-core.module'
 import { PreviewModule } from './preview/preview.module'
+import { PromotionModule } from './promotion/promotion.module'
 import { ProjectsModule } from './projects/projects.module'
 import { SearchCoreModule } from './search/search-core.module'
 import { SearchModule } from './search/search.module'
@@ -45,6 +46,7 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     AssetsModule,
     DeliveryModule,
     SyncModule,
+    PromotionModule,
     PreviewCoreModule,
     PreviewModule,
     SearchCoreModule,

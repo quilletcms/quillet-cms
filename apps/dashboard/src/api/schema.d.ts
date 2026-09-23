@@ -1601,6 +1601,7 @@ export interface components {
                 documents: number;
                 versions: number;
                 keys: number;
+                promotions: number;
             };
         };
         /** @description One environment and what it holds — what a client names before asking whether to delete it. */
@@ -2241,6 +2242,13 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             unpublishedAt: string | null;
+            /** @description The environment, version and kind this was promoted or cloned from. */
+            promotedFrom: {
+                env: string;
+                version: number;
+                /** @enum {string} */
+                kind: "promote" | "clone";
+            } | null;
             content?: unknown;
         };
         /** @description The same bytes are already in the project with the other visibility, and the upload named the one it wanted. Nothing was stored and the existing file is unchanged — not even its visibility; `asset` is that file, so a client can offer it as it stands without a second request. An upload that sent no `visibility` part expressed no preference and is answered 200 with the existing asset instead. */

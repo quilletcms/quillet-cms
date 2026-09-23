@@ -190,6 +190,22 @@ export type WriteOutcome = {
    */
   searchableMoved: boolean
   /**
+   * Whether this write moved any of the row's own metadata — title, order,
+   * tags, `searchable` or `schema`.
+   *
+   * Captured immediately after `applyMetadata` and **before** the derived
+   * fields are assigned (R8): `refs`, `assets`, `preview` and `boundSchema` are
+   * written on every save, and assigning an array marks its path modified
+   * whatever it holds — so `isModified()` at save time is `true` for every
+   * write and would say "metadata moved" on an identical re-promotion.
+   *
+   * A promotion is the only caller that reports it: `sync/bulk` keeps saying
+   * `unchanged` for a metadata-only push, because a lock file records bodies
+   * and `updated` there would make a push look like it rewrote a file it did
+   * not.
+   */
+  metadataChanged: boolean
+  /**
    * What a `content.published` row would say about this revive, or `null` when
    * the write revived nothing — or revived a document that was serving nothing,
    * which puts no key back into delivery.
@@ -891,6 +907,9 @@ export class DocumentsService {
     const searchableBefore = document.searchable
     applyMetadata(document, input)
     const searchableMoved = document.searchable !== searchableBefore
+    // Here and nowhere later: everything assigned below this line is derived
+    // from the body, and an array assignment marks its path modified (R8).
+    const metadataChanged = document.isModified()
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
@@ -996,6 +1015,7 @@ export class DocumentsService {
       appended,
       revived,
       searchableMoved,
+      metadataChanged,
       revivedItem,
     }
   }
