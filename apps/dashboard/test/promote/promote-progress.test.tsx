@@ -144,6 +144,41 @@ describe('chunking a selection larger than one transaction', () => {
     expect(chunks[1].map((entry) => entry.key)).not.toContain('_schemas/hero')
   })
 
+  it("keeps a key's default-locale row in the same or an earlier chunk than its translations, across a 500 boundary", async () => {
+    // Lexicographically `de-DE` sorts ahead of `en-US`: 499 keys ahead of
+    // `bulk/0499` put its two locales either side of the chunk cut at 500,
+    // `de-DE` in chunk one and `en-US` — the default — in chunk two, which is
+    // exactly the split `promotionOrder` cannot repair once the two are in
+    // different transactions. `defaultLocale` has to undo it before the
+    // chunking, not after.
+    const chunks: PromoteEntry[][] = []
+    recordChunks(chunks)
+    const { result } = renderHookWithProviders(() => usePromotionRun('acme', 'main'))
+
+    const filler: PromoteEntry[] = Array.from({ length: 499 }, (_, i) => ({
+      key: `bulk/${String(i).padStart(4, '0')}`,
+      locale: 'en-US',
+      baseHash: `hash-${i}`,
+    }))
+    const translation: PromoteEntry = { key: 'bulk/0499', locale: 'de-DE', baseHash: null }
+    const defaultRow: PromoteEntry = { key: 'bulk/0499', locale: 'en-US', baseHash: null }
+
+    await act(async () => {
+      await result.current.run({
+        from: 'staging',
+        // Sent in the order that would split them without the fix.
+        entries: [...filler, translation, defaultRow],
+        publish: false,
+        defaultLocale: 'en-US',
+      })
+    })
+
+    expect(chunks).toHaveLength(2)
+    expect(chunks[0]).toHaveLength(500)
+    expect(chunks[0].at(-1)).toMatchObject({ key: 'bulk/0499', locale: 'en-US' })
+    expect(chunks[1][0]).toMatchObject({ key: 'bulk/0499', locale: 'de-DE' })
+  })
+
   it('refetches the audit trail once a run is over, not once a chunk', async () => {
     // The panel is mounted beside the table for the whole run (§9.7), so a
     // refetch per chunk would be forty requests out of the budget §10 sizes
