@@ -3,11 +3,14 @@ import { MongooseModule } from '@nestjs/mongoose'
 import { AuthModule } from '../auth/auth.module'
 import { DocumentsModule } from '../documents/documents.module'
 import { EnvironmentParamGuard } from '../documents/environment-param'
+import { EnvironmentsController } from '../environments/environments.controller'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
 import { SyncModule } from '../sync/sync.module'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
+import { CloneService } from './clone.service'
 import { PromotionController } from './promotion.controller'
+import { CloneRateLimitGuard } from './promotion-rate-limit.guard'
 import { PromotionService } from './promotion.service'
 import { Promotion, PromotionSchema } from './schemas/promotion.schema'
 
@@ -41,8 +44,14 @@ import { Promotion, PromotionSchema } from './schemas/promotion.schema'
     AuthModule,
     KeysModule,
   ],
-  controllers: [PromotionController],
-  providers: [PromotionService, EnvironmentParamGuard],
+  // `EnvironmentsController` is declared here rather than in `ProjectsModule`,
+  // where the rest of the environment story lives, because its create route
+  // clones (§6) — the one environment operation that writes content, and so
+  // the one that needs the content core. A controller sits on the side of the
+  // arrow its dependencies are on; `DocumentsModule` declares
+  // `SchemasController` for the same reason.
+  controllers: [PromotionController, EnvironmentsController],
+  providers: [PromotionService, CloneService, EnvironmentParamGuard, CloneRateLimitGuard],
   exports: [MongooseModule],
 })
 export class PromotionModule {}

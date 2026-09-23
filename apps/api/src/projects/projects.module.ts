@@ -9,7 +9,6 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { EnvironmentDeletionService } from '../environments/environment-deletion.service'
-import { EnvironmentsController } from '../environments/environments.controller'
 import { EnvironmentsService } from '../environments/environments.service'
 import {
   Environment,
@@ -72,7 +71,14 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Promotion.name, schema: PromotionSchema },
     ]),
   ],
-  controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],
+  // `EnvironmentsController` is *not* here, and that is the one surprise in
+  // this module. Its create route clones (§6), which writes content — so it
+  // needs `CloneService`, which needs `DocumentsModule`, which imports this
+  // module. `PromotionModule` declares it instead, for exactly the reason
+  // `DocumentsModule` declares `SchemasController`: a controller sits on the
+  // side of the arrow its dependencies are on, and the alternative is a
+  // `forwardRef`, which is a cycle with a decorator on it.
+  controllers: [ProjectsController, MembersController, KeysController],
   providers: [
     ProjectsService,
     MembershipsService,
@@ -93,6 +99,8 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     ProjectsService,
     MembershipsService,
     EnvironmentsService,
+    // For `EnvironmentsController`, which `PromotionModule` declares.
+    EnvironmentDeletionService,
     ProjectRoleGuard,
     MongooseModule,
   ],

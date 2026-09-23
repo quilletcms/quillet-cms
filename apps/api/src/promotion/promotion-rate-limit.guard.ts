@@ -1,3 +1,5 @@
+import { Injectable, type ExecutionContext } from '@nestjs/common'
+import type { Request } from 'express'
 import { actorRef } from '../auth/actor'
 import { RateLimitGuard } from '../auth/guards/rate-limit.guard'
 
@@ -18,3 +20,23 @@ export const PromotionRateLimitGuard = RateLimitGuard.with({
   limit: (config) => config.promotionRateLimit,
   windowMs: (config) => config.promotionRateLimitWindowMs,
 })
+
+/**
+ * The same budget, spent only when the create route is cloning (§10).
+ *
+ * `POST …/environments` is one route with two jobs: creating an empty
+ * environment writes a single row and has never been limited, while a clone
+ * walks up to twenty thousand documents and is a promotion seen from another
+ * angle. A guard cannot be applied conditionally, so the condition lives here —
+ * read off the same field the handler branches on, so the two can never
+ * disagree about which call this was.
+ */
+@Injectable()
+export class CloneRateLimitGuard extends PromotionRateLimitGuard {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<Request>()
+    const body = req.body as { cloneFrom?: unknown } | undefined
+    if (body?.cloneFrom === undefined) return true
+    return super.canActivate(context)
+  }
+}

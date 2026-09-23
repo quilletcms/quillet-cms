@@ -4,9 +4,6 @@ import type { Readable } from 'node:stream'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
-import { assetIdsOf, collectAssetReferences } from '../assets/asset-references'
-import { AssetUrls } from '../assets/asset-urls'
-import { collectMarkdownAssetReferences, MARKDOWN_TYPES } from '../assets/markdown-asset-references'
 import { AssetFoldersService } from '../assets/folders/asset-folders.service'
 import { normaliseFolderName } from '../assets/folders/folder-name'
 import {
@@ -19,10 +16,9 @@ import { ASSET_STORE, importKey, originalKey, type AssetStore } from '../assets/
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
-import { scopeOf, type ContentContext } from '../documents/context'
+import type { ContentContext } from '../documents/context'
+import { DerivedFieldsService } from '../documents/derived-fields'
 import { isLostRace, MAX_ATTEMPTS } from '../documents/documents.service'
-import { FoldersService } from '../documents/folders.service'
-import { effectiveSchemaOf, NO_KEY_BINDING } from '../documents/views'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -30,12 +26,9 @@ import {
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
-import { previewOf } from '../schemas/preview'
-import { collectReferences, refKeysOf } from '../schemas/references'
-import { linkRefsOf } from '../schemas/links'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import { SchemaValidationService } from '../schemas/schema-validation.service'
-import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
+import { SchemasService } from '../schemas/schemas.service'
 import { DOCUMENTS_IMPORTED, type DocumentsImportedEvent } from './import.events'
 import {
   bodyOf,
@@ -136,10 +129,8 @@ async function sha256Of(stream: Readable): Promise<string> {
  * Its own service rather than more of `ImportsService`, because the two halves
  * answer different questions: staging is validation, and this is a write path
  * that reuses the primitives a save and a publish are built from —
- * `FoldersService` for the folder defaults a binding is resolved through,
- * `SchemasService` for the preview field and the link paths a body's derived
- * fields come from, `SchemaValidationService` for the warnings the answer
- * carries.
+ * `DerivedFieldsService` for the five fields a body has to be read a second way
+ * to get, and `SchemaValidationService` for the warnings the answer carries.
  *
  * What is deliberately *not* reused is `DocumentsService.writeInSession`. That
  * method's job is to decide what a new version should be — it sanitises, it
@@ -165,10 +156,10 @@ export class ImportCommitService {
     @Inject(ASSET_STORE) private readonly store: AssetStore,
     private readonly imports: ImportsService,
     private readonly assetFolders: AssetFoldersService,
-    // For the Markdown walk: an imported `md` body names its images by URL.
-    private readonly assetUrls: AssetUrls,
     private readonly environments: EnvironmentsService,
-    private readonly contentFolders: FoldersService,
+    // The five derived fields, shared with the clone (R7).
+    private readonly derived: DerivedFieldsService,
+    // The schema names an environment holds, for the warnings the answer carries.
     private readonly schemas: SchemasService,
     private readonly validation: SchemaValidationService,
     private readonly events: EventEmitter2,
@@ -685,154 +676,41 @@ export class ImportCommitService {
   }
 
   /**
-   * The ids `assets[]` holds for one restored body, by the walk its type asks
-   * for: a Markdown or text body names its files by URL (§6), a json one by
-   * `{ "$asset" }`. Derived here so an imported page's images are protected
-   * the moment the commit lands, rather than the next time somebody saves it.
-   */
-  private assetIdsIn(projectSlug: string, type: string, body: unknown): string[] {
-    return assetIdsOf(
-      MARKDOWN_TYPES.has(type)
-        ? collectMarkdownAssetReferences(body, this.assetUrls.matcherFor(projectSlug))
-        : collectAssetReferences(body),
-    )
-  }
-
-  /**
    * `refs`, `publishedRefs`, `assets`, `preview` and the binding stamp — the
    * body read a second way, for every row this environment has just gained.
    *
-   * A second pass rather than part of the first, because every one of these is
-   * resolved against the environment *as a whole*: a folder's `defaultSchema`
-   * comes from an `_index` that may sort after the document it binds, a key's
-   * binding comes from its default-locale row, and a preview field comes from a
-   * component that has to be readable in the session. Deriving them as each row
-   * landed would answer from a half-restored environment.
-   *
-   * Recomputed rather than copied, which is the rule the whole commit follows:
-   * the archive's authorship and timestamps are facts about the past and are
-   * restored as they were, and these five are the body read again — a restore
-   * that copied them could put back a `refs[]` that disagrees with the content
-   * beside it, and `refs[]` is what the delete guard and the cache invalidation
-   * both answer from.
+   * The pass itself is `DerivedFieldsService`, shared with the clone (R7): both
+   * write bodies without saving them, so neither has any of the five, and a
+   * second copy of the rule would be a second answer to "what is this body
+   * bound to" — which is the question §8.5 turns on. All that is left here is
+   * the archive's own shape, mapped to the rows that pass takes: the newest
+   * version is the current head, and the one `published` names is what a reader
+   * is served.
    */
   private async deriveFields(
     session: ClientSession,
     ctx: ContentContext,
     staged: ImportDocumentDocument[],
   ): Promise<void> {
-    const scope = scopeOf(ctx)
-    const cache = newSchemaBatchCache()
-    const settings = await this.contentFolders.effectiveSettingsFor(
-      ctx.project._id,
-      ctx.environment._id,
-      staged.map((row) => row.key),
-      ctx.project.defaultLocale,
-      'current',
+    await this.derived.deriveDerivedFields(
       session,
+      ctx,
+      staged.map((row) => {
+        const archived = row.document as ArchivedDocument['document']
+        const versions = row.versions as ArchivedVersion[]
+        const newest = versions[versions.length - 1]
+        const live =
+          row.published === null ? null : versions.find((v) => v.number === row.published)
+        return {
+          key: row.key,
+          locale: row.locale,
+          type: archived.type,
+          schemaName: archived.schema ?? null,
+          currentBody: bodyOf(newest),
+          publishedBody: live ? bodyOf(live) : null,
+        }
+      }),
     )
-
-    // The binding of each *key*, taken from its default-locale row, because
-    // that is where a binding is written down (`effectiveSchemaOf`): a
-    // translation that names no schema of its own is bound by the row beside
-    // it, and reading each row on its own would leave every translation of the
-    // archive bound to nothing — stored sanitised and served raw, which is the
-    // invariant §8.5 exists to hold.
-    const keyBindings = new Map<string, { schemaName: string | null; boundSchema: string | null }>()
-    for (const row of staged) {
-      if (row.locale !== ctx.project.defaultLocale) continue
-      const archived = row.document as ArchivedDocument['document']
-      const own = archived.schema ?? null
-      keyBindings.set(row.key, {
-        schemaName: own,
-        boundSchema: effectiveSchemaOf(
-          {
-            key: row.key,
-            type: archived.type,
-            schemaName: own,
-            boundSchema: null,
-          },
-          settings.get(row.key)?.defaultSchema ?? null,
-          NO_KEY_BINDING,
-        ).effectiveSchema,
-      })
-    }
-
-    for (const row of staged) {
-      const archived = row.document as ArchivedDocument['document']
-      const versions = row.versions as ArchivedVersion[]
-      const newest = versions[versions.length - 1]
-      const live = row.published === null ? null : versions.find((v) => v.number === row.published)
-      const effective =
-        row.locale === ctx.project.defaultLocale
-          ? (keyBindings.get(row.key)?.boundSchema ?? null)
-          : effectiveSchemaOf(
-              {
-                key: row.key,
-                type: archived.type,
-                schemaName: archived.schema ?? null,
-                boundSchema: null,
-              },
-              settings.get(row.key)?.defaultSchema ?? null,
-              keyBindings.get(row.key) ?? NO_KEY_BINDING,
-            ).effectiveSchema
-
-      // A schema document holds rules rather than content: it derives nothing,
-      // exactly as a save derives nothing for it. An md or text page has no
-      // refs, links or preview either — but it does name assets, by URL, so
-      // `assets` below is asked of every body that is not a schema (§6).
-      const isSchema = row.key.startsWith(SCHEMAS_PREFIX)
-      const derivable = archived.type === 'json' && !isSchema
-      const links =
-        derivable && effective !== null
-          ? await this.schemas.linkPaths(scope, effective, 'current', { session, cache })
-          : []
-      const refsOf = (body: unknown): string[] =>
-        derivable ? refKeysOf([...collectReferences(body), ...linkRefsOf(body, links)]) : []
-
-      await this.documents
-        .updateOne(
-          {
-            projectId: ctx.project._id,
-            envId: ctx.environment._id,
-            key: row.key,
-            locale: row.locale,
-          },
-          {
-            $set: {
-              refs: refsOf(bodyOf(newest)),
-              // What the *published* version points at, which is what a reader
-              // is served: `refs` follows the draft, and the two are different
-              // lists the moment a publish pointer is not at the head — which
-              // is the case this route exists to be able to restore.
-              publishedRefs: live ? refsOf(bodyOf(live)) : [],
-              assets: isSchema
-                ? []
-                : this.assetIdsIn(ctx.project.slug, archived.type, bodyOf(newest)),
-              preview:
-                derivable && effective !== null
-                  ? previewOf(
-                      bodyOf(newest),
-                      await this.schemas.previewFieldFor(scope, effective, 'current', {
-                        session,
-                        cache,
-                      }),
-                    )
-                  : null,
-              boundSchema: effective,
-            },
-          },
-          // `timestamps: false`, because mongoose stamps `updatedAt` on an
-          // update as well as on a save: these five fields are derived from a
-          // body the archive already carried, so writing them is not an edit
-          // and must not read as one. Without it every restored document would
-          // come back with the moment of the restore as its last change, which
-          // is precisely the loss this route exists to prevent.
-          { timestamps: false },
-        )
-        .session(session)
-        .exec()
-    }
   }
 
   /**
