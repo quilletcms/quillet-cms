@@ -13,6 +13,7 @@ import {
   openComponent,
   openRowMenu,
   pathIs,
+  publishDocuments,
   putDocument,
   sendTestEvent,
   SERVER_ERROR,
@@ -1974,6 +1975,422 @@ test.describe('the environment dialog', () => {
     await settle(button)
     await expectBoxToFit(page, button)
     await shot(page, 'editor-website-preview-ready')
+    await axeIsClean(page)
+  })
+})
+
+// --- Promotion --------------------------------------------------------------
+
+/** The compare, the trail and one document, per environment. */
+const compareIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/compare`)
+const promotionsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/promotions`)
+const documentIn = (slug: string, env: string, key: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/${env}/documents/${key}`)
+
+/**
+ * Two environments that differ in every way §4.3 can name.
+ *
+ * `prod` is written and published, `staging` is a clone of it, and then three
+ * edits in `staging` produce one `added`, one `changed`, one `removed` and —
+ * by leaving `guides/intro` alone — one `unchanged`. A project of its own
+ * because every screen below writes into it.
+ */
+async function aProjectToPromote(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, {
+    slug: `promost-${unique()}`,
+    name: 'Promotion',
+    defaultLocale: 'en-US',
+    locales: ['en-US'],
+  })
+  await putDocument(request, {
+    slug,
+    key: 'landing/hero',
+    type: 'json',
+    content: { title: 'Hello' },
+    title: 'Hero',
+  })
+  await putDocument(request, {
+    slug,
+    key: 'guides/intro',
+    type: 'md',
+    content: '# Introduction\n\nWelcome.',
+    title: 'Introduction',
+  })
+  await putDocument(request, {
+    slug,
+    key: 'notes/old',
+    type: 'text',
+    content: 'Something we will stop publishing.',
+    title: 'An old note',
+  })
+  await publishDocuments(request, slug, [
+    { key: 'landing/hero', locale: 'en-US' },
+    { key: 'guides/intro', locale: 'en-US' },
+    { key: 'notes/old', locale: 'en-US' },
+  ])
+
+  const cloned = await request.post(`/api/v1/projects/${slug}/environments`, {
+    data: { key: 'staging', name: 'Staging', cloneFrom: 'prod' },
+  })
+  expect(cloned.ok(), `clone answered ${cloned.status()}`).toBe(true)
+
+  await putDocument(request, {
+    slug,
+    env: 'staging',
+    key: 'landing/hero',
+    type: 'json',
+    content: { title: 'Hello there', cta: 'Go now' },
+    title: 'Hero',
+  })
+  await putDocument(request, {
+    slug,
+    env: 'staging',
+    key: 'landing/spring',
+    type: 'json',
+    content: { title: 'Spring' },
+    title: 'Spring',
+  })
+  const deleted = await request.delete(
+    `/api/v1/projects/${slug}/envs/staging/documents/notes/old?locale=en-US`,
+  )
+  expect(deleted.ok(), `delete answered ${deleted.status()}`).toBe(true)
+  return slug
+}
+
+/** Submits the setup form, whatever state the screen is in. */
+async function pressCompare(page: Page): Promise<void> {
+  await page
+    .getByRole('form', { name: 'What to compare' })
+    .getByRole('button', { name: 'Compare' })
+    .click()
+}
+
+/**
+ * Arrives on the screen and compares, from a fresh load.
+ *
+ * The load is not incidental: both bodies of a row are cached under
+ * `qk.document` and a report under its own request, so a state staged with
+ * `page.route` has to be reached by a page that has not asked yet.
+ */
+async function compareInto(page: Page, slug: string): Promise<void> {
+  await page.goto(`/p/${slug}/promote`)
+  await pressCompare(page)
+  await expect(page.getByRole('checkbox', { name: 'landing/spring (en-US)' })).toBeVisible()
+}
+
+/** One row of the report, found by the checkbox that names it. */
+function reportRow(page: Page, key: string): Locator {
+  return page
+    .getByRole('row')
+    .filter({ has: page.getByRole('checkbox', { name: `${key} (en-US)` }) })
+}
+
+/**
+ * The Promote screen in each of its states (promotion design §9.2 to §9.7).
+ *
+ * `promote.spec.ts` says what the screen *does* — clone, compare, promote,
+ * read it back, be refused. This says what it looks like while it does it, in
+ * the division of labour the rest of this file already keeps.
+ */
+test.describe('the promote screen', () => {
+  test('before a compare, waiting for one, and refused', async ({ page }) => {
+    const slug = await aProjectToPromote(page.request)
+    // One matcher, reused: `page.unroute` removes a route by the identity of
+    // the matcher it was registered with, so a fresh `compareIn(slug)` would
+    // leave the old handler in place and every later state would be answered
+    // by it.
+    const compare = compareIn(slug)
+
+    // Nothing asked for yet: the one state of this screen that is reached by
+    // arriving rather than by doing anything.
+    await page.goto(`/p/${slug}/promote`)
+    await expect(page.getByRole('heading', { name: 'Choose what to compare' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-idle')
+    await axeIsClean(page)
+
+    // The wait: photographed, not audited, for the reason every wait in this
+    // file is not.
+    const loading = page.getByTestId('compare-skeleton-row').first()
+    await stall(page, compare, { loading })
+    await pressCompare(page)
+    await expect(loading).toBeVisible()
+    await shot(page, 'promote-loading')
+    // Let the held request land before the route comes off: `stall` continues
+    // it after the delay, and a page that has navigated away by then leaves
+    // `route.continue()` with nothing to continue.
+    await expect(page.getByRole('checkbox', { name: 'landing/spring (en-US)' })).toBeVisible()
+    await page.unroute(compare)
+
+    // Refused — over a fresh load, because the wait above ended in a report
+    // and a second Compare over the same scope would be answered out of the
+    // cache with no request to fail.
+    await serverError(page, compare)
+    await page.goto(`/p/${slug}/promote`)
+    await pressCompare(page)
+    await expect(page.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-error')
+    await axeIsClean(page)
+  })
+
+  test('the report, a row diff, and the filters emptying it', async ({ page }) => {
+    const slug = await aProjectToPromote(page.request)
+    await compareInto(page, slug)
+
+    // All four statuses at once: `Unchanged` is off by default, and a report
+    // photographed without it would be a report missing a quarter of itself.
+    await page.getByRole('button', { name: 'Unchanged' }).click()
+    await expect(reportRow(page, 'notes/old')).toContainText('Removed')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-report-populated')
+    await axeIsClean(page)
+
+    // The row diff, which is the one part of this screen that mounts a second
+    // editor library behind a `lazy()` (§9.4).
+    await reportRow(page, 'landing/hero').getByRole('button', { name: 'Show diff' }).click()
+    const diff = page.getByRole('group', { name: /compared with/ })
+    await expect(diff).toBeVisible()
+    await expect(diff).toContainText('Hello there')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-row-diff')
+    await axeIsClean(page)
+
+    // And the same row where one side does not exist: a sentence in place of
+    // a pane, never an empty editor (R27).
+    await reportRow(page, 'landing/hero').getByRole('button', { name: 'Show diff' }).click()
+    await reportRow(page, 'landing/spring').getByRole('button', { name: 'Show diff' }).click()
+    await expect(page.getByText('Nothing in prod.')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-row-diff-absent')
+    await axeIsClean(page)
+    await reportRow(page, 'landing/spring').getByRole('button', { name: 'Show diff' }).click()
+
+    // Every row hidden is a different empty state from an empty report, and
+    // offers the way back rather than the way in (§9.3).
+    await page.getByLabel('Filter by key').fill('nothing-matches-this')
+    await expect(page.getByRole('heading', { name: 'No rows match' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Show all' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-report-filtered-empty')
+    await axeIsClean(page)
+  })
+
+  test('a row diff that cannot be loaded, and one deleted since the compare', async ({ page }) => {
+    const slug = await aProjectToPromote(page.request)
+    const sourceBody = documentIn(slug, 'staging', 'landing/hero')
+    const targetBody = documentIn(slug, 'prod', 'landing/hero')
+    const openHeroDiff = () =>
+      reportRow(page, 'landing/hero').getByRole('button', { name: 'Show diff' }).click()
+
+    // The wait inside a row, which is a wait like any other: photographed only.
+    const loading = page.getByRole('status', { name: 'Loading both versions…' })
+    await stall(page, sourceBody, { loading })
+    await compareInto(page, slug)
+    await openHeroDiff()
+    await expect(loading).toBeVisible()
+    await shot(page, 'promote-row-diff-loading')
+    // As above: the held request is continued after the delay, so it is waited
+    // out rather than navigated away from.
+    await expect(loading).toBeHidden()
+    await page.unroute(sourceBody)
+
+    // Each state below arrives on a fresh load, because both bodies are cached
+    // under `qk.document` once a row has been opened and a second open would
+    // never ask again.
+    await serverError(page, targetBody)
+    await compareInto(page, slug)
+    await openHeroDiff()
+    await expect(page.getByText('Could not load this document.')).toBeVisible()
+    await expect(reportRow(page, 'landing/hero')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-row-diff-error')
+    await axeIsClean(page)
+    await page.unroute(targetBody)
+
+    // A 404 on a side the report said was there is a report that has gone out
+    // of date, and no number of retries changes that answer (§9.4).
+    await page.route(targetBody, (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'not_found', message: 'No such document.' }),
+      }),
+    )
+    await compareInto(page, slug)
+    await openHeroDiff()
+    await expect(
+      page.getByText('This document has changed since you compared; compare again.'),
+    ).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-row-diff-stale')
+    await axeIsClean(page)
+  })
+
+  test('nothing to compare', async ({ page }) => {
+    // Two environments with nothing in either: the empty state that is about
+    // the scope rather than about the filters.
+    const slug = await createProject(page.request, {
+      slug: `promoe-${unique()}`,
+      name: 'Empty',
+      defaultLocale: 'en-US',
+      locales: ['en-US'],
+    })
+    await createEnvironment(page.request, slug, 'staging', 'Staging')
+    await page.goto(`/p/${slug}/promote`)
+    await page
+      .getByRole('form', { name: 'What to compare' })
+      .getByRole('button', { name: 'Compare' })
+      .click()
+    await expect(page.getByRole('heading', { name: 'Nothing to compare' })).toBeVisible()
+    await expect(
+      page.getByText('Neither staging nor prod has documents in these folders.'),
+    ).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-report-empty')
+    await axeIsClean(page)
+  })
+
+  test('the confirmation, both ways, and the result list', async ({ page }) => {
+    const slug = await aProjectToPromote(page.request)
+    await compareInto(page, slug)
+
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Select all added' }).click()
+    await page.getByRole('button', { name: 'Promote 1 document' }).click()
+
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('New drafts are created in prod; nothing is published.')
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'promote-confirm-drafts')
+    await axeIsClean(page)
+
+    // The same dialog with the checkbox on, which changes both the last
+    // sentence and the button (§9.5).
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await page.getByRole('checkbox', { name: 'Publish after promoting' }).click()
+    await page.getByRole('button', { name: 'Promote 1 document' }).click()
+    await expect(dialog).toContainText(
+      'They are published in prod as soon as the promotion finishes.',
+    )
+    await expect(dialog.getByRole('button', { name: 'Promote and publish' })).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'promote-confirm-publish')
+    await axeIsClean(page)
+
+    await dialog.getByRole('button', { name: 'Promote and publish' }).click()
+    const results = page.getByRole('list', { name: 'Promoted 1 document into prod.' })
+    await expect(results).toContainText('Created')
+    await expect(results.getByText('Published')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-results')
+    await axeIsClean(page)
+  })
+
+  test('recent promotions: empty, waiting, refused, and a record opened', async ({ page }) => {
+    const slug = await aProjectToPromote(page.request)
+    // One matcher for the reason the compare has one: `unroute` matches by
+    // identity, and a second `promotionsIn(slug)` would leave the 500 in place
+    // for the populated state below.
+    const promotions = promotionsIn(slug)
+
+    // Nothing has been promoted into `prod` yet, and the panel is open by
+    // default — so this is the state somebody meets first.
+    await page.goto(`/p/${slug}/promote`)
+    await expect(page.getByRole('heading', { name: 'No promotions yet' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-recent-empty')
+    await axeIsClean(page)
+
+    const panel = page.getByRole('region', { name: 'Recent promotions into prod' })
+    const waiting = panel.getByRole('status', { name: 'Loading the recent promotions' })
+    await stall(page, promotions, { loading: waiting })
+    await page.goto(`/p/${slug}/promote`)
+    await expect(waiting).toBeVisible()
+    await shot(page, 'promote-recent-loading')
+    await expect(waiting).toBeHidden()
+    await page.unroute(promotions)
+
+    await serverError(page, promotions)
+    await page.goto(`/p/${slug}/promote`)
+    await expect(panel.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-recent-error')
+    await axeIsClean(page)
+    await page.unroute(promotions)
+
+    // And the populated panel, over a promotion this test really made.
+    await compareInto(page, slug)
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Select all changed' }).click()
+    await page.getByRole('button', { name: 'Promote 1 document' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Promote', exact: true }).click()
+    await expect(page.getByRole('list', { name: 'Promoted 1 document into prod.' })).toBeVisible()
+
+    await expect(panel.getByText('1 changed')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'promote-recent-populated')
+    await axeIsClean(page)
+
+    // One record's entries, in the sheet §9.7 opens them in.
+    await panel.getByRole('listitem').first().getByRole('button').click()
+    const sheet = page.getByRole('dialog', { name: 'Recent promotions into prod' })
+    await expect(sheet.getByText('landing/hero (en-US)')).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'promote-record-sheet')
+    await axeIsClean(page)
+  })
+})
+
+/**
+ * The dialog that starts an environment as a copy of another (§9.8).
+ *
+ * Its own describe rather than a state of the environments panel, because it
+ * is a form with a pending state long enough to photograph: the request copies
+ * every published document in the source and the dialog says so while it does.
+ */
+test.describe('the clone dialog', () => {
+  test('empty, filled, and refused under the key', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `clone-${unique()}`, name: 'Clone' })
+    await createEnvironment(page.request, slug, 'staging', 'Staging')
+    await page.goto(`/p/${slug}/settings/environments`)
+
+    await page.getByRole('button', { name: 'Clone Prod' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'Clone prod' })).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'clone-dialog-empty')
+    await axeIsClean(page)
+
+    await dialog.getByLabel('Key').fill('preview')
+    await dialog.getByLabel('Name').fill('Preview')
+    await dialog.getByRole('checkbox', { name: 'Include unpublished drafts' }).click()
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'clone-dialog-filled')
+    await axeIsClean(page)
+
+    // A refusal under the field it is about. The key grammar rather than a key
+    // somebody else has taken, because the duplicate is refused by a unique
+    // index this suite's database does not have: `global-setup.ts` drops the
+    // database *after* the API has built its indexes, so nothing rebuilds them
+    // for the rest of the run. The placement is the same either way — the
+    // sentence is `environmentCopy`'s, shared with the create form.
+    await dialog.getByLabel('Key').fill('Staging!')
+    await dialog.getByRole('button', { name: 'Clone environment' }).click()
+    await expect(
+      dialog.getByText(
+        'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
+      ),
+    ).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'clone-dialog-refused')
     await axeIsClean(page)
   })
 })

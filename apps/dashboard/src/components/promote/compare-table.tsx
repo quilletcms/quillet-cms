@@ -257,7 +257,16 @@ export function CompareTable({
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border">
+            <div className="relative overflow-x-auto rounded-xl border">
+              {/* `relative` is load-bearing: `sr-only` is `position: absolute`,
+                  and with no positioned ancestor the two visually-hidden
+                  column headings below resolve against the initial containing
+                  block — at the static position they would have had, which on
+                  this screen is below the fold. That lengthens the *document*
+                  rather than this box, and the shell grows a page scrollbar of
+                  its own beside the one `main` already has (§9.10). Scoped
+                  here, so every hidden cell label in this table is measured
+                  against the table. */}
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
                   <tr>
