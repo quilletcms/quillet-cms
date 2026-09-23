@@ -178,6 +178,47 @@ describe('the promote screen’s results table', () => {
     expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
   })
 
+  it('keeps the report a refused re-compare was run over', async () => {
+    await compare()
+    expect(screen.getByRole('checkbox', { name: 'docs/intro (en-US)' })).toBeInTheDocument()
+
+    // A folder path the API refuses, on a comparison somebody is reading.
+    const folder = screen.getByLabelText('Folder')
+    await userEvent.type(folder, 'landing')
+    await userEvent.click(screen.getByRole('button', { name: 'Compare' }))
+
+    await waitFor(() =>
+      expect(folder).toHaveAccessibleDescription(
+        /Use a folder path ending in a slash, such as docs\/guides\/\./,
+      ),
+    )
+    // The table, its filters and its summary are where they were: a typo in a
+    // folder does not cost somebody the comparison they were reading.
+    expect(screen.getByRole('checkbox', { name: 'docs/intro (en-US)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unchanged' })).toBeInTheDocument()
+    expect(screen.queryByText('Could not compare the environments.')).toBeNull()
+  })
+
+  it('replaces the report when the refusal is about the comparison itself', async () => {
+    await compare()
+
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', () =>
+        HttpResponse.json(
+          { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+          { status: 429 },
+        ),
+      ),
+    )
+    // A different scope, so this is a second comparison rather than the same
+    // one asked for twice.
+    await userEvent.type(screen.getByLabelText('Folder'), 'landing/')
+    await userEvent.click(screen.getByRole('button', { name: 'Compare' }))
+
+    expect(await screen.findByText('Too many attempts. Try again in a minute.')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'docs/intro (en-US)' })).toBeNull()
+  })
+
   it('draws a skeleton table under the real header while the first page is in flight', async () => {
     server.use(
       http.post('/api/v1/projects/:project/envs/:env/compare', async () => {
