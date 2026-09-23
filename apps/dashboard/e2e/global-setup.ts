@@ -55,25 +55,36 @@ function redacted(uri: string): string {
  *
  * The suite seeds what it needs and never cleans up — a failed run's data is
  * evidence, and deleting it in a teardown would throw away the one copy of the
- * state a flake happened in. Dropping at the *start* gets the same isolation
+ * state a flake happened in. Emptying at the *start* gets the same isolation
  * and keeps that evidence until the next run asks for the room.
+ *
+ * **Every collection is emptied; the database is not dropped.** Playwright
+ * starts the web servers before a global setup runs, so by this point the API
+ * has already registered its models and built their indexes — and
+ * `dropDatabase()` takes the indexes with the rows. The suite then ran without
+ * a single unique constraint: a clone naming a key another environment already
+ * held was accepted rather than refused, because `CloneService` detects that by
+ * catching the duplicate-key error, and the next run's API refused to start at
+ * all when `syncIndexes` met the duplicates it had left behind. `deleteMany`
+ * per collection is the same isolation with the schema's own indexes left
+ * standing, which is what makes a constraint testable in a browser.
  *
  * `mongodb` is mongoose's own driver, already in the tree because `apps/api`
  * depends on it. Nothing new is installed to run one command.
  */
-export async function dropTheDatabase(): Promise<void> {
+export async function emptyTheDatabase(): Promise<void> {
   const uri = readApiEnv().MONGO_URI
   if (!uri) throw new Error(`No MONGO_URI in ${API_ENV}`)
 
   // The one line between a mistyped `api.env` and somebody's real data. The
-  // URI is read from a file a developer edits, `dropDatabase()` is unrecoverable
-  // and a URI with no database at all would drop the driver's default — so the
-  // name is checked here, before anything connects.
+  // URI is read from a file a developer edits, emptying is unrecoverable and a
+  // URI with no database at all would empty the driver's default — so the name
+  // is checked here, before anything connects.
   const database = databaseOf(uri)
   if (!database.includes(E2E_DATABASE)) {
     throw new Error(
-      `Refusing to drop \`${database || '(none)'}\`: MONGO_URI in ${API_ENV} is ` +
-        `${redacted(uri)}, and the e2e suite only drops a database named for ` +
+      `Refusing to empty \`${database || '(none)'}\`: MONGO_URI in ${API_ENV} is ` +
+        `${redacted(uri)}, and the e2e suite only empties a database named for ` +
         `\`${E2E_DATABASE}\`.`,
     )
   }
@@ -81,8 +92,11 @@ export async function dropTheDatabase(): Promise<void> {
   const client = new MongoClient(uri)
   try {
     await client.connect()
-    // The database named in the URI, checked above to be the e2e one.
-    await client.db().dropDatabase()
+    // The database named in the URI, checked above to be the e2e one. Its rows
+    // and not its shape: see the docblock — the indexes the API built at boot
+    // are the only ones this database will ever have.
+    const collections = await client.db().collections()
+    for (const collection of collections) await collection.deleteMany({})
   } finally {
     await client.close()
   }
@@ -93,7 +107,7 @@ const E2E_ASSETS = 'e2e-assets'
 
 /**
  * Empties the asset root before the first test runs, for the reason the
- * database is dropped: a run starts from nothing and keeps what it made.
+ * database is emptied: a run starts from nothing and keeps what it made.
  *
  * Guarded the same way. `rm -rf` on a path from a file a developer edits is
  * the one thing in this suite that could take a directory nobody meant, so the
@@ -128,6 +142,6 @@ export async function emptyTheAssetRoot(): Promise<void> {
  * a 404 nobody could explain.
  */
 export default async function globalSetup(): Promise<void> {
-  await dropTheDatabase()
+  await emptyTheDatabase()
   await emptyTheAssetRoot()
 }

@@ -11,7 +11,9 @@ import {
   Plus,
 } from 'lucide-react'
 import { cn } from 'cn'
+import { errorMessage } from '@/api/errors'
 import { folderOf, isIndexKey, isSchemaKey } from '@/lib/key'
+import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Badge } from '@/components/ui/badge'
@@ -170,6 +172,25 @@ export function CompareTable({
         <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
           {copy.promote.loadingOf(loaded, total)}
         </p>
+      ) : null}
+
+      {/* A page that failed after other pages landed (§9.3, R30). The report
+          stays — two pages of a real comparison are worth more than a screen
+          that says only what went wrong — so the refusal is a banner over it
+          rather than the `ErrorState` below, which is for a drain that has
+          nothing behind it. The API's own sentence: on this screen a 429 is
+          about the *comparison*, and §9.6's promotion wording is not. */}
+      {state === 'ready' && error !== undefined && error !== null ? (
+        <Banner
+          tone="error"
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              {copy.tryAgain}
+            </Button>
+          }
+        >
+          {errorMessage(error)}
+        </Banner>
       ) : null}
 
       {state === 'idle' ? (
