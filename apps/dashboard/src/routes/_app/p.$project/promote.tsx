@@ -87,6 +87,16 @@ function PromotePage() {
   const [request, setRequest] = useState<CompareInput | null>(
     askedScope === undefined || from === null ? null : { from, scope: askedScope },
   )
+  /**
+   * The last setup that actually produced a report.
+   *
+   * A refused setup is one the screen never showed, so it must not take the
+   * report that *is* on screen down with it: a 422 about `scope.0.prefix` is a
+   * statement about an input, not about the comparison somebody is in the
+   * middle of reading (§9.2). `null` until a compare has answered, which is
+   * what the name would otherwise be lying about.
+   */
+  const [lastGood, setLastGood] = useState<CompareInput | null>(null)
   const [selection, setSelection] = useState<Set<string>>(new Set())
   // Whether the promoted versions go live in the same step (§9.5).
   const [publish, setPublish] = useState(false)
@@ -110,13 +120,24 @@ function PromotePage() {
   const { role } = useMyRole(project.slug)
   useBreadcrumb([{ label: 'Promote' }])
 
+  if (report.state === 'ready' && lastGood !== request) setLastGood(request)
+
   // The API's own sentences, kept until the next attempt: a 422 about
   // `scope.0.prefix` belongs under that row's input rather than in a banner
   // over a table that is still showing the last good report.
-  if (report.state === 'error' && isApiError(report.error) && report.error.hasFieldErrors) {
+  //
+  // And the request goes back with them. A refusal the form can *place* leaves
+  // the screen showing the last report it had — the table, its filters and its
+  // summary — because the alternative is that correcting a typo costs somebody
+  // the comparison they were reading, and the sentence telling them what to fix
+  // is already under the input that caused it. A refusal with nothing to place
+  // it on (`_form`, a 429, a 500) is about the comparison itself and does
+  // replace it, which is what `ErrorState` is for.
+  if (report.state === 'error' && isApiError(report.error) && placeable(report.error.fields)) {
     if (JSON.stringify(report.error.fields) !== JSON.stringify(fields)) {
       setFields(report.error.fields)
     }
+    if (request !== lastGood) setRequest(lastGood)
   }
 
   const compare = () => {
@@ -348,6 +369,17 @@ function marksOf(run: PromotionRun): Map<string, RowMark> {
   }
 
   return marks
+}
+
+/**
+ * Whether a 422 has anything a form can put under an input.
+ *
+ * `_form` is the API's one key that is not a path into the request — a problem
+ * with the body as a whole — so a refusal made only of it has nowhere to land
+ * and belongs in the page's error state.
+ */
+function placeable(fields: Record<string, string>): boolean {
+  return Object.keys(fields).some((field) => field !== '_form')
 }
 
 /**
