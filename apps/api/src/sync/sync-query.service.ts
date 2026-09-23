@@ -118,6 +118,19 @@ export class SyncQueryService {
    *
    * A `countDocuments` on the same filter, so the 20 000 bound of §4.5 is
    * answered immediately rather than by draining the thing it is refusing.
+   *
+   * **Rows, not heads** — deliberately not narrowed on `currentVersionId` the
+   * way `headsUnder` is. The bound is a guard on what a compare would *cost*,
+   * and the cost is the range scan: a subtree of 25 000 rows is 25 000 rows to
+   * walk whether or not five thousand of them have a current version. Counting
+   * only the heads would let a scope that is expensive to read past a bound
+   * that exists to refuse it, and it would make the count disagree with §11's
+   * seeded case, which is 20 001 versionless rows for exactly this reason.
+   *
+   * The consequence, stated so nobody reads the number as a row count of the
+   * report: a scope can be refused for rows the table would not have drawn.
+   * That is the same direction the bound errs in everywhere else — it refuses
+   * early rather than late.
    */
   async countUnder(ctx: ContentContext, scope: SyncScope[]): Promise<number> {
     return this.documents.countDocuments(this.scopeFilter(ctx, scope)).exec()

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { queryOptions, useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import { qk } from '../keys'
+import { isIndexKey, isSchemaKey } from '@/lib/key'
 import type { components, operations } from '../schema'
 
 export type CompareItem = components['schemas']['CompareItem']
@@ -20,6 +21,21 @@ const COMPARE = '/api/v1/projects/{project}/envs/{env}/compare'
 const PROMOTE = '/api/v1/projects/{project}/envs/{env}/promote'
 const PROMOTIONS = '/api/v1/projects/{project}/envs/{env}/promotions'
 const PROMOTION = '/api/v1/projects/{project}/envs/{env}/promotions/{id}'
+
+/**
+ * The largest page the compare route will serve, which is the page this screen
+ * asks for (§4.1, §10).
+ *
+ * `MAX_COMPARE_LIMIT` on the API's side; mirrored rather than imported because
+ * there is no shared package between the two halves, and the API is still the
+ * authority — a larger number here is a 422 rather than a larger page.
+ *
+ * It is not a detail. §10 sizes the rate-limit budget from it: the 20 000
+ * documents §4.5 allows are forty pages at five hundred rows, and a drain that
+ * quietly took the API's default of two hundred would spend a hundred requests
+ * of a budget that was arithmetic about forty.
+ */
+export const MAX_COMPARE_LIMIT = 500
 
 /** One entry of a scope: a folder, and the locales of it that are in scope. */
 export interface ScopeEntry {
@@ -80,6 +96,13 @@ export interface DrainedCompare {
   summary: CompareSummary | null
   /** Nothing asked for yet, the first page in flight, a refusal, or a report. */
   state: 'idle' | 'pending' | 'error' | 'ready'
+  /**
+   * What refused, if a page did — whether or not any pages arrived first.
+   *
+   * `error` and a `ready` state are not a contradiction: a drain that fails on
+   * page three has two pages of a real report behind it, and `state` says what
+   * there is to draw while this says what stopped it (§9.3).
+   */
   error: unknown
   /** Whether there is another page still to come. */
   draining: boolean
@@ -112,9 +135,9 @@ export interface DrainedCompare {
 export function useCompare(slug: string, env: string, input: CompareInput | null): DrainedCompare {
   const client = useQueryClient()
 
-  // A report of the 20 000 documents §4.5 allows, at the smallest page the API
-  // will serve, is 200 pages. The cap is a guard against a cursor that somehow
-  // cycles, not a limit anybody is expected to reach.
+  // A report of the 20 000 documents §4.5 allows is forty pages of
+  // `MAX_COMPARE_LIMIT`. The cap is five times that: a guard against a cursor
+  // that somehow cycles, not a limit anybody is expected to reach.
   const cursors: (string | null)[] = [null]
   if (input !== null) {
     for (let page = 0; page < 200; page++) {
@@ -131,7 +154,13 @@ export function useCompare(slug: string, env: string, input: CompareInput | null
 
   const queries = useQueries({
     queries: cursors.map((cursor) => ({
-      ...compareQuery(slug, env, { from: '', scope: [], ...(input ?? {}), cursor }),
+      ...compareQuery(slug, env, {
+        from: '',
+        scope: [],
+        ...(input ?? {}),
+        cursor,
+        limit: MAX_COMPARE_LIMIT,
+      }),
       enabled: input !== null,
     })),
   })
@@ -153,13 +182,17 @@ export function useCompare(slug: string, env: string, input: CompareInput | null
   return {
     items,
     summary,
+    // A refusal is only a state of its own while there is nothing else to be
+    // in: a 429 on page three of a forty-page drain must not take pages one and
+    // two off the screen, any more than a refused re-compare takes the report
+    // it was run over (R30). The error is reported beside the rows instead.
     state:
       input === null
         ? 'idle'
-        : failed
-          ? 'error'
-          : first === undefined || first.isPending
-            ? 'pending'
+        : first === undefined || first.isPending
+          ? 'pending'
+          : failed && items.length === 0
+            ? 'error'
             : 'ready',
     error: failed?.error,
     // A failed drain is settled, not draining: the screen has to fall through
@@ -213,6 +246,13 @@ export const promotionQuery = (slug: string, env: string, id: string) =>
  *
  * `qk.compare(…)` is dropped whole, cursor and scope and all, because a report
  * is a statement about two environments at a moment and that moment has passed.
+ *
+ * `qk.promotions` is **not** dropped here, and that is the one exception worth
+ * stating: a run of forty chunks is forty calls to this mutation, and the audit
+ * panel is mounted on this screen the whole time — so invalidating the trail
+ * per chunk would refetch it forty times and spend a second unit of §10's
+ * budget for every chunk the run is sized to afford. `usePromotionRun` refetches
+ * it once, when the run is over (R31).
  */
 export function usePromote(slug: string, env: string) {
   const client = useQueryClient()
@@ -223,7 +263,6 @@ export function usePromote(slug: string, env: string) {
       void client.invalidateQueries({ queryKey: ['compare', slug, env] })
       void client.invalidateQueries({ queryKey: ['document', slug, env] })
       void client.invalidateQueries({ queryKey: ['documents', slug, env] })
-      void client.invalidateQueries({ queryKey: qk.promotions(slug, env) })
     },
   })
 }
@@ -287,8 +326,32 @@ export interface PromotionRun {
   reset: () => void
 }
 
-/** `(key, locale)` ascending, by code unit — the order §4.2 pages the report in. */
+/**
+ * Which group of §5.2's write order an entry belongs to: every `_index` first,
+ * then every `_schemas/` document, then everything else.
+ *
+ * The API sorts the entries of *one* call this way, which is enough while a
+ * selection fits in one transaction. Across chunks it is not: a chunk is a
+ * transaction of its own, so a component must land in an earlier chunk than
+ * the documents bound to it or their promotion is refused for a schema the
+ * target does not have yet (§8.3). Key order alone does not do that — `_` is
+ * 0x5F, so every capitalised folder sorts before `_schemas/` — so the two
+ * groups are hoisted here, before the selection is divided.
+ */
+function writeGroup(entry: PromoteEntry): number {
+  if (isIndexKey(entry.key)) return 0
+  if (isSchemaKey(entry.key)) return 1
+  return 2
+}
+
+/**
+ * §5.2's write order: `_index`, then `_schemas/`, then the rest, and
+ * `(key, locale)` ascending by code unit within each — the order §4.2 pages
+ * the report in.
+ */
 function byKey(a: PromoteEntry, b: PromoteEntry): number {
+  const group = writeGroup(a) - writeGroup(b)
+  if (group !== 0) return group
   if (a.key !== b.key) return a.key < b.key ? -1 : 1
   if (a.locale === b.locale) return 0
   return a.locale < b.locale ? -1 : 1
@@ -326,7 +389,21 @@ const IDLE = {
  */
 export function usePromotionRun(slug: string, env: string): PromotionRun {
   const promote = usePromote(slug, env)
+  const client = useQueryClient()
   const [run, setRun] = useState<Omit<PromotionRun, 'run' | 'reset'>>(IDLE)
+
+  /**
+   * The audit trail, asked for once the run is over — however it ended.
+   *
+   * Once rather than per chunk (R31): the panel is mounted beside the table,
+   * every chunk is a record it would redraw, and forty refetches of a
+   * ten-row listing is forty requests out of the budget §10 sized for the
+   * promotion itself. A stopped run refetches too, because the chunks before
+   * the refusal committed and are on the trail.
+   */
+  const refreshTrail = () => {
+    void client.invalidateQueries({ queryKey: qk.promotions(slug, env) })
+  }
 
   return {
     ...run,
@@ -380,11 +457,13 @@ export function usePromotionRun(slug: string, env: string): PromotionRun {
             error,
             refusedEntries: chunk,
           }))
+          refreshTrail()
           return
         }
       }
 
       setRun((was) => ({ ...was, state: 'done' }))
+      refreshTrail()
     },
   }
 }

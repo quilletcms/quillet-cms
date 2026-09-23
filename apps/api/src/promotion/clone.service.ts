@@ -180,11 +180,26 @@ export class CloneService {
     }
   }
 
+  /** Whether this project already has an environment under this key. */
+  private async keyIsTaken(projectId: Types.ObjectId, key: string): Promise<boolean> {
+    return (await this.environments.countDocuments({ projectId, key }).exec()) > 0
+  }
+
   async clone(
     ctx: CloneContext,
     source: EnvironmentDocument,
     input: CloneInput,
   ): Promise<EnvironmentDocument> {
+    // The key, before anything is copied. The unique index at the end is still
+    // what makes this safe — two clones racing on one key both pass this read —
+    // but a key that is already taken is the one refusal that is knowable
+    // before twenty thousand documents are written and then compensated away.
+    // The sentence and the field are the index's own, so a caller cannot tell
+    // which of the two refused it.
+    if (await this.keyIsTaken(ctx.project._id, input.key)) {
+      throw new FieldValidationException({ key: DUPLICATE_KEY }, COULD_NOT_CREATE)
+    }
+
     const live = { projectId: ctx.project._id, envId: source._id, deletedAt: null }
     // A `countDocuments` rather than a walk that gives up part way: the refusal
     // is immediate, and the sentence can name the number somebody has to act on.
