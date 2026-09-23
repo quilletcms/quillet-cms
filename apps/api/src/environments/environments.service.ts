@@ -56,6 +56,18 @@ export class EnvironmentsService {
     return found
   }
 
+  /**
+   * Whether an environment is still there, read in a caller's session.
+   *
+   * A promotion asks it inside its transaction: one deleted between the guard
+   * and the commit would otherwise read as "the source holds nothing" and turn
+   * every entry of the call into a deletion (§8.8).
+   */
+  async existsInSession(session: ClientSession, id: Types.ObjectId): Promise<boolean> {
+    const found = await this.environments.exists({ _id: id }).session(session).exec()
+    return found !== null
+  }
+
   /** Every environment in a project, the default first and the rest by key. */
   async list(projectId: string): Promise<EnvironmentDocument[]> {
     return this.environments

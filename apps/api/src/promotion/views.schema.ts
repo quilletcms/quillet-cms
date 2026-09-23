@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { COMPARE_STATUSES } from './compare'
+import { PROMOTION_STATUSES } from './schemas/promotion.schema'
 
 /** One row of the report (§4.2). */
 export const compareItemSchema = z
@@ -44,3 +45,24 @@ export const compareResponseSchema = z
     nextCursor: z.string().nullable(),
   })
   .meta({ description: 'A page of a comparison between two environments.' })
+
+/** One entry of a promotion, and what became of it (§5.3). */
+export const promoteResultSchema = z
+  .strictObject({
+    key: z.string(),
+    locale: z.string(),
+    status: z.enum(PROMOTION_STATUSES),
+    /** The number the target holds now; `null` after a deletion. */
+    version: z.number().nullable(),
+    /** `null` when `publish` was false; otherwise what this call did to delivery. */
+    publishStatus: z.enum(['published', 'unchanged']).nullable(),
+  })
+  .meta({ description: 'What one entry of a promotion did in the target.' })
+
+/** `PromoteResponse`: the record's id and a row per entry, in request order. */
+export const promoteResponseSchema = z
+  .strictObject({
+    promotion: z.string(),
+    results: z.array(promoteResultSchema),
+  })
+  .meta({ description: 'What a promotion applied, in the order it was asked for.' })

@@ -24,7 +24,7 @@ import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
-import { compareResponseSchema } from '../src/promotion/views.schema'
+import { compareResponseSchema, promoteResponseSchema } from '../src/promotion/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
@@ -330,7 +330,7 @@ describe('the documented response shapes', () => {
     expectMatches(diffResponseSchema, compared.body)
   })
 
-  it('answers compare as `CompareResponse` and `CompareItem` describe', async () => {
+  it('answers compare and promote as their views describe', async () => {
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${project.slug}/environments`)
       .set('Cookie', owner.cookie)
@@ -346,6 +346,20 @@ describe('the documented response shapes', () => {
     // with `items: []` would check half the shape.
     expect(report.body.items.length).toBeGreaterThan(0)
     expectMatches(compareResponseSchema, report.body)
+
+    // A key of its own, so promoting it leaves every other case's fixtures
+    // exactly where they were.
+    const promoting = promotion(app, owner.cookie, project.slug, 'prod')
+    await docs(app, owner.cookie, project.slug, 'staging')
+      .put('docs/promoted/hello', 'en-US', { type: 'md', content: '# Hello' })
+      .expect(200)
+    const applied = await promoting.promote({
+      from: 'staging',
+      entries: [{ key: 'docs/promoted/hello', locale: 'en-US' }],
+    })
+    expect(applied.status).toBe(200)
+    expect(applied.body.results.length).toBeGreaterThan(0)
+    expectMatches(promoteResponseSchema, applied.body)
   })
 
   it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {

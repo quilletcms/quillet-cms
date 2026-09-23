@@ -1,4 +1,5 @@
 import type { CompareStatus } from './compare'
+import type { PromotionStatus } from './schemas/promotion.schema'
 
 /** One row of the report — the wire shape of `compareItemSchema`. */
 export type CompareItemView = {
@@ -32,3 +33,17 @@ export type CompareResponse = {
   items: CompareItemView[]
   nextCursor: string | null
 }
+
+/** What one entry of a promotion did (§5.3). */
+export type PromoteResultView = {
+  key: string
+  locale: string
+  status: PromotionStatus
+  /** The number the target holds now; `null` after a deletion. */
+  version: number | null
+  /** `null` when `publish` was false; otherwise what this call did to delivery. */
+  publishStatus: 'published' | 'unchanged' | null
+}
+
+/** What `POST …/promote` answers: the record's id, and a row per entry. */
+export type PromoteResponse = { promotion: string; results: PromoteResultView[] }

@@ -30,8 +30,16 @@ export const BASE_MISMATCH = 'Another writer changed these documents; pull and r
  * need six pushes to learn what it actually has to pull.
  */
 export class BaseMismatchException extends HttpException {
-  constructor(conflicts: BaseConflict[]) {
-    const body: BaseMismatchBody = { error: 'base_mismatch', message: BASE_MISMATCH, conflicts }
+  /**
+   * `message` is the caller's, defaulting to the push's own.
+   *
+   * One code and one envelope, two sentences: a CLI is told to pull because a
+   * pull is what fixes its checkout, and a person at the Promote screen is told
+   * to compare again because that is the button in front of them
+   * (`PROMOTION_BASE_MOVED`, §5.4). Optional so `sync` is untouched.
+   */
+  constructor(conflicts: BaseConflict[], message: string = BASE_MISMATCH) {
+    const body: BaseMismatchBody = { error: 'base_mismatch', message, conflicts }
     super(body, HttpStatus.CONFLICT)
   }
 }

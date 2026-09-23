@@ -9,10 +9,16 @@ import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
-import { compareSchema, COULD_NOT_COMPARE, parseInput } from './inputs'
+import {
+  compareSchema,
+  COULD_NOT_COMPARE,
+  COULD_NOT_PROMOTE,
+  parseInput,
+  promoteSchema,
+} from './inputs'
 import { PromotionRateLimitGuard } from './promotion-rate-limit.guard'
 import { PromotionService } from './promotion.service'
-import type { CompareResponse } from './views'
+import type { CompareResponse, PromoteResponse } from './views'
 
 /**
  * Compare, promote and the record — all addressed at the **target**.
@@ -55,6 +61,45 @@ export class PromotionController {
     return this.promotion.compare(
       contextOf(req),
       parseInput(compareSchema, body, COULD_NOT_COMPARE),
+    )
+  }
+
+  @Post('promote')
+  // 200, not 201: some of the batch was created and some updated, and the body
+  // says which — a single status code cannot.
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write')
+  @ApiRoute({
+    id: 'promotion.promote',
+    summary: 'Promote documents from another environment',
+    description:
+      'Copies the named documents from `from` into this environment in one ' +
+      'transaction: the source’s current head becomes a new draft here, a key the ' +
+      'source no longer has is deleted here, and `publish: true` makes them live in ' +
+      'the same transaction. Every entry is guarded by the target head the caller ' +
+      'last saw. Nothing is applied on any refusal.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    body: promoteSchema,
+    status: 200,
+    response: view('PromoteResponse'),
+    responseDescription: 'What each entry did, in the order it was asked for.',
+    // `baseMismatch` rather than `conflict` or `inUse`: one key per status, and
+    // this route's 409 is any of the three envelopes — the key documents all.
+    errors: [
+      'forbiddenBatch',
+      'notFound',
+      'baseMismatch',
+      'payloadTooLarge',
+      'rateLimited',
+      'validation',
+    ],
+  })
+  async promote(@Req() req: Request, @Body() body: unknown): Promise<PromoteResponse> {
+    return this.promotion.promote(
+      contextOf(req),
+      parseInput(promoteSchema, body, COULD_NOT_PROMOTE),
     )
   }
 }
