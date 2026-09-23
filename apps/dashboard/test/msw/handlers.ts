@@ -1163,15 +1163,19 @@ export const handlers: RequestHandler[] = [
     if (body.cloneFrom === undefined && body.includeDrafts === true) {
       return invalid({ includeDrafts: CLONE_FIRST }, COULD_NOT_CREATE_ENVIRONMENT)
     }
-    if (state.environments.some((env) => env.key === body.key)) {
-      return invalid({ key: ENVIRONMENT_KEY_TAKEN }, COULD_NOT_CREATE_ENVIRONMENT)
-    }
+    // The source before the key, as the API has it: a clone resolves its
+    // source in the handler and only then starts a copy whose last write is
+    // the environment row the key belongs to. Asking about the key first would
+    // answer a typed source with a complaint about the other field.
     const source =
       body.cloneFrom === undefined
         ? null
         : state.environments.find((env) => env.key === body.cloneFrom)
     if (body.cloneFrom !== undefined && !source) {
       return invalid({ cloneFrom: NO_SUCH_ENVIRONMENT }, COULD_NOT_CREATE_ENVIRONMENT)
+    }
+    if (state.environments.some((env) => env.key === body.key)) {
+      return invalid({ key: ENVIRONMENT_KEY_TAKEN }, COULD_NOT_CREATE_ENVIRONMENT)
     }
     const environment: EnvironmentView = {
       id: `e${state.environments.length + 1}`,

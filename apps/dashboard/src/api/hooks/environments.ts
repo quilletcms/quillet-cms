@@ -38,16 +38,30 @@ export const environmentQuery = (slug: string, env: string) =>
   })
 
 /**
- * Adds an environment. Never the default one — that is decided when the project
- * is created — so nothing else in the cache changes shape and invalidating the
- * list is enough.
+ * Adds an environment, empty or as a copy of another (§6, §9.8).
+ *
+ * One mutation for both, because the API has one route for both: `cloneFrom`
+ * names the environment to start from and `includeDrafts` says whether its
+ * unpublished drafts come too. The answer is the new environment either way —
+ * the request is synchronous, and a clone is not visible until the copy has
+ * finished.
+ *
+ * Never the default one — that is decided when the project is created — so
+ * nothing else in the cache changes shape and the list is the only thing to
+ * bring up to date. Refetched rather than invalidated, for the reason
+ * `useDeleteEnvironment` spells out: the shell route reads the list through
+ * `ensureQueryData`, which hands back whatever is cached without asking
+ * whether it is stale, so a mark alone would leave the environment switcher
+ * offering everything but the environment that was just created. The caller
+ * invalidates the router after this resolves, which is what makes the loader
+ * read the list this refetch put there.
  */
 export function useCreateEnvironment(slug: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: CreateBody) =>
       (await api.POST(ENVIRONMENTS, { params: { path: { project: slug } }, body })).data!,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.environments(slug) }),
+    onSuccess: () => queryClient.refetchQueries({ queryKey: qk.environments(slug) }),
   })
 }
 

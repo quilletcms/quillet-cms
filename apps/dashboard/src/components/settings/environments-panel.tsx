@@ -1,8 +1,7 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
-import { useNavigate, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
-import { z } from 'zod'
+import { ArrowRightLeft, Plus } from 'lucide-react'
 import { errorMessage } from '@/api/errors'
 import {
   environmentQuery,
@@ -31,23 +30,12 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { CloneDialog } from './clone-dialog'
 import { EnvironmentDialog } from './environment-dialog'
+import { NEW_ENVIRONMENT_KEY_HELP, newEnvironmentSchema } from './environment-fields'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
-
-/** The API's slug grammar, the same one a project's own key is held to. */
-const KEY = /^[a-z0-9][a-z0-9-]*$/
-
-const schema = z.object({
-  key: z
-    .string()
-    .trim()
-    .min(2, 'Use at least 2 characters.')
-    .max(64, 'Use at most 64 characters.')
-    .regex(KEY, 'Use lowercase letters, numbers and hyphens, starting with a letter or number.'),
-  name: z.string().trim().min(1, 'Give the environment a name.'),
-})
 
 interface EnvironmentsPanelProps {
   slug: string
@@ -67,6 +55,12 @@ interface EnvironmentsPanelProps {
  * is a delete, for every environment but the default one, and it takes
  * everything in the environment with it — so the confirmation counts what goes
  * before it asks.
+ *
+ * It is also where the two ways into a promotion are (§9.8): Clone on every
+ * row, which starts an environment as a copy of that one, and Compare &
+ * promote in the header, which opens the promote screen on the environment the
+ * dashboard is currently looking at. Both are an owner's, as creating and
+ * deleting an environment are.
  */
 export function EnvironmentsPanel({
   slug,
@@ -81,6 +75,11 @@ export function EnvironmentsPanel({
   // body at the top of the page. This is the one control on the panel that is
   // always there for somebody who is allowed to delete.
   const addEnvironment = useRef<HTMLButtonElement>(null)
+  // What was cloned from what, for this session and no longer (§9.8). The API
+  // records it on the promotion trail rather than on the environment, so there
+  // is nothing to read it back from after a reload — which is right: it is
+  // news about what just happened, not a property of the environment.
+  const [clonedFrom, setClonedFrom] = useState<Record<string, string>>({})
 
   if (environments.isPending) return <LoadingState label="Loading environments" />
   if (environments.isError) {
@@ -90,7 +89,21 @@ export function EnvironmentsPanel({
   return (
     <div className="flex flex-col gap-4">
       {canManage ? (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          {/* Beside New environment rather than on a row, because the screen it
+              opens is about the environment the dashboard is already on: the
+              target is `?env=`, carried the way every link in the shell carries
+              it (§9.1). */}
+          <Button asChild variant="outline" size="sm">
+            <Link
+              to="/p/$project/promote"
+              params={{ project: slug }}
+              search={{ env: currentEnv === defaultEnv ? undefined : currentEnv }}
+            >
+              <ArrowRightLeft aria-hidden="true" />
+              {copy.promote.compareAndPromote}
+            </Link>
+          </Button>
           <NewEnvironmentDialog slug={slug} triggerRef={addEnvironment} />
         </div>
       ) : null}
@@ -109,13 +122,29 @@ export function EnvironmentsPanel({
                 <p className="truncate font-mono text-xs text-muted-foreground">
                   {environment.key}
                 </p>
+                {clonedFrom[environment.key] ? (
+                  <p className="truncate text-xs text-muted-foreground">
+                    {copy.clone.clonedFrom(clonedFrom[environment.key])}
+                  </p>
+                ) : null}
               </div>
               {/* One group rather than a badge *or* a control: the default
                   environment is the one most likely to need a preview URL,
                   and Delete is the only thing forbidden on it. */}
               <div className="ml-auto flex items-center gap-2">
                 {environment.isDefault ? <Badge variant="secondary">Default</Badge> : null}
-                {canManage ? <EnvironmentDialog slug={slug} environment={environment} /> : null}
+                {canManage ? (
+                  <>
+                    <CloneDialog
+                      slug={slug}
+                      environment={environment}
+                      onCloned={(key, from) =>
+                        setClonedFrom((previous) => ({ ...previous, [key]: from }))
+                      }
+                    />
+                    <EnvironmentDialog slug={slug} environment={environment} />
+                  </>
+                ) : null}
                 {canManage && !environment.isDefault ? (
                   <DeleteEnvironment
                     slug={slug}
@@ -172,21 +201,23 @@ function NewEnvironmentDialog({
 
 function NewEnvironmentForm({ slug, onDone }: { slug: string; onDone: () => void }) {
   const create = useCreateEnvironment(slug)
+  const router = useRouter()
   const { form, submit, banner, pending } = useApiForm({
-    schema,
+    schema: newEnvironmentSchema,
     defaultValues: { key: '', name: '' },
     mutate: (values) => create.mutateAsync(values),
-    onSuccess: onDone,
+    onSuccess: async () => {
+      // The shell read the list through its loader before this dialog opened,
+      // so without this the environment switcher would go on offering only the
+      // environments the page was loaded with — see `useDeleteEnvironment`.
+      await router.invalidate()
+      onDone()
+    },
   })
 
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
-      <Field
-        control={form.control}
-        name="key"
-        label="Key"
-        help="Lowercase letters, numbers and hyphens; cannot be changed later."
-      >
+      <Field control={form.control} name="key" label="Key" help={NEW_ENVIRONMENT_KEY_HELP}>
         {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
       </Field>
       <Field control={form.control} name="name" label="Name">

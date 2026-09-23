@@ -138,6 +138,14 @@ export const copy = {
     /** Why a pane is a sentence rather than an empty editor (§9.4). */
     nothingIn: (env: string) => `Nothing in ${env}.`,
 
+    /**
+     * The way in from the environments panel (§9.8).
+     *
+     * An ampersand rather than "and", as §9.8 spells it: the button is a pair
+     * of things you go and do on one screen, not a sentence.
+     */
+    compareAndPromote: 'Compare & promote',
+
     // ── the setup (§9.2) ───────────────────────────────────────────────────
     folderHelp: 'A folder path like landing/, or leave it empty for everything.',
     keepOneLocale: 'Choose at least one locale, or leave them all on.',
@@ -315,6 +323,49 @@ export const copy = {
     /** A clone's own row, which has a source and a size and no counts (§9.7). */
     clonedFrom: (from: string, documents: number) =>
       `Cloned from ${from} · ${grouped(documents)} ${documents === 1 ? 'document' : 'documents'}`,
+  },
+  /**
+   * The clone dialog's sentences, which are §9.8's own.
+   *
+   * Beside `promote` rather than inside it, because a clone is a different
+   * question asked in a different place: it is reached from Settings and it
+   * *creates* an environment, where everything under `promote` moves content
+   * into one that already exists.
+   *
+   * Every sentence interpolates the source's key (R17): the dialog is opened
+   * from a row, and a dialog that said `main` while the row said `staging`
+   * would be describing somebody else's copy.
+   */
+  clone: {
+    /** The action on a row, whose accessible name adds the environment's name. */
+    action: 'Clone',
+    title: (from: string) => `Clone ${from}`,
+    /**
+     * What a clone copies and what it drops, said before the button rather
+     * than discovered afterwards: "History is not copied" is the half nobody
+     * would think to ask about, and the half that cannot be undone.
+     */
+    what: (from: string) =>
+      `Every published document in ${from} is copied into the new environment. History is not copied: each document starts at version 1.`,
+    from: 'From',
+    includeDrafts: 'Include unpublished drafts',
+    includeDraftsHelp: "Copies each document's current draft as a second version.",
+    confirm: 'Clone environment',
+    /**
+     * How long this may take, while it takes it.
+     *
+     * The request is synchronous and copies up to 20 000 documents, so a
+     * spinner alone would read as a dialog that has stopped responding.
+     */
+    pending: (from: string) => `Cloning ${from}… this can take a minute for a large environment.`,
+    /**
+     * Where a row that was just cloned came from, for that session only.
+     *
+     * The API stores this on the `promotions` record and not on the
+     * environment, so a reload has nowhere to read it from — which is right:
+     * it is news about what just happened, not a property of the environment.
+     */
+    clonedFrom: (from: string) => `Cloned from ${from}`,
   },
   /** The search settings' sentences, which are the spec's own (§9). */
   search: {
