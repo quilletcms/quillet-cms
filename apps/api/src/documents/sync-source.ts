@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common'
+import { ForbiddenException, HttpException, HttpStatus } from '@nestjs/common'
 import type { Actor } from '../auth/actor'
 import type { FieldErrors } from '../common/errors/field-error'
 import type { Role } from '../projects/roles'
@@ -190,3 +190,31 @@ export async function checkMayWriteAll(
 function subjectOf(ctx: ContentContext, key: ParsedKey): SyncSourceSubject {
   return { actor: ctx.actor, role: ctx.role, isIndex: key.isIndex }
 }
+
+/**
+ * A 403 that names every entry it refused.
+ *
+ * `ForbiddenException` carries one message, which is the right shape for one
+ * document and the wrong shape for a batch: a CLI told about the first of six
+ * folders it may not write would need six pushes to learn what its checkout is
+ * actually blocked on, and somebody at the Promote screen six promotions. The
+ * body is the `fields` map the dashboard already renders, keyed by document key
+ * rather than by form field.
+ *
+ * `batch_forbidden`, not `forbidden`: two different answers share 403 here — a
+ * guard turning the actor away outright, and this one refusing named documents
+ * — and a client that has to tell them apart cannot do it by status. One code
+ * per envelope is the whole contract.
+ *
+ * Here rather than in either caller, beside `checkMayWriteAll` whose refusals it
+ * carries: a push and a promotion enforce one rule and must answer it with one
+ * envelope and one sentence.
+ */
+export class BatchForbiddenException extends HttpException {
+  constructor(fields: FieldErrors, message: string = BATCH_REFUSED) {
+    super({ error: 'batch_forbidden', message, fields }, HttpStatus.FORBIDDEN)
+  }
+}
+
+/** The heading a batch 403 carries, above the per-key reasons. */
+export const BATCH_REFUSED = 'Some of these documents are in folders this actor may not change.'

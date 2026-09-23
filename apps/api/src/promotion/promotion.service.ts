@@ -1,4 +1,4 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { ForbiddenException, Injectable } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -14,6 +14,7 @@ import {
   DocumentsService,
   isLostRace,
   MAX_ATTEMPTS,
+  prepareWrite,
   type LocaleBases,
   type SourceHead,
   type UpsertInput,
@@ -25,10 +26,15 @@ import {
   type EffectiveFolderSettings,
 } from '../documents/folders.service'
 import { identityOf, type ParsedKey } from '../documents/key.util'
-import { parseRequestKey, resolveLocale } from '../documents/inputs'
+import {
+  NoSuchSchemaException,
+  parseRequestKey,
+  resolveLocale,
+  TypeConflictException,
+} from '../documents/inputs'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { PublishingService, type PublishInSessionResult } from '../documents/publishing.service'
-import { checkMayWriteAll } from '../documents/sync-source'
+import { BatchForbiddenException, checkMayWriteAll } from '../documents/sync-source'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
@@ -112,36 +118,6 @@ type AppliedPromotion = {
   publishedSchemas: string[]
   enqueued: number
 }
-
-/**
- * A 403 that names every entry it refused — the push's own, for its reason.
- *
- * `ForbiddenException` carries one message, which is the right shape for one
- * document and the wrong shape for a selection: somebody told about the first
- * of six folders they may not write would need six promotions to learn what
- * their release is actually blocked on.
- */
-class BatchForbiddenException extends HttpException {
-  constructor(fields: FieldErrors, message: string) {
-    super({ error: 'batch_forbidden', message, fields }, HttpStatus.FORBIDDEN)
-  }
-}
-
-/** The heading a 403 from a promotion carries, above the per-key reasons. */
-const REFUSED = 'Some of these documents are in folders this actor may not change.'
-
-/**
- * `noSuchSchema`'s sentence, read backwards to recover the name in it.
- *
- * The save says "This project has no schema named "hero"." from two different
- * places — the binding check and the validation — and only one of them knows
- * the name from the entry. Matching the sentence catches both and names the
- * schema that is actually missing, which is the whole point of re-wording it.
- */
-const NO_SUCH_SCHEMA = /^This project has no schema named "(.+)"\.$/
-
-/** The type a save refuses a change away from, out of its own sentence. */
-const TARGET_TYPE = /^This document is (\w+)\./
 
 @Injectable()
 export class PromotionService {
@@ -246,7 +222,7 @@ export class PromotionService {
       ctx,
       entries.map((entry) => entry.parsed),
     )
-    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, REFUSED)
+    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused)
 
     // The push's bounded loop, for the push's reason: two writers appending to
     // one document collide on the unique `(documentId, number)` index, which
@@ -725,10 +701,21 @@ export class PromotionService {
 
     let outcome: WriteOutcome
     try {
+      // The `PUT`'s own front door, and not a formality: `writeInSession`
+      // repeats none of the four pure guards `prepareWrite` runs — the body
+      // against the type it claims, the nesting depth, the schema-document
+      // rules and the `_singletons/` key rule — and its `NO_SINGLETONS`
+      // shortcut is only safe *because* `assertSingletonKey` has already
+      // refused a non-json document under `_singletons/`. The source having
+      // been saved once is not proof they hold: the import writes rows straight
+      // into the collection, and a project whose `defaultLocale` has moved
+      // since has rows `assertSchemaDocument` would refuse today. So a promoted
+      // body is measured by exactly what a `PUT` of it would be measured by.
+      const prepared = prepareWrite(ctx, input)
       outcome = await this.documents.writeInSession(
         session,
         ctx,
-        { parsed: entry.parsed, locale: entry.locale, input },
+        prepared,
         settings.get(entry.parsed.key) ?? FOLDER_DEFAULTS,
         schemas,
         bases,
@@ -816,14 +803,11 @@ export class PromotionService {
    * puts them under the entry.
    */
   private reword(err: unknown, ctx: ContentContext, head: SourceHead, fromEnvKey: string): unknown {
-    if (!(err instanceof FieldValidationException)) return err
-    const fields = (err.getResponse() as { fields: FieldErrors }).fields
-    const missing = typeof fields.schema === 'string' ? NO_SUCH_SCHEMA.exec(fields.schema) : null
-    if (missing) {
-      // The name out of the sentence rather than off the entry: the schema that
-      // is missing may be the target folder's default rather than the one this
-      // document names (§8.3), and that is the one to promote.
-      const name = missing[1]
+    if (err instanceof NoSuchSchemaException) {
+      // The name off the exception rather than out of its sentence: the schema
+      // that is missing may be the target folder's `defaultSchema` rather than
+      // the one this document names (§8.3), and that is the one to promote.
+      const name = err.schemaName
       return new FieldValidationException(
         {
           schema: `No schema "${name}" in ${ctx.environment.key}; promote _schemas/${name} with it.`,
@@ -831,15 +815,13 @@ export class PromotionService {
         COULD_NOT_PROMOTE,
       )
     }
-    const conflicting =
-      typeof fields.type === 'string' ? TARGET_TYPE.exec(fields.type)?.[1] : undefined
-    if (conflicting !== undefined) {
+    if (err instanceof TypeConflictException) {
       // `writeInSession` refuses a type change; the entry is the one that has
       // to say which environment holds which type.
       return new FieldValidationException(
         {
           type:
-            `This document is ${conflicting} in ${ctx.environment.key} and ${head.type} in ` +
+            `This document is ${err.currentType} in ${ctx.environment.key} and ${head.type} in ` +
             `${fromEnvKey}. Delete it in ${ctx.environment.key} first.`,
         },
         COULD_NOT_PROMOTE,
