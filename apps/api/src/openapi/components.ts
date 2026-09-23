@@ -66,6 +66,7 @@ import {
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
 import { previewTokenViewSchema } from '../preview/views.schema'
+import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   compareItemSchema,
   compareResponseSchema,
@@ -75,7 +76,6 @@ import {
   promotionSummaryViewSchema,
   promotionViewSchema,
 } from '../promotion/views.schema'
-import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
   schemasViewSchema,

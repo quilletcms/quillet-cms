@@ -61,6 +61,17 @@ export default [
               message:
                 'Loaded on demand behind the editor boundary: import it inside a `lazy()` or `useLazyModule(() => import(…))` callback.',
             },
+            {
+              // `@codemirror/merge` is the same bargain as the grammars above,
+              // and a heavier one: it carries its own diff algorithm and a
+              // second `EditorView` per pane. `body-diff.tsx` is the only
+              // module allowed to import it — the version viewer and the
+              // promote row both reach it through `React.lazy` — so it stays
+              // in a chunk of its own instead of joining the documents route's.
+              group: ['@codemirror/merge'],
+              message:
+                'Loaded on demand: reach it through the `lazy()` around `body-diff.tsx`, which is the one module allowed to import it.',
+            },
           ],
         },
       ],
@@ -96,6 +107,15 @@ export default [
       'src/components/editor/use-image-paste.ts',
       'src/lib/markdown/**/*.ts',
     ],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
+    // The other side of the `@codemirror/merge` boundary, by itself: this file
+    // is what the `lazy()` in `version-viewer.tsx` and `compare-row.tsx`
+    // fetches, so it is the one module that may import the library. A package
+    // exemption would exempt every importer and there would be no boundary
+    // left to keep.
+    files: ['src/components/versions/body-diff.tsx'],
     rules: { 'no-restricted-imports': 'off' },
   },
 ]

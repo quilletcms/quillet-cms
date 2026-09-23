@@ -24,13 +24,13 @@ import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
+import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import {
   compareResponseSchema,
   promoteResponseSchema,
   promotionPageSchema,
   promotionViewSchema,
 } from '../src/promotion/views.schema'
-import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
