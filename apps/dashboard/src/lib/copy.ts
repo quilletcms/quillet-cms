@@ -5,6 +5,26 @@
  * sentence is not written twice with a comma's difference between them, and so
  * a test can assert against the string the screen actually shows.
  */
+/**
+ * The bound §10 puts on a scope, which is the bound "Add folder" stops at.
+ *
+ * Here rather than in the form, because the sentence that explains the stop is
+ * here and the two must not be able to disagree about the number.
+ */
+export const MAX_SCOPE_ENTRIES = 50
+
+/**
+ * A count with its thousands set apart: `3 400`, never `3400` or `3,400`.
+ *
+ * A space rather than a comma, because a comma is a decimal point to half the
+ * people who will read this — and an ordinary one rather than a narrow no-break
+ * space, because that is the character §9.3 is written with. The line it lands
+ * on carries `whitespace-nowrap`, which is what keeps a number off two lines.
+ */
+function grouped(value: number): string {
+  return value.toLocaleString('en-US').replace(/,/g, ' ')
+}
+
 /** The word on screen for a provider name off the URL, or null for anything else. */
 export function providerName(provider: string | undefined): 'GitHub' | 'Google' | null {
   return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : null
@@ -108,6 +128,54 @@ export const copy = {
     compareWithDraft: 'Compare with draft',
     /** Why a pane is a sentence rather than an empty editor (§9.4). */
     nothingIn: (env: string) => `Nothing in ${env}.`,
+
+    // ── the setup (§9.2) ───────────────────────────────────────────────────
+    folderHelp: 'A folder path like landing/, or leave it empty for everything.',
+    keepOneLocale: 'Choose at least one locale, or leave them all on.',
+    /** Why "Add folder" stops, on the button itself rather than after a refusal. */
+    maxFolders: `A compare covers at most ${MAX_SCOPE_ENTRIES} folders.`,
+    /**
+     * The line above the table once a compare has answered (§9.2).
+     *
+     * Both environments are named because nothing on this screen is allowed to
+     * say "promote" without saying where to and where from (§9.10), and the
+     * counts are numbers with nouns for the same reason.
+     */
+    summary: (
+      counts: { added: number; changed: number; removed: number; unchanged: number },
+      to: string,
+      from: string,
+      when: string,
+    ) =>
+      `${counts.added} added · ${counts.changed} changed · ${counts.removed} removed · ${counts.unchanged} unchanged in ${to}, compared with ${from} ${when}.`,
+    compareAgain: 'Compare again',
+
+    // ── the table (§9.3) ───────────────────────────────────────────────────
+    choose: 'Choose what to compare',
+    chooseHelp: 'Pick a source, a scope, and press Compare.',
+    nothingToCompare: 'Nothing to compare',
+    nothingInEither: (from: string, to: string) =>
+      `Neither ${from} nor ${to} has documents in these folders.`,
+    noRowsMatch: 'No rows match',
+    everyRowHidden: 'Every row is hidden by the filters.',
+    showAll: 'Show all',
+    /** How far a drain has got, under the summary and inside the busy region. */
+    loadingOf: (loaded: number, total: number) =>
+      `Loading ${grouped(loaded)} of ${grouped(total)}…`,
+    metadataDiffers: 'Metadata differs',
+    missingRefs: (count: number) =>
+      `References ${count} ${count === 1 ? 'document' : 'documents'} outside this scope`,
+    addToScope: 'Add to scope',
+    /** Why a row cannot be promoted at all (§8.6); the target is named (R17). */
+    typeConflict: (type: string, targetType: string, to: string) =>
+      `${type} here, ${targetType} in ${to} — cannot be promoted`,
+    /** The one Select item that says what choosing it would do (§9.3). */
+    selectAllRemoved: (to: string) => `Select all removed (deletes them in ${to})`,
+
+    // ── the row diff (§9.4) ────────────────────────────────────────────────
+    loadingBoth: 'Loading both versions…',
+    couldNotLoad: 'Could not load this document.',
+    changedSince: 'This document has changed since you compared; compare again.',
   },
   /** The search settings' sentences, which are the spec's own (§9). */
   search: {

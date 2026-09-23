@@ -76,6 +76,18 @@ export const qk = {
    * shows them (a picker, a sidebar tree) wants the whole thing.
    */
   folders: (slug: string) => ['folders', slug] as const,
+  /**
+   * One page of a comparison, by the source, the scope and the cursor that
+   * produced it — all three are part of the *answer*, not filters on it, so a
+   * page fetched under one scope is not a subset of another's.
+   */
+  compare: (
+    slug: string,
+    env: string,
+    params: { from: string; scope: unknown; cursor: string | null },
+  ) => ['compare', slug, env, params] as const,
+  promotions: (slug: string, env: string) => ['promotions', slug, env] as const,
+  promotion: (slug: string, env: string, id: string) => ['promotion', slug, env, id] as const,
   keys: (slug: string) => ['keys', slug] as const,
   /** The signed-in person's own tokens: not a project's, so nothing scopes it. */
   tokens: () => ['tokens'] as const,

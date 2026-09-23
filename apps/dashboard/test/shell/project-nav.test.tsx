@@ -3,16 +3,23 @@ import { screen, within } from '@testing-library/react'
 import { renderRoute } from '../render'
 
 describe('the project sections', () => {
-  it('lists Media between Documents and Components, carrying the environment', async () => {
+  it('lists the five sections in order, carrying the environment', async () => {
     await renderRoute('/p/acme/media?env=staging')
     const sections = await screen.findByRole('navigation', { name: 'Project sections' })
     const links = within(sections).getAllByRole('link')
+    // Promote sits between Components and Settings, and there is no Schemas
+    // item for it to sit after (R13).
     expect(links.map((link) => link.textContent)).toEqual([
       'Content',
       'Media',
       'Components',
+      'Promote',
       'Settings',
     ])
+    expect(within(sections).getByRole('link', { name: 'Promote' })).toHaveAttribute(
+      'href',
+      '/p/acme/promote?env=staging',
+    )
     expect(within(sections).getByRole('link', { name: 'Media' })).toHaveAttribute(
       'href',
       '/p/acme/media?env=staging',

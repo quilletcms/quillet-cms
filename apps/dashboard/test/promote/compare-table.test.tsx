@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
+import { renderRoute } from '../render'
+import { server } from '../msw/server'
+import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
+import type { CompareItem } from '../msw/fixtures'
+
+/** The address a compare of `landing/` from staging into main is. */
+const SCOPED = `/p/acme/promote?from=staging&scope=${encodeURIComponent(
+  JSON.stringify([{ prefix: 'landing/' }]),
+)}`
+
+/** The whole environment, which is what the six seeded rows are a report of. */
+const ALL = '/p/acme/promote?from=staging'
+
+/** Runs the compare the address describes and waits for its table. */
+async function compare(path = ALL) {
+  const rendered = await renderRoute(path)
+  await userEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+  await screen.findByRole('table')
+  return rendered
+}
+
+/** The row a key is in, by the checkbox that names it. */
+function rowOf(key: string, locale = 'en-US'): HTMLElement {
+  return screen.getByRole('checkbox', { name: `${key} (${locale})` }).closest('tr') as HTMLElement
+}
+
+describe('the promote screen’s results table', () => {
+  it('draws a chip with an icon and a word for every status', async () => {
+    await compare()
+
+    // The word, so the status is never colour alone…
+    expect(within(rowOf('landing/autumn')).getByText('Added')).toBeInTheDocument()
+    expect(within(rowOf('docs/intro')).getByText('Changed')).toBeInTheDocument()
+    expect(within(rowOf('notes/old_index')).getByText('Removed')).toBeInTheDocument()
+    // …and the icon beside it, named for anybody who cannot see it.
+    expect(within(rowOf('landing/autumn')).getByRole('img', { name: 'Added' })).toBeInTheDocument()
+  })
+
+  it('hides the unchanged rows until the filter is pressed', async () => {
+    await compare()
+
+    // `_schemas/hero` is the one `unchanged` row in the report.
+    expect(screen.queryByRole('checkbox', { name: '_schemas/hero (en-US)' })).toBeNull()
+    const unchanged = screen.getByRole('button', { name: 'Unchanged' })
+    expect(unchanged).toHaveAttribute('aria-pressed', 'false')
+    for (const name of ['Added', 'Changed', 'Removed']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+    }
+
+    await userEvent.click(unchanged)
+    expect(
+      await screen.findByRole('checkbox', { name: '_schemas/hero (en-US)' }),
+    ).toBeInTheDocument()
+  })
+
+  it('never selects a removed row with “Select all shown”', async () => {
+    await compare()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Select' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Select all shown' }))
+
+    expect(screen.getByRole('checkbox', { name: 'docs/intro (en-US)' })).toBeChecked()
+    // A deletion is chosen on purpose, and only by the item that says so.
+    expect(screen.getByRole('checkbox', { name: 'notes/old_index (en-US)' })).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Select' }))
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: copy.promote.selectAllRemoved('main') }),
+    )
+    expect(screen.getByRole('checkbox', { name: 'notes/old_index (en-US)' })).toBeChecked()
+  })
+
+  it('marks the rows a promotion cannot simply copy', async () => {
+    await compare()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unchanged' }))
+    expect(
+      within(rowOf('_schemas/hero')).getByText(copy.promote.metadataDiffers),
+    ).toBeInTheDocument()
+
+    const hero = rowOf('landing/spring')
+    expect(within(hero).getByText(copy.promote.missingRefs(2))).toBeInTheDocument()
+
+    const conflict = rowOf('notes/re_indexing')
+    const sentence = copy.promote.typeConflict('json', 'md', 'main')
+    expect(within(conflict).getByText(sentence)).toBeInTheDocument()
+    const box = within(conflict).getByRole('checkbox', { name: 'notes/re_indexing (en-US)' })
+    expect(box).toHaveAttribute('aria-disabled', 'true')
+    expect(box).toHaveAccessibleDescription(sentence)
+  })
+
+  it('appends the folders a row’s missing references are in', async () => {
+    await compare(SCOPED)
+
+    await userEvent.click(
+      within(rowOf('landing/spring')).getByRole('button', { name: copy.promote.addToScope }),
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByLabelText('Folder').map((input) => (input as HTMLInputElement).value),
+      ).toEqual(['landing/', 'promos/']),
+    )
+  })
+
+  it('counts what has arrived while the report is still draining', async () => {
+    // A report far larger than the double's, so the sentence has numbers worth
+    // grouping. All but one row `unchanged`, which the filters hide — the count
+    // is about what has arrived, not about what is drawn.
+    const rows: CompareItem[] = Array.from({ length: 1200 }, (_, i) => ({
+      ...state.compare[0],
+      key: `bulk/${String(i).padStart(4, '0')}`,
+      status: i === 0 ? 'changed' : 'unchanged',
+      metadataDiffers: false,
+    }))
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', async ({ request }) => {
+        const body = (await request.json()) as { cursor?: string | null }
+        if (body.cursor) {
+          await delay('infinite')
+          return HttpResponse.json({})
+        }
+        return HttpResponse.json({
+          from: 'staging',
+          to: 'main',
+          summary: { added: 0, changed: 1, removed: 0, unchanged: 3399 },
+          items: rows,
+          nextCursor: 'page-two',
+        })
+      }),
+    )
+    await compare()
+
+    const report = await screen.findByTestId('compare-report')
+    expect(report).toHaveAttribute('aria-busy', 'true')
+    expect(within(report).getByText(copy.promote.loadingOf(1200, 3400))).toBeInTheDocument()
+  })
+
+  it('has a sentence for a scope that matched nothing', async () => {
+    state.compare = []
+    await renderRoute(ALL)
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+    await screen.findByText(copy.promote.nothingToCompare)
+
+    expect(screen.getByText(copy.promote.nothingToCompare)).toBeInTheDocument()
+    expect(screen.getByText(copy.promote.nothingInEither('staging', 'main'))).toBeInTheDocument()
+  })
+
+  it('has a different sentence, and a way back, for a scope the filters emptied', async () => {
+    await compare()
+
+    await userEvent.type(screen.getByLabelText('Filter by key'), 'nothing-matches-this')
+    expect(await screen.findByText(copy.promote.noRowsMatch)).toBeInTheDocument()
+    expect(screen.getByText(copy.promote.everyRowHidden)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: copy.promote.showAll }))
+    expect(await screen.findByRole('checkbox', { name: 'docs/intro (en-US)' })).toBeInTheDocument()
+  })
+
+  it('offers the API’s sentence and a retry when the compare failed', async () => {
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', () =>
+        HttpResponse.json(
+          { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+          { status: 429 },
+        ),
+      ),
+    )
+    await renderRoute(ALL)
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+
+    expect(await screen.findByText('Too many attempts. Try again in a minute.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+  })
+
+  it('draws a skeleton table under the real header while the first page is in flight', async () => {
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', async () => {
+        await delay('infinite')
+        return HttpResponse.json({})
+      }),
+    )
+    await renderRoute(ALL)
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument()
+    expect(within(table).getAllByTestId('compare-skeleton-row')).toHaveLength(8)
+  })
+})

@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
-import { INDEX_SEGMENT, isIndexKey, isSchemaKey } from '@/lib/key'
+import { INDEX_SEGMENT, isIndexKey, isSchemaKey, isValidPrefix } from '@/lib/key'
 import {
   deliveryId,
   fx,
@@ -16,6 +16,8 @@ import {
   type AssetPage,
   type AssetReferences,
   type AssetView,
+  type CompareItem,
+  type CompareResponse,
   type DeliveryDetailView,
   type DeliveryView,
   type DocumentPage,
@@ -29,6 +31,11 @@ import {
   type MintedPersonalTokenView,
   type PersonalTokenView,
   type ProjectView,
+  type PromoteResponse,
+  type PromoteResult,
+  type PromotionPage,
+  type PromotionSummaryView,
+  type PromotionView,
   type PublishImpactView,
   type PublishResponse,
   type PublishResult,
@@ -74,6 +81,36 @@ const DEFAULT_CANNOT_BE_DELETED = 'The default environment cannot be deleted.'
 /** The API's sentence for a key the project already has, wherever it is written. */
 const ENVIRONMENT_KEY_TAKEN = 'This project already has an environment with that key.'
 const NO_SUCH_SCHEMA = 'No such schema.'
+/** The 422 headings §10 gives the three promotion routes, verbatim. */
+const COULD_NOT_COMPARE = 'Could not compare the environments.'
+const COULD_NOT_PROMOTE = 'Could not promote.'
+const COULD_NOT_CREATE_ENVIRONMENT = 'Could not create the environment.'
+/** The scope and cursor sentences of §4.1, and the prefix grammar's own. */
+const SAME_ENVIRONMENT = 'Choose a different environment to compare with.'
+const FOREIGN_CURSOR = 'Start again from the first page.'
+const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/guides/.'
+/** What a promotion says when the target moved under it (§5.4). */
+const BASE_MISMATCH = 'Another writer changed these documents; compare again and retry.'
+const CLONE_FIRST = 'Choose an environment to clone first.'
+/**
+ * The two keys this double refuses to promote, so §9.6's refusals are
+ * reachable from a test without a second handler.
+ *
+ * Neither is in the seeded report: a test that wants one of these refusals
+ * seeds the row it is about into `state.compare` and then selects it, which is
+ * what keeps every other test's table the six rows §4.3 needs.
+ */
+const LOCKED_PREFIX = 'locked/'
+const IN_USE_KEY = 'notes/in-use'
+const NO_SUCH_PROMOTION = 'No such promotion.'
+/** The promotions listing's bound (§10), and the page it serves unasked. */
+const MAX_PROMOTIONS = 50
+const DEFAULT_PROMOTIONS = 10
+/** Compare's own bounds (§10). */
+const MAX_COMPARE = 500
+const DEFAULT_COMPARE = 200
+/** `MAX_BATCH_ENTRIES`, which promote reuses (§10). */
+const MAX_BATCH_ENTRIES = 500
 const COMPONENT_IN_USE = 'This component is in use.'
 const SINGLETON_IS_BOUND = 'A singleton is bound to its component.'
 const LINK_NEEDS_ONE = 'A link needs either `href` or `ref`.'
@@ -354,6 +391,72 @@ function localeInUseMessage(uses: { locale: string; documents: number }[]): stri
 /** The signed-in person, or the 401 the API answers when there is nobody. */
 function session(): UserView | Response {
   return state.me ?? envelope(401, 'unauthorized', NOT_SIGNED_IN)
+}
+
+/**
+ * One document as one environment holds it.
+ *
+ * `main` is the seeded map and everything else is `state.sourceDocuments`
+ * falling back to it: the double has one environment's worth of content and a
+ * handful of rows that say how a second differs, which is exactly what a row
+ * diff reads.
+ */
+function documentIn(env: string, key: string, locale: string): DocumentView | undefined {
+  const id = documentId(key, locale)
+  if (env === fx.environments[0].key) return state.documents.get(id)
+  return state.sourceDocuments.get(id) ?? state.documents.get(id)
+}
+
+/** Whether a report row is under any entry of a scope; an empty scope is all of it. */
+function inScope(item: CompareItem, scope: { prefix?: string; locales?: string[] }[]): boolean {
+  if (scope.length === 0) return true
+  return scope.some(
+    (entry) =>
+      item.key.startsWith(entry.prefix ?? '') &&
+      (entry.locales === undefined || entry.locales.includes(item.locale)),
+  )
+}
+
+/** The counts over a whole scope, which §4.2 puts on the first page only. */
+function summaryOf(rows: CompareItem[]): CompareResponse['summary'] {
+  const summary = { added: 0, changed: 0, removed: 0, unchanged: 0 }
+  for (const row of rows) summary[row.status] += 1
+  return summary
+}
+
+/** The report row a promotion entry is about, if the report has one. */
+function rowOf(key: string, locale: string | undefined): CompareItem | undefined {
+  return state.compare.find(
+    (item) => item.key === key && item.locale === (locale ?? fx.project.defaultLocale),
+  )
+}
+
+/** What a promotion's results add up to, in the record's own spelling. */
+function countsOf(results: PromoteResult[]): PromotionView['counts'] {
+  return {
+    created: results.filter((result) => result.status === 'created').length,
+    updated: results.filter((result) => result.status === 'updated').length,
+    unchanged: results.filter((result) => result.status === 'unchanged').length,
+    deleted: results.filter((result) => result.status === 'deleted').length,
+    notFound: results.filter((result) => result.status === 'not-found').length,
+    published: results.filter((result) => result.publishStatus === 'published').length,
+  }
+}
+
+/** A record as the listing serves it: everything but the entries. */
+function summaryOfPromotion(record: PromotionView): PromotionSummaryView {
+  return {
+    id: record.id,
+    kind: record.kind,
+    from: record.from,
+    to: record.to,
+    actor: record.actor,
+    at: record.at,
+    scope: record.scope,
+    publish: record.publish,
+    message: record.message,
+    counts: record.counts,
+  }
 }
 
 function isResponse(value: unknown): value is Response {
@@ -1040,12 +1143,35 @@ export const handlers: RequestHandler[] = [
     return denied ?? HttpResponse.json(state.environments)
   }),
 
+  /**
+   * A new environment, empty or cloned (§6).
+   *
+   * One route and two answers, as the API has it: `cloneFrom` turns the create
+   * into a copy of that environment and leaves a `kind: 'clone'` record behind,
+   * which is what the promotions listing then shows. `includeDrafts` without it
+   * is the one refusal that is about the pair rather than either field.
+   */
   http.post('/api/v1/projects/:project/environments', async ({ params, request }) => {
     const denied = refuse(String(params.project), 'owner')
     if (denied) return denied
-    const body = (await request.json()) as { key?: string; name?: string }
+    const body = (await request.json()) as {
+      key?: string
+      name?: string
+      cloneFrom?: string
+      includeDrafts?: boolean
+    }
+    if (body.cloneFrom === undefined && body.includeDrafts === true) {
+      return invalid({ includeDrafts: CLONE_FIRST }, COULD_NOT_CREATE_ENVIRONMENT)
+    }
     if (state.environments.some((env) => env.key === body.key)) {
-      return invalid({ key: ENVIRONMENT_KEY_TAKEN }, 'Could not create the environment.')
+      return invalid({ key: ENVIRONMENT_KEY_TAKEN }, COULD_NOT_CREATE_ENVIRONMENT)
+    }
+    const source =
+      body.cloneFrom === undefined
+        ? null
+        : state.environments.find((env) => env.key === body.cloneFrom)
+    if (body.cloneFrom !== undefined && !source) {
+      return invalid({ cloneFrom: NO_SUCH_ENVIRONMENT }, COULD_NOT_CREATE_ENVIRONMENT)
     }
     const environment: EnvironmentView = {
       id: `e${state.environments.length + 1}`,
@@ -1056,6 +1182,30 @@ export const handlers: RequestHandler[] = [
       createdAt: NOW,
     }
     state.environments.push(environment)
+    if (source) {
+      const copied = state.documents.size
+      state.environmentDocuments.set(environment.key, copied)
+      state.promotions.unshift({
+        id: `pr${state.promotions.length + 1}`,
+        kind: 'clone',
+        from: source.key,
+        to: environment.key,
+        actor: `user:${state.me?.id ?? 'u1'}`,
+        at: NOW,
+        scope: null,
+        publish: false,
+        message: `Cloned from ${source.key}`,
+        counts: {
+          created: copied,
+          updated: 0,
+          unchanged: 0,
+          deleted: 0,
+          notFound: 0,
+          published: copied,
+        },
+        entries: [],
+      })
+    }
     return HttpResponse.json(environment, { status: 201 })
   }),
 
@@ -1208,6 +1358,264 @@ export const handlers: RequestHandler[] = [
   // ── documents ─────────────────────────────────────────────────────────────
   // Before the `{key}` routes below: a key is a path, so their patterns end in
   // a wildcard that would otherwise swallow the listing's own URL.
+  // ── promotion ─────────────────────────────────────────────────────────────
+
+  /**
+   * One page of a comparison (§4).
+   *
+   * The guard order is the API's: the session and the role, the target
+   * environment, then the body — the source, the scope, and the cursor last,
+   * because a foreign cursor is only foreign once there is a report to be
+   * foreign to. `summary` is on the first page and `null` on every later one,
+   * which is what makes draining a report cost the report's size rather than
+   * its square.
+   */
+  http.post('/api/v1/projects/:project/envs/:env/compare', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const to = String(params.env)
+    if (!state.environments.some((environment) => environment.key === to)) {
+      return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    }
+    const body = (await request.json()) as {
+      from?: string
+      scope?: { prefix?: string; locales?: string[] }[]
+      limit?: number
+      cursor?: string | null
+    }
+    const from = body.from ?? ''
+    if (from === to) return invalid({ from: SAME_ENVIRONMENT }, COULD_NOT_COMPARE)
+    if (!state.environments.some((environment) => environment.key === from)) {
+      return invalid({ from: NO_SUCH_ENVIRONMENT }, COULD_NOT_COMPARE)
+    }
+    const scope = body.scope ?? []
+    for (const [index, entry] of scope.entries()) {
+      if (!isValidPrefix(entry.prefix ?? '')) {
+        return invalid({ [`scope.${index}.prefix`]: BAD_PREFIX }, COULD_NOT_COMPARE)
+      }
+    }
+    const limit = limitOf(
+      body.limit === undefined ? null : String(body.limit),
+      DEFAULT_COMPARE,
+      MAX_COMPARE,
+    )
+    if (limit === undefined) {
+      return invalid({ limit: `Ask for between 1 and ${MAX_COMPARE} rows.` }, COULD_NOT_COMPARE)
+    }
+    const after = decodeListCursor(body.cursor ?? null)
+    if (after === undefined) return invalid({ cursor: FOREIGN_CURSOR }, COULD_NOT_COMPARE)
+
+    const rows = state.compare.filter((item) => inScope(item, scope))
+    const page = rows.filter(
+      (item) =>
+        after === null ||
+        item.key > after.key ||
+        (item.key === after.key && item.locale > after.locale),
+    )
+    const items = page.slice(0, limit)
+    const last = items.at(-1)
+    const response: CompareResponse = {
+      from,
+      to,
+      // The counts are over the whole scope and only on the first page (§4.2).
+      summary: after === null ? summaryOf(rows) : null,
+      items,
+      nextCursor:
+        page.length > items.length && last
+          ? encodeListCursor({ key: last.key, locale: last.locale })
+          : null,
+    }
+    return HttpResponse.json(response)
+  }),
+
+  /**
+   * A promotion (§5), as far as a dashboard can tell one apart from its
+   * refusals.
+   *
+   * Nothing here writes a document: the screens this double serves read the
+   * report and the record, and a second implementation of §5.2's write order
+   * would only be a second thing to keep in step. What it does implement is
+   * every answer the screen has to render — the base check against the report's
+   * own `targetHash`, the three refusal envelopes, and the record the audit
+   * list then holds.
+   */
+  http.post('/api/v1/projects/:project/envs/:env/promote', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const to = String(params.env)
+    if (!state.environments.some((environment) => environment.key === to)) {
+      return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    }
+    const body = (await request.json()) as {
+      from?: string
+      entries?: { key: string; locale?: string; baseHash?: string | null }[]
+      publish?: boolean
+      message?: string
+      scope?: { prefix: string; locales?: string[] }[]
+    }
+    const from = body.from ?? ''
+    if (from === to) return invalid({ from: SAME_ENVIRONMENT }, COULD_NOT_PROMOTE)
+    if (!state.environments.some((environment) => environment.key === from)) {
+      return invalid({ from: NO_SUCH_ENVIRONMENT }, COULD_NOT_PROMOTE)
+    }
+    const entries = body.entries ?? []
+    if (entries.length === 0 || entries.length > MAX_BATCH_ENTRIES) {
+      return invalid(
+        { entries: `Send at most ${MAX_BATCH_ENTRIES} entries in one call.` },
+        COULD_NOT_PROMOTE,
+      )
+    }
+
+    // A folder the actor may not change refuses the whole batch, keyed by the
+    // entry it is about (§9.6).
+    const forbidden: Record<string, string> = {}
+    entries.forEach((entry, index) => {
+      if (entry.key.startsWith(LOCKED_PREFIX)) {
+        forbidden[`entries.${index}.key`] =
+          `Folder ${LOCKED_PREFIX} accepts changes only from the CLI.`
+      }
+    })
+    if (Object.keys(forbidden).length > 0) {
+      return HttpResponse.json(
+        {
+          error: 'batch_forbidden',
+          message: 'Some of these documents are in folders this actor may not change.',
+          fields: forbidden,
+        },
+        { status: 403 },
+      )
+    }
+
+    // The base check, against the heads the report handed out: an entry whose
+    // `baseHash` is not the row's `targetHash` any more is one somebody else
+    // has written since the compare.
+    const conflicts = entries
+      .filter((entry) => entry.baseHash !== undefined)
+      .map((entry) => ({ entry, row: rowOf(entry.key, entry.locale) }))
+      .filter(({ entry, row }) => row !== undefined && row.targetHash !== entry.baseHash)
+      .map(({ row }) => ({
+        key: row!.key,
+        locale: row!.locale,
+        expected: null as string | null,
+        actual: row!.targetHash,
+        version: row!.targetVersion,
+      }))
+    if (conflicts.length > 0) {
+      return HttpResponse.json(
+        { error: 'base_mismatch', message: BASE_MISMATCH, conflicts },
+        { status: 409 },
+      )
+    }
+
+    const deleting = entries.filter((entry) => entry.key === IN_USE_KEY)
+    if (deleting.length > 0) {
+      return HttpResponse.json(
+        {
+          error: 'in_use',
+          message:
+            'Deselect the deletion, or promote a version of these documents that no longer references it.',
+          usedBy: deleting.map((entry) => ({
+            key: entry.key,
+            locale: entry.locale ?? fx.project.defaultLocale,
+          })),
+        },
+        { status: 409 },
+      )
+    }
+
+    const publish = body.publish ?? false
+    const results: PromoteResult[] = entries.map((entry) => {
+      const locale = entry.locale ?? fx.project.defaultLocale
+      const row = rowOf(entry.key, locale)
+      const status: PromoteResult['status'] =
+        row === undefined
+          ? 'not-found'
+          : row.status === 'added'
+            ? 'created'
+            : row.status === 'removed'
+              ? 'deleted'
+              : row.status === 'unchanged' && !row.metadataDiffers
+                ? 'unchanged'
+                : 'updated'
+      return {
+        key: entry.key,
+        locale,
+        status,
+        version:
+          status === 'deleted' || status === 'not-found' ? null : (row?.targetVersion ?? 0) + 1,
+        publishStatus:
+          !publish || status === 'deleted' || status === 'not-found' ? null : 'published',
+      }
+    })
+
+    const record: PromotionView = {
+      id: `pr${state.promotions.length + 1}`,
+      kind: 'promote',
+      from,
+      to,
+      actor: `user:${state.me?.id ?? 'u1'}`,
+      at: NOW,
+      scope: (body.scope ?? []).map((entry) => ({
+        prefix: entry.prefix,
+        locales: entry.locales ?? null,
+      })),
+      publish,
+      message: body.message ?? `Promoted from ${from}`,
+      counts: countsOf(results),
+      // The record's own entry shape: `published` as a fact, rather than the
+      // response's three-way `publishStatus` (§3.1 against §5.3).
+      entries: results.map(({ key, locale, status, version, publishStatus }) => ({
+        key,
+        locale,
+        status,
+        version,
+        published: publishStatus === 'published',
+      })),
+    }
+    state.promotions.unshift(record)
+    const response: PromoteResponse = { promotion: record.id, results }
+    return HttpResponse.json(response)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/promotions', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const to = String(params.env)
+    if (!state.environments.some((environment) => environment.key === to)) {
+      return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    }
+    const query = new URL(request.url).searchParams
+    const limit = limitOf(query.get('limit'), DEFAULT_PROMOTIONS, MAX_PROMOTIONS)
+    if (limit === undefined) {
+      return invalid(
+        { limit: `Ask for between 1 and ${MAX_PROMOTIONS} promotions.` },
+        'Could not list the promotions.',
+      )
+    }
+    const cursor = query.get('cursor')
+    const rows = state.promotions.filter((record) => record.to === to)
+    const start = cursor === null ? 0 : rows.findIndex((record) => record.id === cursor) + 1
+    const items = rows.slice(start, start + limit).map(summaryOfPromotion)
+    const page: PromotionPage = {
+      items,
+      nextCursor: start + items.length < rows.length ? (items.at(-1)?.id ?? null) : null,
+    }
+    return HttpResponse.json(page)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/promotions/:id', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const to = String(params.env)
+    // A record in another environment is not this route's, which is the whole
+    // reason the sentence is `No such promotion.` and not a 403.
+    const record = state.promotions.find(
+      (promotion) => promotion.id === String(params.id) && promotion.to === to,
+    )
+    if (!record) return envelope(404, 'not_found', NO_SUCH_PROMOTION)
+    return HttpResponse.json(record)
+  }),
+
   http.get('/api/v1/projects/:project/envs/:env/documents', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
@@ -1258,7 +1666,7 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
-    const document = state.documents.get(documentId(keyOf(request, 'documents'), localeOf(request)))
+    const document = documentIn(String(params.env), keyOf(request, 'documents'), localeOf(request))
     if (!document) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
     return HttpResponse.json(viewOf(document))
   }),

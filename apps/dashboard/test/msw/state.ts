@@ -5,6 +5,7 @@ import {
   deliveryId,
   folderDefaults,
   fx,
+  hash,
   keyBindings,
   NOW,
   pdfBytes,
@@ -12,6 +13,7 @@ import {
   resetFolderCounter,
   resetWebhookCounters,
   webhookId,
+  type CompareItem,
   type DeliveryDetailView,
   type DocumentView,
   type EnvironmentView,
@@ -20,6 +22,7 @@ import {
   type MemberView,
   type PersonalTokenView,
   type ProjectView,
+  type PromotionView,
   type StoredAsset,
   type UserView,
   type VersionView,
@@ -71,6 +74,29 @@ export type HandlerState = {
    * translations view, which is exactly where the handlers read this.
    */
   reviews: Map<DocumentId, TranslationReview>
+  /**
+   * What an environment other than `main` holds, where it differs from it.
+   *
+   * The document map above is one environment's worth, and the promote screen
+   * is the first thing in the dashboard that reads two of them at once: the
+   * row diff asks for the same key on both sides. A row here wins for every
+   * environment but `main`; a key with nothing here falls back to `main`'s, so
+   * every test written before there was a second environment still reads what
+   * it always read.
+   */
+  sourceDocuments: Map<DocumentId, DocumentView>
+  /**
+   * The report `POST …/compare` pages through, in `(key, locale)` order.
+   *
+   * Stated rather than derived from the two document maps: a compare is the
+   * API's own classification of two heads — with `metadataDiffers`, the
+   * `missingRefs` walk and the type conflict in it — and a double that
+   * recomputed it would be asserting the dashboard against a second
+   * implementation of §4.3 rather than against the shapes §4.2 promises.
+   */
+  compare: CompareItem[]
+  /** The records `GET …/promotions` lists and `GET …/promotions/:id` answers. */
+  promotions: PromotionView[]
   /**
    * How many documents each environment other than `main` holds.
    *
@@ -144,6 +170,183 @@ export type HandlerState = {
   reindexLeft: number
   /** What the next rebuild answers, so a test can assert on the sentence it produces. */
   reindexed: { documents: number; entries: number }
+}
+
+/**
+ * What `staging` holds where it differs from `main`, and the report about it.
+ *
+ * The two go together on purpose: every row of `COMPARE` names a key that is
+ * either in `SOURCE` (the source has it) or only in the seeded `main` map (the
+ * source does not), so expanding a row fetches two bodies that really do
+ * differ the way the report says they do.
+ */
+function sourceRows(): DocumentView[] {
+  return [
+    // `changed`: the same key, a longer body, and seven versions behind it.
+    fx.documentView({
+      key: 'docs/intro',
+      type: 'md',
+      title: 'Intro',
+      version: 7,
+      content: '# Intro\n\nNow with more words.',
+    }),
+    fx.documentView({
+      key: '_schemas/hero',
+      title: 'Hero',
+      version: 2,
+      content: structuredClone(fx.heroSchema),
+    }),
+    fx.documentView({
+      key: 'landing/autumn',
+      title: 'Autumn',
+      version: 3,
+      content: { title: 'Autumn sale' },
+    }),
+    fx.documentView({
+      key: 'landing/spring',
+      title: 'Spring',
+      version: 4,
+      content: { title: 'Spring sale, at last' },
+    }),
+    fx.documentView({
+      key: 'notes/re_indexing',
+      title: 'Reindexing',
+      version: 2,
+      content: { title: 'Reindexing' },
+    }),
+  ]
+}
+
+/**
+ * One row of every status §4.3 has, plus the three a row can be marked with.
+ *
+ * `(key, locale)` ascending, which is the order §4.2 promises and the order the
+ * compare handler pages through.
+ */
+function compareRows(): CompareItem[] {
+  const row = (over: Partial<CompareItem>): CompareItem => ({
+    key: 'landing/spring',
+    locale: DEFAULT_LOCALE,
+    status: 'changed',
+    type: 'json',
+    targetType: 'json',
+    title: null,
+    sourceVersion: null,
+    sourceHash: null,
+    targetVersion: null,
+    targetHash: null,
+    metadataDiffers: false,
+    missingRefs: [],
+    ...over,
+  })
+  return [
+    // Same body on both sides, a different title on one: the one difference a
+    // body hash cannot see (§4.2).
+    row({
+      key: '_schemas/hero',
+      status: 'unchanged',
+      title: 'Hero',
+      sourceVersion: 2,
+      sourceHash: hash('schema'),
+      targetVersion: 2,
+      targetHash: hash('schema'),
+      metadataDiffers: true,
+    }),
+    row({
+      key: 'docs/intro',
+      type: 'md',
+      targetType: 'md',
+      title: 'Intro',
+      sourceVersion: 7,
+      sourceHash: hash('intro-source'),
+      targetVersion: 2,
+      targetHash: hash('intro-target'),
+    }),
+    // Nothing in the target at all, which is why `targetType` is `null`.
+    row({
+      key: 'landing/autumn',
+      status: 'added',
+      targetType: null,
+      title: 'Autumn',
+      sourceVersion: 3,
+      sourceHash: hash('autumn'),
+    }),
+    // Two references the target does not hold and this scope does not cover.
+    row({
+      title: 'Spring',
+      sourceVersion: 4,
+      sourceHash: hash('spring-source'),
+      targetVersion: 1,
+      targetHash: hash('spring-target'),
+      missingRefs: ['landing/cta', 'promos/summer'],
+    }),
+    // Present in the target and gone from the source: a promotion of it is a
+    // deletion, which is why it is the one status "Select all shown" leaves.
+    row({
+      key: 'notes/old_index',
+      status: 'removed',
+      title: 'Old index',
+      targetVersion: 1,
+      targetHash: hash('old-index'),
+    }),
+    // `json` on one side and `md` on the other, which no promotion can fix.
+    row({
+      key: 'notes/re_indexing',
+      targetType: 'md',
+      title: 'Reindexing',
+      sourceVersion: 2,
+      sourceHash: hash('reindex-source'),
+      targetVersion: 1,
+      targetHash: hash('reindex-target'),
+    }),
+  ]
+}
+
+/** The records the audit routes answer, newest first (§7). */
+function promotionRows(): PromotionView[] {
+  return [
+    {
+      id: 'pr2',
+      kind: 'promote',
+      from: 'staging',
+      to: 'main',
+      actor: 'user:u1',
+      at: '2026-09-12T09:14:00.000Z',
+      scope: [{ prefix: 'landing/', locales: null }],
+      publish: true,
+      message: 'Promoted from staging',
+      counts: { created: 3, updated: 10, unchanged: 0, deleted: 1, notFound: 0, published: 13 },
+      entries: [
+        {
+          key: 'landing/hero',
+          locale: DEFAULT_LOCALE,
+          status: 'updated',
+          version: 2,
+          published: true,
+        },
+        {
+          key: 'landing/autumn',
+          locale: DEFAULT_LOCALE,
+          status: 'created',
+          version: 1,
+          published: true,
+        },
+      ],
+    },
+    {
+      id: 'pr1',
+      kind: 'clone',
+      from: 'main',
+      to: 'staging',
+      actor: 'user:u1',
+      at: '2026-09-10T09:00:00.000Z',
+      scope: null,
+      publish: false,
+      message: 'Cloned from main',
+      counts: { created: 3410, updated: 0, unchanged: 0, deleted: 0, notFound: 0, published: 3410 },
+      entries: [],
+    },
+  ]
 }
 
 /** The folders that hand their json documents a schema, in the seeded world. */
@@ -328,6 +531,11 @@ function seed(): HandlerState {
     // Nothing is reviewed to begin with: a seeded review would make "never
     // reviewed" the case a test has to arrange rather than the starting point.
     reviews: new Map(),
+    sourceDocuments: new Map(
+      sourceRows().map((document) => [documentId(document.key, document.locale), document]),
+    ),
+    compare: compareRows(),
+    promotions: promotionRows(),
     environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
     tokens: [structuredClone(fx.tokenView)],
