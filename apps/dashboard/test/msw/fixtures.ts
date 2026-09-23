@@ -39,6 +39,13 @@ export type WebhookView = Schemas['WebhookView']
 export type CreatedWebhookView = Schemas['CreatedWebhookView']
 export type DeliveryView = Schemas['DeliveryView']
 export type DeliveryDetailView = Schemas['DeliveryDetailView']
+export type CompareItem = Schemas['CompareItem']
+export type CompareResponse = Schemas['CompareResponse']
+export type PromoteResponse = Schemas['PromoteResponse']
+export type PromoteResult = Schemas['PromoteResult']
+export type PromotionPage = Schemas['PromotionPage']
+export type PromotionSummaryView = Schemas['PromotionSummaryView']
+export type PromotionView = Schemas['PromotionView']
 
 /**
  * What the double keeps per asset: the view, and the bytes it serves.

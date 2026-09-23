@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Boxes, FileText, Image, Settings } from 'lucide-react'
+import { ArrowRightLeft, Boxes, FileText, Image, Settings } from 'lucide-react'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -9,9 +9,10 @@ const SECTION =
   'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/70 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground'
 
 /**
- * The four things a project is: its content, the files that content embeds,
- * the components it is built from, and everything about the project that is
- * neither (spec §9.1).
+ * The five things a project is: its content, the files that content embeds,
+ * the components it is built from, moving that content between the project's
+ * copies of itself, and everything about the project that is none of those
+ * (spec §9.1).
  *
  * In the sidebar rather than the top bar because it is where you *are*, not
  * what you can do about it: the top bar is the breadcrumb and the open
@@ -53,6 +54,12 @@ export function ProjectNav({ slug, env }: { slug: string; env: EnvironmentView }
           <Link to="/p/$project/components" params={params} search={search} className={SECTION}>
             <Boxes aria-hidden="true" className="size-4 shrink-0" />
             Components
+          </Link>
+        </li>
+        <li>
+          <Link to="/p/$project/promote" params={params} search={search} className={SECTION}>
+            <ArrowRightLeft aria-hidden="true" className="size-4 shrink-0" />
+            Promote
           </Link>
         </li>
         <li>
