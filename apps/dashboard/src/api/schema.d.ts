@@ -2102,6 +2102,7 @@ export interface components {
         /** @description A page of the promotions into one environment, newest first. */
         PromotionPage: {
             items: components["schemas"]["PromotionSummaryView"][];
+            /** @description The last record’s id, to send back as `cursor`; `null` when this page was the last one. */
             nextCursor: string | null;
         };
         /** @description One promotion or clone that committed. The listing answers these, so ten records cost ten small rows. */
@@ -5012,7 +5013,7 @@ export interface operations {
             query?: {
                 /** @description How many records to return: 1 to 50. Defaults to 10. */
                 limit?: number;
-                /** @description The `nextCursor` of the previous page. Opaque. */
+                /** @description The `nextCursor` of the previous page — the last record’s id. Pass it back unchanged; the page after it is the records older than it. */
                 cursor?: string;
             };
             header?: never;

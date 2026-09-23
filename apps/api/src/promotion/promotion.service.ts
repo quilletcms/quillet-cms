@@ -66,6 +66,7 @@ import {
 import {
   BAD_CURSOR,
   COULD_NOT_COMPARE,
+  COULD_NOT_LIST_PROMOTIONS,
   COULD_NOT_PROMOTE,
   DUPLICATE_PROMOTION_ENTRY,
   MAX_SCOPE_DOCUMENTS,
@@ -263,13 +264,15 @@ export class PromotionService {
    * Keyset on `_id` rather than an offset: an ObjectId is monotonic in time,
    * so walking it descending is the same order as "newest first" and costs one
    * index scan whatever page somebody is on. A cursor this API did not issue is
-   * a 422 with the compare's own sentence — the two are the same mistake.
+   * a 422 under this route's own heading: the sentence is the compare's, because
+   * the mistake is the same one, but the heading names what the caller was
+   * doing and nobody listing a trail was comparing anything.
    */
   async list(ctx: ContentContext, query: PromotionsQuery): Promise<PromotionPage> {
     const filter: QueryFilter<PromotionDocument> = { toEnvId: ctx.environment._id }
     if (query.cursor !== undefined) {
       if (!Types.ObjectId.isValid(query.cursor)) {
-        throw new FieldValidationException({ cursor: BAD_CURSOR }, COULD_NOT_COMPARE)
+        throw new FieldValidationException({ cursor: BAD_CURSOR }, COULD_NOT_LIST_PROMOTIONS)
       }
       filter._id = { $lt: new Types.ObjectId(query.cursor) }
     }

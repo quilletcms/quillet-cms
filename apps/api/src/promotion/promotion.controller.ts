@@ -12,6 +12,7 @@ import { assertScope, RequireScope } from '../projects/guards/require-scope.deco
 import {
   compareSchema,
   COULD_NOT_COMPARE,
+  COULD_NOT_LIST_PROMOTIONS,
   COULD_NOT_PROMOTE,
   parseInput,
   promoteSchema,
@@ -130,7 +131,7 @@ export class PromotionController {
   async list(@Req() req: Request, @Query() query: unknown): Promise<PromotionPage> {
     return this.promotion.list(
       contextOf(req),
-      parseInput(promotionsQuerySchema, query, COULD_NOT_COMPARE),
+      parseInput(promotionsQuerySchema, query, COULD_NOT_LIST_PROMOTIONS),
     )
   }
 

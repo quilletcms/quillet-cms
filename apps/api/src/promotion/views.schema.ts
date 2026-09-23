@@ -126,7 +126,14 @@ export const promotionViewSchema = promotionSummaryViewSchema
 export const promotionPageSchema = z
   .strictObject({
     items: z.array(promotionSummaryViewSchema),
-    /** Opaque, and `null` when this page was the last one. */
-    nextCursor: z.string().nullable(),
+    /** The last row's id, and `null` when this page was the last one. */
+    nextCursor: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The last record’s id, to send back as `cursor`; `null` when this page was ' +
+          'the last one.',
+      }),
   })
   .meta({ description: 'A page of the promotions into one environment, newest first.' })

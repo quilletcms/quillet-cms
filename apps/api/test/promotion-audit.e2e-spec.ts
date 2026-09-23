@@ -189,13 +189,22 @@ describe('the promotion trail', () => {
     // page it has already had.
     expect(next.body.nextCursor).toBeNull()
 
-    // A cursor this API did not issue is the compare's own sentence, because
-    // the two are the same mistake.
+    // A cursor this API did not issue is the compare's own sentence — the two
+    // are the same mistake — under this route's own heading, because nobody
+    // listing a trail was comparing anything.
     const refused = await fx.prod.list({ cursor: 'not-an-object-id' }).expect(422)
     expect(refused.body).toEqual({
       error: 'validation_failed',
-      message: 'Could not compare the environments.',
+      message: 'Could not list the promotions.',
       fields: { cursor: 'Start again from the first page.' },
+    })
+    // And every other refusal of the listing carries the same heading, so the
+    // route never answers with two.
+    const overLimit = await fx.prod.list({ limit: 999 }).expect(422)
+    expect(overLimit.body).toEqual({
+      error: 'validation_failed',
+      message: 'Could not list the promotions.',
+      fields: { limit: 'Ask for between 1 and 50 records.' },
     })
   })
 

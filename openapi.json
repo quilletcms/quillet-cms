@@ -3936,7 +3936,7 @@
             "name": "cursor",
             "required": false,
             "in": "query",
-            "description": "The `nextCursor` of the previous page. Opaque.",
+            "description": "The `nextCursor` of the previous page — the last record’s id. Pass it back unchanged; the page after it is the records older than it.",
             "schema": {
               "type": "string"
             }
@@ -13078,6 +13078,7 @@
           },
           "nextCursor": {
             "nullable": true,
+            "description": "The last record’s id, to send back as `cursor`; `null` when this page was the last one.",
             "type": "string"
           }
         },
