@@ -56,7 +56,7 @@ export class PromotionController {
     body: compareSchema,
     status: 200,
     response: view('CompareResponse'),
-    responseDescription: 'One page of the report, newest scope first, with a summary.',
+    responseDescription: 'One page of the report, in (key, locale) order, with a summary.',
     errors: ['forbidden', 'notFound', 'rateLimited', 'validation'],
   })
   async compare(@Req() req: Request, @Body() body: unknown): Promise<CompareResponse> {

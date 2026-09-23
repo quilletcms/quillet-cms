@@ -162,7 +162,11 @@ export class PromotionService {
     const sourceCtx = sourceContextOf(ctx, source)
 
     const after = this.positionOf(input.cursor)
-    await this.assertWithinBounds(sourceCtx, ctx, scope, source.key)
+    // On the first page only, beside the summary that already walks both sides.
+    // The bound is a property of the scope and the scope cannot change while a
+    // report is being drained, so asking again on page 2 would buy nothing and
+    // cost a client draining 20 000 rows forty pairs of `countDocuments`.
+    if (after === null) await this.assertWithinBounds(sourceCtx, ctx, scope, source.key)
 
     // `limit + 1` from each side, merged and then cut: the merge can consume
     // rows from either side, so a page of `limit` needs `limit + 1` of each to
@@ -942,6 +946,16 @@ export class PromotionService {
     }
     // Task 5's half: everything this call made live.
     for (const event of applied.published) await this.events.emitAsync(PUBLISH_CHANGED, event)
+    // A `_schemas/` key that this call both wrote and published is announced
+    // twice — once by the `created`/`updated` branch above for the draft, once
+    // here for the version now live. Deliberately not deduplicated the way
+    // `live` deduplicates `PUBLISH_CHANGED`: `SCHEMA_CHANGED` carries no
+    // version and its only subscriber forgets a compiled validator and bumps
+    // an invalidation counter, so a second one forgets what is already
+    // forgotten. The two are also genuinely two facts —
+    // the draft rule moved, and then the published rule did — and collapsing
+    // them would mean a draft-only promotion and a published one told the
+    // process different things about the same write.
     for (const key of applied.publishedSchemas) await announceSchema(this.events, ctx, key)
   }
 
@@ -1019,6 +1033,8 @@ export class PromotionService {
    * arrived at by draining the thing it refuses. The sentence names the
    * environment that is over the bound, because "narrow it" is advice somebody
    * can only act on if they know which side is large.
+   *
+   * Asked on the first page only, where the summary's two walks already are.
    */
   private async assertWithinBounds(
     sourceCtx: ContentContext,

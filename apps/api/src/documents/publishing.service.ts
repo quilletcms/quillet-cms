@@ -142,6 +142,10 @@ export type DryRun = {
  * failure reports has to point at an entry the caller actually sent. Without it
  * `documents.1` would mean "the second target after deduplication", which is a
  * position in a list only this service has ever seen.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
  */
 export type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number; version?: number }
 
@@ -1250,12 +1254,24 @@ type NeededTarget = {
   locale: string
 }
 
-/** The current version of a document in the batch, looked up by id. */
+/**
+ * The current version of a document in the batch, looked up by id.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
+ */
 export type VersionLookup = (
   id: Types.ObjectId,
 ) => Pick<DocumentVersion, 'number' | 'publishedAt'> | null
 
-/** What one document's decision is made from. */
+/**
+ * What one document's decision is made from.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
+ */
 export type TransitionState = {
   document: DocumentDocument
   now: Date
@@ -1272,6 +1288,10 @@ export type TransitionState = {
  * document whose live pointer moved goes into the batch a `content.published`
  * or `content.unpublished` row carries (§4.2), so only that branch has an item
  * to give, and the narrowing is what says so at the call site.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
  */
 export type Transition =
   | {

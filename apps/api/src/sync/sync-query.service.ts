@@ -165,6 +165,16 @@ export class SyncQueryService {
    * whether there is another page without a second count. The versions are one
    * `$in`, as they are for `remoteUnder`: a page is two range scans and two
    * `$in`s, whatever the subtree holds.
+   *
+   * A row with no current version is absent by §4.3 and is excluded **in the
+   * query**, not after it: dropped in the loop it would still have spent a
+   * slot of `limit + 1`, and a drop landing on the probe row would have ended
+   * the drain with rows left unread. What the loop can still drop is a
+   * `currentVersionId` pointing at a version that is gone — a corrupt row, not
+   * a state this codebase writes — and such a row makes this page short by
+   * one. That is accepted rather than over-fetched against: over-fetching
+   * would only move the boundary, and the honest repair for a dangling
+   * pointer is the migration's orphan warning, not a wider `limit`.
    */
   async headsUnder(
     ctx: ContentContext,
@@ -172,6 +182,7 @@ export class SyncQueryService {
     page: { after: ComparePosition | null; limit: number },
   ): Promise<HeadFacts[]> {
     const filter = this.scopeFilter(ctx, scope)
+    filter.currentVersionId = { $ne: null }
     if (page.after) {
       // The keyset: everything strictly after `(key, locale)` in the sort order
       // the report reads in. `$and` rather than merging into `filter`, which
@@ -220,8 +231,9 @@ export class SyncQueryService {
     const heads: HeadFacts[] = []
     for (const row of rows) {
       const version = row.currentVersionId ? byId.get(String(row.currentVersionId)) : undefined
-      // A row with no version at all is "absent" by §4.3's own definition: the
-      // same three cases `headsOf` folds into nothing.
+      // Only a dangling `currentVersionId` reaches here — the null case is in
+      // the filter above. Absent by §4.3's own definition either way, the same
+      // three cases `headsOf` folds into nothing.
       if (!version) continue
       heads.push({
         key: row.key,

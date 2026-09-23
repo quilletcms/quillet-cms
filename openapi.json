@@ -2795,7 +2795,7 @@
         },
         "responses": {
           "200": {
-            "description": "One page of the report, newest scope first, with a summary.",
+            "description": "One page of the report, in (key, locale) order, with a summary.",
             "content": {
               "application/json": {
                 "schema": {

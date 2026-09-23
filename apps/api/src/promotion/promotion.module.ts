@@ -10,7 +10,7 @@ import { SyncModule } from '../sync/sync.module'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { CloneService } from './clone.service'
 import { PromotionController } from './promotion.controller'
-import { CloneRateLimitGuard } from './promotion-rate-limit.guard'
+import { CloneRateLimitGuard, PromotionRateLimitGuard } from './promotion-rate-limit.guard'
 import { PromotionService } from './promotion.service'
 import { Promotion, PromotionSchema } from './schemas/promotion.schema'
 
@@ -51,7 +51,13 @@ import { Promotion, PromotionSchema } from './schemas/promotion.schema'
   // arrow its dependencies are on; `DocumentsModule` declares
   // `SchemasController` for the same reason.
   controllers: [PromotionController, EnvironmentsController],
-  providers: [PromotionService, CloneService, EnvironmentParamGuard, CloneRateLimitGuard],
+  providers: [
+    PromotionService,
+    CloneService,
+    EnvironmentParamGuard,
+    PromotionRateLimitGuard,
+    CloneRateLimitGuard,
+  ],
   exports: [MongooseModule],
 })
 export class PromotionModule {}

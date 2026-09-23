@@ -4385,7 +4385,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One page of the report, newest scope first, with a summary. */
+            /** @description One page of the report, in (key, locale) order, with a summary. */
             200: {
                 headers: {
                     [name: string]: unknown;
