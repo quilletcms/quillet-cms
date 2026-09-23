@@ -49,7 +49,7 @@ export const environmentDeletionSchema = z
       /** Keys bound to it that were still live and are now revoked. */
       keys: z.number().int().nonnegative(),
       /** Promotion and clone records that named it as their target. */
-      promotions: z.number(),
+      promotions: z.number().int().nonnegative(),
     }),
   })
   .meta({ description: 'What deleting an environment removed, as counts.' })
