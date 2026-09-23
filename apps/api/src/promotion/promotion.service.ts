@@ -1,7 +1,7 @@
-import { ForbiddenException, Injectable } from '@nestjs/common'
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
-import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
+import { Types, type ClientSession, type Connection, type Model, type QueryFilter } from 'mongoose'
 import { actorRef } from '../auth/actor'
 import { BaseMismatchException, type BaseConflict } from '../common/errors/base-mismatch'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
@@ -70,20 +70,26 @@ import {
   DUPLICATE_PROMOTION_ENTRY,
   MAX_SCOPE_DOCUMENTS,
   NO_SUCH_ENVIRONMENT,
+  NO_SUCH_PROMOTION,
   PROMOTION_BASE_MOVED,
   PROMOTION_RACE_LOST,
   SAME_ENVIRONMENT,
   type CompareInput,
   type PromoteInput,
+  type PromotionsQuery,
 } from './inputs'
 import { sourceContextOf } from './promotion-source'
 import { Promotion, type PromotionDocument } from './schemas/promotion.schema'
-import type {
-  CompareItemView,
-  CompareResponse,
-  CompareSummary,
-  PromoteResponse,
-  PromoteResultView,
+import {
+  toPromotionSummaryView,
+  toPromotionView,
+  type CompareItemView,
+  type CompareResponse,
+  type CompareSummary,
+  type PromoteResponse,
+  type PromoteResultView,
+  type PromotionPage,
+  type PromotionView,
 } from './views'
 
 /**
@@ -249,6 +255,59 @@ export class PromotionService {
         throw new WriteConflictException(PROMOTION_RACE_LOST)
       }
     }
+  }
+
+  /**
+   * The promotions **into** one environment, newest first (§7).
+   *
+   * Keyset on `_id` rather than an offset: an ObjectId is monotonic in time,
+   * so walking it descending is the same order as "newest first" and costs one
+   * index scan whatever page somebody is on. A cursor this API did not issue is
+   * a 422 with the compare's own sentence — the two are the same mistake.
+   */
+  async list(ctx: ContentContext, query: PromotionsQuery): Promise<PromotionPage> {
+    const filter: QueryFilter<PromotionDocument> = { toEnvId: ctx.environment._id }
+    if (query.cursor !== undefined) {
+      if (!Types.ObjectId.isValid(query.cursor)) {
+        throw new FieldValidationException({ cursor: BAD_CURSOR }, COULD_NOT_COMPARE)
+      }
+      filter._id = { $lt: new Types.ObjectId(query.cursor) }
+    }
+    const rows = await this.promotions
+      .find(filter)
+      .sort({ _id: -1 })
+      .limit(query.limit + 1)
+      // `entries` is the one field a listing must not carry: ten records with
+      // five hundred entries each would be a listing the size of the promotion.
+      .select({ entries: 0 })
+      .lean()
+      .exec()
+
+    const items = rows.slice(0, query.limit)
+    return {
+      items: items.map(toPromotionSummaryView),
+      nextCursor: rows.length > query.limit ? String(items.at(-1)?._id) : null,
+    }
+  }
+
+  /**
+   * One record, with its entries.
+   *
+   * Filtered on `toEnvId` as well as `_id`: a record belongs to the environment
+   * it promoted **into**, and asking for one on another environment's route is
+   * a 404 rather than a cross-environment read. An `id` that is not an ObjectId
+   * at all takes the same answer, because "there is no such record" is true of
+   * it too and a cast error would be a 500 about our internals.
+   */
+  async one(ctx: ContentContext, id: string): Promise<PromotionView> {
+    const row = Types.ObjectId.isValid(id)
+      ? await this.promotions
+          .findOne({ _id: new Types.ObjectId(id), toEnvId: ctx.environment._id })
+          .lean()
+          .exec()
+      : null
+    if (!row) throw new NotFoundException(NO_SUCH_PROMOTION)
+    return toPromotionView(row)
   }
 
   /**

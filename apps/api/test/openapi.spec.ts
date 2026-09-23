@@ -41,6 +41,8 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/documents/{key}',
   '/api/v1/projects/{project}/envs/{env}/preview-tokens',
   '/api/v1/projects/{project}/envs/{env}/promote',
+  '/api/v1/projects/{project}/envs/{env}/promotions',
+  '/api/v1/projects/{project}/envs/{env}/promotions/{id}',
   '/api/v1/projects/{project}/envs/{env}/publish',
   '/api/v1/projects/{project}/envs/{env}/publish-impact/{key}',
   '/api/v1/projects/{project}/envs/{env}/references/{key}',

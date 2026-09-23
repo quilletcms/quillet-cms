@@ -12,6 +12,9 @@ export const COULD_NOT_PROMOTE = 'Could not promote.'
 /** What a `from` naming no environment of this project is told. */
 export const NO_SUCH_ENVIRONMENT = 'No such environment.'
 
+/** What an `id` naming no record of this environment is told (§7). */
+export const NO_SUCH_PROMOTION = 'No such promotion.'
+
 /** What a `from` naming the target is told. */
 export const SAME_ENVIRONMENT = 'Choose a different environment to compare with.'
 
@@ -118,8 +121,14 @@ export const promotionsQuerySchema = z.strictObject({
     .min(1, `Ask for between 1 and ${MAX_PROMOTIONS_LIMIT} records.`)
     .max(MAX_PROMOTIONS_LIMIT, `Ask for between 1 and ${MAX_PROMOTIONS_LIMIT} records.`)
     .optional()
-    .default(DEFAULT_PROMOTIONS_LIMIT),
-  cursor: z.string().optional(),
+    .default(DEFAULT_PROMOTIONS_LIMIT)
+    .meta({
+      description: `How many records to return: 1 to ${MAX_PROMOTIONS_LIMIT}. Defaults to ${DEFAULT_PROMOTIONS_LIMIT}.`,
+    }),
+  cursor: z
+    .string()
+    .optional()
+    .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
 })
 
 export type PromotionsQuery = z.infer<typeof promotionsQuerySchema>

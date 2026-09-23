@@ -24,7 +24,12 @@ import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
-import { compareResponseSchema, promoteResponseSchema } from '../src/promotion/views.schema'
+import {
+  compareResponseSchema,
+  promoteResponseSchema,
+  promotionPageSchema,
+  promotionViewSchema,
+} from '../src/promotion/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
@@ -330,7 +335,7 @@ describe('the documented response shapes', () => {
     expectMatches(diffResponseSchema, compared.body)
   })
 
-  it('answers compare and promote as their views describe', async () => {
+  it('answers compare, promote and the trail as their views describe', async () => {
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${project.slug}/environments`)
       .set('Cookie', owner.cookie)
@@ -360,6 +365,18 @@ describe('the documented response shapes', () => {
     expect(applied.status).toBe(200)
     expect(applied.body.results.length).toBeGreaterThan(0)
     expectMatches(promoteResponseSchema, applied.body)
+
+    const trail = await promoting.list()
+    expect(trail.status).toBe(200)
+    // The record that was just written: a page with `items: []` would check
+    // half the shape.
+    expect(trail.body.items.length).toBeGreaterThan(0)
+    expectMatches(promotionPageSchema, trail.body)
+
+    const record = await promoting.one(applied.body.promotion)
+    expect(record.status).toBe(200)
+    expect(record.body.entries.length).toBeGreaterThan(0)
+    expectMatches(promotionViewSchema, record.body)
   })
 
   it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {
