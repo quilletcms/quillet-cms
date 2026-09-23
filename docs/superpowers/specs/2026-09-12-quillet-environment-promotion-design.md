@@ -417,7 +417,7 @@ The table scrolls inside its own container; the page never scrolls horizontally,
 - **Environment-bound keys** may not compare or promote: both read an environment the key is not bound to, and v1 §4.7 refuses that on every other route. `EnvironmentParamGuard` already answers 403 `This key is bound to another environment.` when the target is not its own; a key bound to the target is refused on the body's `from` with 403 `This key is bound to main and cannot read staging.` before anything is read — `PromotionService.assertMayReadSource`, raised as the plain `forbidden` envelope rather than a field-scoped one, because the only 403 that carries fields is a batch's `batch_forbidden`.
 - **Folder policy** (`syncSource`) is enforced in the target for every write and deletion, as for a push (§5.2 step 3).
 - **Bounds:** `entries` ≤ 500 and one transaction per call; compare `limit` ≤ 500 and a scope of at most 20 000 documents per side; a clone of at most 20 000 documents in chunks of 500; `scope` ≤ 50 entries of ≤ 64 locales; `message` ≤ 500 characters; the promotions listing ≤ 50. `JSON_BODY_LIMIT` bounds the request as today.
-- **Rate limit.** `RateLimitGuard.with(...)` on compare, promote and clone — and on the create route **only when `cloneFrom` is present**, read off the same field the handler branches on, because creating an empty environment writes one row and has never been limited — one budget per actor (`user:<id>` or `key:<keyId>`) across the three: `PROMOTION_RATE_LIMIT` (default 60) per `PROMOTION_RATE_LIMIT_WINDOW_MS` (default 60 000), added to `config.schema.ts`, `.env.example`, `turbo.json`'s `globalPassThroughEnv`, the README's Configuration table and the chart's `config`. Sixty a minute lets the dashboard drain a 20 000-document report (40 pages) and promote it (40 chunks) in one sitting, and stops a key from turning promote into a write loop. Over it is 429 `rate_limited`; a Redis failure is 503 `rate_limit_unavailable`, failing closed as every limiter does.
+- **Rate limit.** `RateLimitGuard.with(...)` on compare, promote and clone — and on the create route **only when `cloneFrom` is present**, read off the same field the handler branches on, because creating an empty environment writes one row and has never been limited — one budget per actor (`user:<id>` or `key:<keyId>`) across the three: `PROMOTION_RATE_LIMIT` (default 100) per `PROMOTION_RATE_LIMIT_WINDOW_MS` (default 60 000), added to `config.schema.ts`, `.env.example`, `turbo.json`'s `globalPassThroughEnv`, the README's Configuration table and the chart's `config`. A hundred a minute lets the dashboard drain a 20 000-document report (40 pages of 500 rows, which is what `useCompare` asks for) and promote it (40 chunks of 500 entries) in one sitting, with the remaining twenty as headroom for a clone, the audit trail and one retry, and stops a key from turning promote into a write loop. Over it is 429 `rate_limited`; a Redis failure is 503 `rate_limit_unavailable`, failing closed as every limiter does.
 - **Every response carries `x-request-id`**, as every response already does through `request-id.middleware.ts`; the promotion record does not store it — the log line does, and a record's `_id` is what a log line names.
 - **Nothing new on delivery.** No route reads across environments on `/d/v1`; a promotion is a management write and delivery learns of it through the same `PUBLISH_CHANGED` a publish raises.
 - **The source is read, never written.** `PromotionService` holds the source environment in a context it only ever passes to reads — `headsUnder` and the version `$in` for a compare, `DocumentsService.sourceHeadsOf` and `EnvironmentsService.existsInSession` inside a promotion's transaction; no `writeInSession` or `removeInSession` is ever called with it. The e2e suite proves the source's rows and versions are unchanged before and after a promotion.
@@ -913,6 +913,31 @@ that pair calls the key `changed` although nobody touched it. This is not new
 and it is not promotion's: saving and publishing in the target by hand today
 has exactly the same effect. It is recorded because promotion is the first
 screen that shows somebody a diff of the result.
+
+### R30 — The drain asks for whole pages, and a page that fails keeps the ones that landed
+
+§9.3 drains the report, and §10 sizes the budget from **forty** pages of five
+hundred rows. The dashboard therefore sends `limit: 500` rather than letting
+the route's default of two hundred decide: a drain that quietly paged at two
+hundred would be a hundred requests against a budget that was arithmetic about
+forty, and the two sentences would have been describing different software.
+
+The other half of the same ruling: a page that is refused — a 429 most of all —
+does **not** take the pages before it off the screen. Two pages of a real
+comparison are worth more than a screen that says only what went wrong, and the
+report a person is reading is not made untrue by a fortieth page that did not
+arrive. The refusal is a banner over the table carrying the API's own sentence
+and a Try again; `ErrorState` is for a drain with nothing behind it. This is the
+same rule §9.2's refused re-compare already follows.
+
+### R31 — The audit trail is refetched once a run is over, not once a chunk
+
+Recent promotions (§9.7) is mounted beside the table for the whole of a
+promotion, so invalidating it from the promote mutation would refetch it once
+per chunk — forty times for the forty-chunk run §10's budget is sized for, and a
+second unit of that budget spent for every chunk. The trail is asked for once
+instead, when the run ends: after the last chunk, or after the one that stopped
+it, because the chunks before a refusal committed and are on the trail too.
 
 ### Not changed by this re-validation
 

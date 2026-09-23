@@ -2187,10 +2187,12 @@ curl -s ".../projects/handbook/envs/prod/versions/guides/intro?locale=en-US" -u 
 ```
 
 Compare, promote and clone share **one rate-limit budget per actor**:
-`PROMOTION_RATE_LIMIT` per `PROMOTION_RATE_LIMIT_WINDOW_MS`, sixty a minute by
-default — enough to drain and promote a 20 000-document report in one sitting.
-A key bound to a single environment may do none of the three: both halves read
-an environment it is not bound to.
+`PROMOTION_RATE_LIMIT` per `PROMOTION_RATE_LIMIT_WINDOW_MS`, a hundred a minute
+by default. That is the arithmetic of the largest thing the feature does — the
+20 000 documents a scope may cover are forty pages of 500 rows to drain and
+forty chunks of 500 entries to promote — with the rest as headroom for a clone,
+the audit trail and one retry. A key bound to a single environment may do none
+of the three: both halves read an environment it is not bound to.
 
 ### In the dashboard
 
@@ -2517,28 +2519,28 @@ with all of the offending names listed, rather than failing on the first
 request. [`.env.example`](.env.example) is the authoritative list — a test keeps
 the two in step.
 
-| Variable                                | Default | What it does                                                                                                                                             |
-| --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                 |
-| `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
-| `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
-| `REDIS_KEY_PREFIX`                      | `q:`    | What every Redis key begins with. Change it only to share one Redis between installations that must not see each other.                                  |
-| `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
-| `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
-| `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
-| `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
-| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                              |
-| `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                   |
-| `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                       |
-| `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
-| `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                     |
-| `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
-| `PROMOTION_RATE_LIMIT`                  | `60`    | Compares, promotions and clones per actor per window — one budget across the three, counted per person or per key.                                       |
-| `PROMOTION_RATE_LIMIT_WINDOW_MS`        | `60000` | Length of that window.                                                                                                                                   |
-| `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
-| `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
-| `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                             |
-| `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
+| Variable                                | Default | What it does                                                                                                                                                                               |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                                                   |
+| `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                                                              |
+| `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                                                             |
+| `REDIS_KEY_PREFIX`                      | `q:`    | What every Redis key begins with. Change it only to share one Redis between installations that must not see each other.                                                                    |
+| `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                                                   |
+| `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                                                        |
+| `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                                                    |
+| `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                                                  |
+| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                                                                |
+| `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                                                     |
+| `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                                                         |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                                                     |
+| `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                                                       |
+| `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                                                     |
+| `PROMOTION_RATE_LIMIT`                  | `100`   | Compares, promotions and clones per actor per window — one budget across the three, counted per person or per key. A 20 000-document report is 40 pages to drain and 40 chunks to promote. |
+| `PROMOTION_RATE_LIMIT_WINDOW_MS`        | `60000` | Length of that window.                                                                                                                                                                     |
+| `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                                                            |
+| `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                                                               |
+| `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                                                               |
+| `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes.                                   |
 
 Signing in has a group of its own. Each provider sits behind a switch, and its
 three variables are read only while the switch is `on` — so
