@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -126,5 +127,45 @@ describe('ConfirmDialog', () => {
     release()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(onConfirm).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * A dialog a parent owns is opened without Radix ever hearing about it, and
+   * the screens that do this keep it mounted between attempts — so the guard
+   * that stops a double-click has to be released by the dialog opening rather
+   * than by the event that happened to open it.
+   */
+  it('confirms again when a parent-controlled dialog is reopened', async () => {
+    const onConfirm = vi.fn()
+
+    function Parent() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Delete</Button>
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Delete this API key?"
+            confirmLabel="Delete key"
+            target="Production deploy key"
+            onConfirm={onConfirm}
+            destructive
+          />
+        </>
+      )
+    }
+    render(<Parent />)
+
+    await open()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete key' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+
+    // The second attempt: the same mounted dialog, opened by the parent again.
+    await open()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete key' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onConfirm).toHaveBeenCalledTimes(2)
   })
 })

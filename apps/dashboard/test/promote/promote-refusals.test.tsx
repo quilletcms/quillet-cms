@@ -188,4 +188,52 @@ describe('the refusals a promotion can land on', () => {
     expect(await screen.findByText(copy.promote.tooManyPromotions)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: copy.promote.retry })).toBeInTheDocument()
   })
+
+  /**
+   * The confirmation stays mounted between attempts, so a second promotion
+   * goes through a dialog that has already confirmed once. It has to send.
+   */
+  it('really sends the second attempt after a 429 is retried', async () => {
+    let sent = 0
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/promote', async ({ request }) => {
+        sent += 1
+        if (sent === 1) {
+          return HttpResponse.json(
+            { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+            { status: 429 },
+          )
+        }
+        const body = (await request.json()) as { entries: { key: string; locale: string }[] }
+        return HttpResponse.json({
+          promotion: 'pr9',
+          results: body.entries.map((entry) => ({
+            key: entry.key,
+            locale: entry.locale,
+            status: 'updated',
+            version: 2,
+            publishStatus: null,
+          })),
+        })
+      }),
+    )
+    await compare()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Select' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Select all changed' }))
+    await promote(2)
+    await screen.findByText(copy.promote.tooManyPromotions)
+    expect(sent).toBe(1)
+
+    await userEvent.click(
+      within(screen.getByTestId('promote-refusal')).getByRole('button', {
+        name: copy.promote.retry,
+      }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: copy.promote.confirm }))
+
+    expect(await screen.findByText(copy.promote.promotedInto(2, 'main'))).toBeInTheDocument()
+    expect(sent).toBe(2)
+  })
 })
