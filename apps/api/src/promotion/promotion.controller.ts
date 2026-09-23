@@ -8,7 +8,7 @@ import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
-import { RequireScope } from '../projects/guards/require-scope.decorator'
+import { assertScope, RequireScope } from '../projects/guards/require-scope.decorator'
 import {
   compareSchema,
   COULD_NOT_COMPARE,
@@ -77,8 +77,10 @@ export class PromotionController {
       'Copies the named documents from `from` into this environment in one ' +
       'transaction: the source’s current head becomes a new draft here, a key the ' +
       'source no longer has is deleted here, and `publish: true` makes them live in ' +
-      'the same transaction. Every entry is guarded by the target head the caller ' +
-      'last saw. Nothing is applied on any refusal.',
+      'the same transaction — which needs `content:publish` as well, and measures ' +
+      'every body against this environment’s **published** schemas. Every entry is ' +
+      'guarded by the target head the caller last saw. Nothing is applied on any ' +
+      'refusal.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: promoteSchema,
@@ -97,9 +99,12 @@ export class PromotionController {
     ],
   })
   async promote(@Req() req: Request, @Body() body: unknown): Promise<PromoteResponse> {
-    return this.promotion.promote(
-      contextOf(req),
-      parseInput(promoteSchema, body, COULD_NOT_PROMOTE),
-    )
+    const input = parseInput(promoteSchema, body, COULD_NOT_PROMOTE)
+    // Before the service is called and before a row of either environment is
+    // read: a key holding `content:write` alone may promote drafts and may not
+    // publish them (§5.5). `RequireScope` takes the scopes a route always
+    // needs, and this one is needed only when the body asks for it.
+    if (input.publish) assertScope(req, 'content:publish')
+    return this.promotion.promote(contextOf(req), input)
   }
 }
