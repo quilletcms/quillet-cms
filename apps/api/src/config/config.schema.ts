@@ -45,8 +45,10 @@ export const WEBHOOK_RATE_LIMIT_DEFAULT = 60
  * A hundred is the arithmetic of the largest thing this feature does: the
  * 20 000 documents a scope may cover are **forty** pages of five hundred rows
  * to drain and **forty** chunks of five hundred entries to promote, and the
- * twenty left over are the headroom that clone, the audit trail and one retry
- * come out of. Sixty was the number before the dashboard asked for whole pages.
+ * twenty left over are the headroom that clone, the audit trail and part of a
+ * retry come out of — a Try again re-drains the whole report by design, so it
+ * is never one request. Sixty was the number before the dashboard asked for
+ * whole pages.
  */
 export const PROMOTION_RATE_LIMIT_DEFAULT = 100
 export const PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000

@@ -297,6 +297,13 @@ export interface PromotionRunInput {
   publish: boolean
   /** The version message, or nothing for the API's own `Promoted from <from>`. */
   message?: string
+  /**
+   * The project's default locale (`project.defaultLocale`), so a key's chunk
+   * boundary can put it first — see `byKey`. Optional only because a caller
+   * with no project to hand (a test, say) still gets a legal, stable order:
+   * lexicographic within the key, as if no locale were ever the default.
+   */
+  defaultLocale?: string
 }
 
 export interface PromotionRun {
@@ -345,14 +352,44 @@ function writeGroup(entry: PromoteEntry): number {
 }
 
 /**
- * §5.2's write order: `_index`, then `_schemas/`, then the rest, and
- * `(key, locale)` ascending by code unit within each — the order §4.2 pages
- * the report in.
+ * A `PromoteEntry` with what `byKey` needs to sort it, computed once rather
+ * than in the comparator: `isIndexKey`/`isSchemaKey` walk the key, and a
+ * comparator runs on the order of `n log n`, not `n`.
  */
-function byKey(a: PromoteEntry, b: PromoteEntry): number {
-  const group = writeGroup(a) - writeGroup(b)
+interface DecoratedEntry extends PromoteEntry {
+  group: number
+  isDefault: boolean
+}
+
+function decorate(entry: PromoteEntry, defaultLocale: string | undefined): DecoratedEntry {
+  return { ...entry, group: writeGroup(entry), isDefault: entry.locale === defaultLocale }
+}
+
+/**
+ * §5.2's write order: `_index`, then `_schemas/`, then the rest — and, within
+ * one key, the project's default locale first, then the rest ascending by
+ * code unit.
+ *
+ * The default locale matters here and not only inside one call: the API's own
+ * `promotionOrder` (§5.2 step 5) already puts a key's default-locale entry
+ * before its translations, but only among the entries of the *transaction it
+ * is given* — a chunk boundary is a transaction boundary, and a 500-entry
+ * chunk cut mid-key by lexicographic locale order (`de-DE` before `en-US`)
+ * sends the translation in an earlier chunk than the default it falls back
+ * to, which `promotionOrder` never sees both sides of to repair. Sorting the
+ * whole selection default-first within each key, before it is divided, is
+ * what keeps a key's default-locale entry in the same chunk as its
+ * translations or an earlier one — never later.
+ *
+ * `isDefault` is undecided (`false`) for every entry when nobody handed this
+ * a `defaultLocale` — see `PromotionRunInput` — which falls back to plain
+ * lexicographic order within the key, same as before this rule existed.
+ */
+function byKey(a: DecoratedEntry, b: DecoratedEntry): number {
+  const group = a.group - b.group
   if (group !== 0) return group
   if (a.key !== b.key) return a.key < b.key ? -1 : 1
+  if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
   if (a.locale === b.locale) return 0
   return a.locale < b.locale ? -1 : 1
 }
@@ -409,7 +446,7 @@ export function usePromotionRun(slug: string, env: string): PromotionRun {
     ...run,
     reset: () => setRun(IDLE),
     run: async (input: PromotionRunInput) => {
-      const entries = [...input.entries].sort(byKey)
+      const entries = input.entries.map((entry) => decorate(entry, input.defaultLocale)).sort(byKey)
       const chunks: PromoteEntry[][] = []
       for (let at = 0; at < entries.length; at += MAX_BATCH_ENTRIES) {
         chunks.push(entries.slice(at, at + MAX_BATCH_ENTRIES))

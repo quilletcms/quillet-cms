@@ -2377,8 +2377,10 @@ test.describe('the clone dialog', () => {
 
     // The API's own sentence, under the field it names: a key somebody else
     // already took is the refusal §9.8 is about, and it reaches the browser
-    // only because `global-setup.ts` now empties the database instead of
-    // dropping it — the unique index the API detects this with survives.
+    // because `CloneService.keyIsTaken` checks for it before anything is
+    // copied — the unique index behind that check is only the backstop for
+    // two clones racing on one key, which is what `global-setup.ts` emptying
+    // the database instead of dropping it now keeps in place for this test.
     await dialog.getByLabel('Key').fill('staging')
     await dialog.getByRole('button', { name: 'Clone environment' }).click()
     await expect(

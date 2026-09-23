@@ -354,6 +354,7 @@ function PromotePage() {
             })),
             publish,
             message,
+            defaultLocale: project.defaultLocale,
           })
         }}
       />

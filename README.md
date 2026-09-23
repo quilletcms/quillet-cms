@@ -2190,9 +2190,11 @@ Compare, promote and clone share **one rate-limit budget per actor**:
 `PROMOTION_RATE_LIMIT` per `PROMOTION_RATE_LIMIT_WINDOW_MS`, a hundred a minute
 by default. That is the arithmetic of the largest thing the feature does — the
 20 000 documents a scope may cover are forty pages of 500 rows to drain and
-forty chunks of 500 entries to promote — with the rest as headroom for a clone,
-the audit trail and one retry. A key bound to a single environment may do none
-of the three: both halves read an environment it is not bound to.
+forty chunks of 500 entries to promote — with the rest as headroom for a
+clone, the audit trail and part of a retry (a Try again re-drains the whole
+report by design, so it is never one request). A key bound to a single
+environment may do none of the three: both halves read an environment it is
+not bound to.
 
 ### In the dashboard
 
