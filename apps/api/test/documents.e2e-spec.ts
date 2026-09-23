@@ -171,6 +171,7 @@ describe('documents', () => {
         'createdBy',
         'message',
         'number',
+        'promotedFrom',
         'publishedAt',
         'unpublishedAt',
       ])
@@ -1366,5 +1367,19 @@ describe('documents', () => {
       expect(titled.body.version).toBe(1)
       expect(titled.body.contentHash).toBe(first.body.contentHash)
     })
+  })
+
+  it('reports no promotion origin on a version an ordinary save wrote', async () => {
+    const fx = await fixture()
+    await fx.api
+      .put('landing/hero', 'en-US', { type: 'json', content: { headline: 'One' } })
+      .expect(200)
+
+    const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
+
+    expect(versions.body.items).toHaveLength(1)
+    // Additive and `null` by absence: every version written before this field
+    // existed reads the same as one a save writes today.
+    expect(versions.body.items[0].promotedFrom).toBeNull()
   })
 })

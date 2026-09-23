@@ -18,6 +18,7 @@ import {
 } from '../environments/schemas/environment.schema'
 import { KeysController } from '../keys/keys.controller'
 import { KeysModule } from '../keys/keys.module'
+import { PromotionModule } from '../promotion/promotion.module'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
@@ -52,6 +53,10 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     // outbox, and `EnvironmentDeletionService`, which raises
     // `environment.deleted`. The core module imports nothing back.
     WebhooksCoreModule,
+    // For the `Promotion` model: `EnvironmentDeletionService` drops the records
+    // of a promotion into the environment it removes (R11), inside that
+    // deletion's own transaction.
+    PromotionModule,
     MongooseModule.forFeature([
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },

@@ -41,7 +41,17 @@ export type EnvironmentDetailView = EnvironmentView & EnvironmentCounts
  * What a deletion removed. `documents` counts every row — soft-deleted ones
  * and folder `_index` metadata included — so it can exceed `EnvironmentCounts`.
  */
-export type DeletedCounts = { documents: number; versions: number; keys: number }
+export type DeletedCounts = {
+  documents: number
+  versions: number
+  keys: number
+  /**
+   * Promotion and clone records written **into** this environment (R11). A
+   * record of a promotion *out of* it is kept: `fromKey` is a string, so it
+   * still answers "from staging" once staging is gone.
+   */
+  promotions: number
+}
 
 export type EnvironmentDeletion = { deleted: DeletedCounts }
 

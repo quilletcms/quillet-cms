@@ -10,6 +10,7 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { ApiKey, type ApiKeyDocument } from '../keys/schemas/api-key.schema'
+import { Promotion, type PromotionDocument } from '../promotion/schemas/promotion.schema'
 import { WebhooksOutbox } from '../webhooks/outbox'
 import { ENVIRONMENT_DELETED, type EnvironmentDeletedEvent } from './environments.events'
 import { Environment, type EnvironmentDocument } from './schemas/environment.schema'
@@ -43,6 +44,7 @@ export class EnvironmentDeletionService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     @InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>,
+    @InjectModel(Promotion.name) private readonly promotions: Model<PromotionDocument>,
     private readonly events: EventEmitter2,
     private readonly outbox: WebhooksOutbox,
   ) {}
@@ -108,6 +110,17 @@ export class EnvironmentDeletionService {
       await session.withTransaction(async () => {
         const documents = await this.documents.deleteMany(scope, { session })
         const versions = await this.versions.deleteMany(scope, { session })
+        // Records of a promotion **into** this environment are records of
+        // content that no longer exists, so those go (R11) — in the same
+        // transaction that takes the environment, so a refused delete leaves
+        // the audit trail whole. A record of a promotion **out of** it is
+        // kept: its source is gone, but `fromKey` is stored as a string and
+        // the audit routes render it without a lookup, so it still answers
+        // "from staging" after staging is gone.
+        const promotions = await this.promotions.deleteMany(
+          { toEnvId: environment._id },
+          { session },
+        )
         const keys = await this.keys.updateMany(
           { ...scope, revokedAt: null },
           { $set: { revokedAt: new Date() } },
@@ -138,6 +151,7 @@ export class EnvironmentDeletionService {
           documents: documents.deletedCount,
           versions: versions.deletedCount,
           keys: keys.modifiedCount,
+          promotions: promotions.deletedCount,
         }
       })
     } finally {

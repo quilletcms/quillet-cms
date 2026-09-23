@@ -97,6 +97,11 @@ export const documentVersionViewSchema = z
     createdAt: isoDateTime,
     publishedAt: nullableIsoDateTime,
     unpublishedAt: nullableIsoDateTime,
+    /** Where this version was copied from, or `null` for one a save wrote. */
+    promotedFrom: z
+      .strictObject({ env: z.string(), version: z.number(), kind: z.enum(['promote', 'clone']) })
+      .nullable()
+      .meta({ description: 'The environment, version and kind this was promoted or cloned from.' }),
     /** Present only when the request asked for it with `bodies=1`. */
     content: content.optional(),
   })
