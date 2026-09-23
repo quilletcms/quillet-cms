@@ -22,7 +22,6 @@ import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
   brokenSchema,
   isSchemaKey,
-  noSuchSchema,
   SCHEMA_HAS_NO_SCHEMA,
   SCHEMA_NEEDS_JSON,
   schemaNameOf,
@@ -111,8 +110,10 @@ import {
   assertSingletonKey,
   COULD_NOT_SAVE,
   NO_SUCH_DOCUMENT,
+  NoSuchSchemaException,
   parseRequestKey,
   resolveLocale,
+  TypeConflictException,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
 import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
@@ -714,12 +715,7 @@ export class DocumentsService {
     // Before the hash: changing a document's type is not something we do, so
     // there is nothing else to check.
     if (document && document.type !== input.type) {
-      throw new FieldValidationException(
-        {
-          type: `This document is ${document.type}. Delete it and create a new one to change its type.`,
-        },
-        COULD_NOT_SAVE,
-      )
+      throw new TypeConflictException(document.type, COULD_NOT_SAVE)
     }
 
     // Before anything is written and after the key has been settled: two
@@ -1102,7 +1098,7 @@ export class DocumentsService {
       throw new FieldValidationException({ schema: SCHEMA_NEEDS_JSON }, COULD_NOT_SAVE)
     }
     if (!(await this.schemas.namesIn(ctx, session, cache)).has(name)) {
-      throw new FieldValidationException({ schema: noSuchSchema(name) }, COULD_NOT_SAVE)
+      throw new NoSuchSchemaException(name, COULD_NOT_SAVE)
     }
   }
 
@@ -1645,10 +1641,7 @@ export class DocumentsService {
       // refused by `assertSchemaBindable` before this runs. The strays are not
       // reported alongside: nothing measured the body, so a group is a guess.
       case 'missing':
-        throw new FieldValidationException(
-          { schema: noSuchSchema(effectiveSchema) },
-          COULD_NOT_SAVE,
-        )
+        throw new NoSuchSchemaException(effectiveSchema, COULD_NOT_SAVE)
       case 'broken':
         throw new FieldValidationException(
           { schema: brokenSchema(effectiveSchema) },
