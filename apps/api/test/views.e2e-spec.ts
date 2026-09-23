@@ -25,6 +25,12 @@ import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { previewTokenViewSchema } from '../src/preview/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
+import {
+  compareResponseSchema,
+  promoteResponseSchema,
+  promotionPageSchema,
+  promotionViewSchema,
+} from '../src/promotion/views.schema'
 import { searchReindexViewSchema } from '../src/search/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
@@ -42,6 +48,7 @@ import {
   delivery,
   docs,
   previewTokens,
+  promotion,
   registerAndLogin,
   sync,
   webhooks,
@@ -326,6 +333,50 @@ describe('the documented response shapes', () => {
     })
     expect(compared.status).toBe(200)
     expectMatches(diffResponseSchema, compared.body)
+  })
+
+  it('answers compare, promote and the trail as their views describe', async () => {
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', owner.cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+
+    const report = await promotion(app, owner.cookie, project.slug, 'prod').compare({
+      from: 'staging',
+      scope: [{ prefix: 'docs/' }],
+    })
+    expect(report.status).toBe(200)
+    // Every row this project holds in `prod` and `staging` does not: a page
+    // with `items: []` would check half the shape.
+    expect(report.body.items.length).toBeGreaterThan(0)
+    expectMatches(compareResponseSchema, report.body)
+
+    // A key of its own, so promoting it leaves every other case's fixtures
+    // exactly where they were.
+    const promoting = promotion(app, owner.cookie, project.slug, 'prod')
+    await docs(app, owner.cookie, project.slug, 'staging')
+      .put('docs/promoted/hello', 'en-US', { type: 'md', content: '# Hello' })
+      .expect(200)
+    const applied = await promoting.promote({
+      from: 'staging',
+      entries: [{ key: 'docs/promoted/hello', locale: 'en-US' }],
+    })
+    expect(applied.status).toBe(200)
+    expect(applied.body.results.length).toBeGreaterThan(0)
+    expectMatches(promoteResponseSchema, applied.body)
+
+    const trail = await promoting.list()
+    expect(trail.status).toBe(200)
+    // The record that was just written: a page with `items: []` would check
+    // half the shape.
+    expect(trail.body.items.length).toBeGreaterThan(0)
+    expectMatches(promotionPageSchema, trail.body)
+
+    const record = await promoting.one(applied.body.promotion)
+    expect(record.status).toBe(200)
+    expect(record.body.entries.length).toBeGreaterThan(0)
+    expectMatches(promotionViewSchema, record.body)
   })
 
   it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {

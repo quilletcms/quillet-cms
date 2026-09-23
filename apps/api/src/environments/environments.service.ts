@@ -56,6 +56,18 @@ export class EnvironmentsService {
     return found
   }
 
+  /**
+   * Whether an environment is still there, read in a caller's session.
+   *
+   * A promotion asks it inside its transaction: one deleted between the guard
+   * and the commit would otherwise read as "the source holds nothing" and turn
+   * every entry of the call into a deletion (§8.8).
+   */
+  async existsInSession(session: ClientSession, id: Types.ObjectId): Promise<boolean> {
+    const found = await this.environments.exists({ _id: id }).session(session).exec()
+    return found !== null
+  }
+
   /** Every environment in a project, the default first and the rest by key. */
   async list(projectId: string): Promise<EnvironmentDocument[]> {
     return this.environments
@@ -115,18 +127,11 @@ export class EnvironmentsService {
       // A transaction, so the environment and its webhook row commit together
       // (§5) — and a duplicate key aborts both, which is what the 422 means.
       await session.withTransaction(async () => {
-        const [environment] = await this.environments.create(
-          [{ projectId: new Types.ObjectId(projectId), key, name, isDefault: false }],
-          { session },
-        )
-        await this.outbox.enqueue(session, {
-          projectId: environment.projectId,
-          envId: environment._id,
-          type: 'environment.created',
-          occurredAt: environment.createdAt,
-          data: { environment: { key: environment.key, name: environment.name } },
+        created = await this.createInSession(session, {
+          projectId: new Types.ObjectId(projectId),
+          key,
+          name,
         })
-        created = environment
       })
       if (!created) throw new Error('The environment transaction committed nothing.')
       this.outbox.wake()
@@ -142,6 +147,42 @@ export class EnvironmentsService {
     } finally {
       await session.endSession()
     }
+  }
+
+  /**
+   * The row and the `environment.created` webhook row, in a caller's session.
+   *
+   * Extracted so the clone commits its environment through the same two writes
+   * this route does (§6): a cloned environment is created the way any
+   * environment is, and a second copy of this pair is how one of them would
+   * come to raise the event and the other not. `_id` is the caller's when it
+   * has one — a clone writes every content row under an id minted before the
+   * first chunk, and the environment row has to carry that very id.
+   */
+  async createInSession(
+    session: ClientSession,
+    input: { _id?: Types.ObjectId; projectId: Types.ObjectId; key: string; name: string },
+  ): Promise<EnvironmentDocument> {
+    const [environment] = await this.environments.create(
+      [
+        {
+          ...(input._id ? { _id: input._id } : {}),
+          projectId: input.projectId,
+          key: input.key,
+          name: input.name,
+          isDefault: false,
+        },
+      ],
+      { session },
+    )
+    await this.outbox.enqueue(session, {
+      projectId: environment.projectId,
+      envId: environment._id,
+      type: 'environment.created',
+      occurredAt: environment.createdAt,
+      data: { environment: { key: environment.key, name: environment.name } },
+    })
+    return environment
   }
 
   /**

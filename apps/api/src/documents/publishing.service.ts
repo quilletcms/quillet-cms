@@ -142,8 +142,64 @@ export type DryRun = {
  * failure reports has to point at an entry the caller actually sent. Without it
  * `documents.1` would mean "the second target after deduplication", which is a
  * position in a list only this service has ever seen.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
  */
-type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number; version?: number }
+export type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number; version?: number }
+
+/**
+ * Where a refusal about the *n*-th target of a batch is reported.
+ *
+ * A publish keys its 422 under `documents.N`, which is the request field it
+ * read its batch from; a promotion running the same publish inside its own
+ * transaction keys it under `entries.N`, which is the field *its* caller sent
+ * (§5.5). The index handed over is already the entry of the request, resolved
+ * back through deduplication.
+ */
+export type FieldAt = (index: number) => string
+
+/** What a publish keys its refusals under when nobody says otherwise. */
+const documentsAt: FieldAt = (index) => `documents.${index}`
+
+/**
+ * What one publish or unpublish did inside a caller's transaction.
+ *
+ * Every side effect handed back rather than performed: the events, because they
+ * must be raised *after* the commit and this runs inside it, and the outbox
+ * items, because whose row they belong to depends on the caller — a publish
+ * batch is one `content.published` delivery, and a promotion that both revives
+ * and publishes is one delivery holding both (R1, R2).
+ */
+export type PublishInSessionResult = {
+  results: PublishResult[]
+  changed: PublishChangedEvent[]
+  schemas: SchemaChangedEvent[]
+  items: ContentItem[]
+  schemaItems: { name: string; version: number | null }[]
+}
+
+/**
+ * The three arguments that make a batch a publish rather than an unpublish.
+ *
+ * Handed out by an accessor rather than written as two free functions, because
+ * that is what the code makes true: `decide` reaches for `this.versions`,
+ * `this.documents`, `this.stateOf` and `this.refuseDangling`, and both of them
+ * close over the `ctx` whose environment a refusal names. Freeing them would
+ * mean passing the service and the context back in as parameters, which is the
+ * same closure written out longhand and one more thing to keep in step.
+ */
+export type PublishBatchArgs = {
+  type: Extract<SubscribableEvent, 'content.published'>
+  decide: (state: TransitionState) => Transition
+  check: (
+    documents: DocumentDocument[],
+    resolved: ResolvedTarget[],
+    session: ClientSession,
+    versionOf: VersionLookup,
+  ) => Promise<void>
+}
 
 /**
  * Moving the pointer that decides what delivery serves.
@@ -178,12 +234,27 @@ export class PublishingService {
    * opens, and "what was live at T" has one answer for the whole set.
    */
   async publish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
-    return this.apply(
-      ctx,
-      targets,
-      COULD_NOT_PUBLISH,
-      'content.published',
-      (state) => {
+    const { type, decide, check } = this.publishBatchArgs(ctx, COULD_NOT_PUBLISH)
+    return this.apply(ctx, targets, COULD_NOT_PUBLISH, type, decide, check)
+  }
+
+  /**
+   * The publish rules, for a caller that runs them itself.
+   *
+   * Public so a promotion publishing inside its own transaction passes the
+   * *same* decision and the *same* check to `publishInSession` rather than a
+   * second reading of §5.5 that could drift from this one. `message` is the
+   * heading a mid-batch 422 carries and `at` is where it keys its fields, which
+   * are the only two things a promotion says differently.
+   */
+  publishBatchArgs(
+    ctx: ContentContext,
+    message: string,
+    at: FieldAt = documentsAt,
+  ): PublishBatchArgs {
+    return {
+      type: 'content.published',
+      decide: (state) => {
         const { document, now, session } = state
         const current = document.currentVersionId
         // A document exists before its first version only if a write failed
@@ -241,12 +312,15 @@ export class PublishingService {
       },
       // The two things a publish checks that an unpublish does not: that each
       // entry naming a version still names the current draft, and that content
-      // about to be served matches the schema that will be serving it.
-      async (documents, resolved, session, versionOf) => {
+      // about to be served matches the schema that will be serving it. The
+      // first is a no-op for a caller whose targets carry no `version` — a
+      // promotion's never do — and comes along because both callers run the
+      // same check rather than two readings of it.
+      check: async (documents, resolved, session, versionOf) => {
         assertReviewedVersions(documents, resolved, versionOf)
-        await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH)
+        await this.assertPublishable(ctx, documents, resolved, session, message, at)
       },
-    )
+    }
   }
 
   /**
@@ -334,7 +408,15 @@ export class PublishingService {
         // 422 and has nothing to link from.
         const report: BlockerTargets = { targets: new Map() }
         try {
-          await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH, report)
+          await this.assertPublishable(
+            ctx,
+            documents,
+            resolved,
+            session,
+            COULD_NOT_PUBLISH,
+            documentsAt,
+            report,
+          )
         } catch (error) {
           if (!(error instanceof FieldValidationException)) throw error
           problems = (error.getResponse() as FieldErrorBody).fields
@@ -499,6 +581,77 @@ export class PublishingService {
   }
 
   /**
+   * Load, check, decide, write — the half of a publish that belongs inside a
+   * transaction, and nothing else (R2).
+   *
+   * Extracted so a promotion can publish in the *same* transaction it wrote in
+   * (§5.5): a release is one instant on the target's timeline, and a publish
+   * that opened a second session would put the drafts and their going live on
+   * two sides of a commit boundary.
+   *
+   * It writes no outbox row and raises no event. `apply` is its first caller
+   * and does both; `PromotionService` is the second and merges the items into
+   * its own rows.
+   */
+  async publishInSession(
+    session: ClientSession,
+    ctx: ContentContext,
+    targets: PublishTarget[],
+    now: Date,
+    message: string,
+    type: Extract<SubscribableEvent, 'content.published' | 'content.unpublished'>,
+    decide: (state: TransitionState) => Transition,
+    check?: (
+      documents: DocumentDocument[],
+      resolved: ResolvedTarget[],
+      session: ClientSession,
+      versionOf: VersionLookup,
+    ) => Promise<void>,
+  ): Promise<PublishInSessionResult> {
+    const resolved = resolveTargets(ctx, targets, message)
+    const results: PublishResult[] = []
+    const changed: PublishChangedEvent[] = []
+    const schemas: SchemaChangedEvent[] = []
+    const items: ContentItem[] = []
+    const schemaItems: { name: string; version: number | null }[] = []
+
+    const { documents, versionOf } = await this.load(ctx, resolved, message, session)
+    // Before the first write: every document is checked against the batch as a
+    // whole, so a release is refused entire rather than applied up to the first
+    // problem.
+    // `load` builds `documents` in target order and refuses the batch if any of
+    // them is missing, so the two lists line up entry for entry.
+    await check?.(documents, resolved, session, versionOf)
+    for (const document of documents) {
+      const transition = decide({ document, now, session, versionOf, message })
+      await transition.write?.()
+      results.push(transition.result)
+      if (!transition.changed) continue
+      changed.push({
+        projectId: ctx.project._id.toString(),
+        envId: ctx.environment._id.toString(),
+        key: document.key,
+        locale: document.locale,
+      })
+      items.push(transition.item)
+      const name = schemaNameOf(document.key)
+      if (name === null) continue
+      schemas.push({
+        projectId: ctx.project._id.toString(),
+        envId: ctx.environment._id.toString(),
+        name,
+      })
+      // A schema in a publish batch went live at `version`; in an unpublish
+      // batch it stopped being served, which is `null`.
+      schemaItems.push({
+        name,
+        version: type === 'content.published' ? transition.item.version : null,
+      })
+    }
+    return { results, changed, schemas, items, schemaItems }
+  }
+
+  /**
    * The shape both directions share: settle the input, check the policy, load
    * everything, decide document by document, commit, then announce.
    *
@@ -534,8 +687,6 @@ export class PublishingService {
     let results: PublishResult[] = []
     let changed: PublishChangedEvent[] = []
     let schemas: SchemaChangedEvent[] = []
-    let items: ContentItem[] = []
-    let schemaItems: { name: string; version: number | null }[] = []
     let enqueued = 0
 
     try {
@@ -543,68 +694,40 @@ export class PublishingService {
         // Reset rather than appended to: `withTransaction` runs the callback
         // again on a transient error, and a second run must not report the
         // first one's results twice — nor write its rows twice.
-        results = []
-        changed = []
-        schemas = []
-        items = []
-        schemaItems = []
         enqueued = 0
-
-        const { documents, versionOf } = await this.load(ctx, resolved, message, session)
-        // Inside the transaction and before the first write: every document is
-        // checked against the batch as a whole, so a release is refused entire
-        // rather than applied up to the first problem.
-        // `load` builds `documents` in target order and refuses the batch if
-        // any of them is missing, so the two lists line up entry for entry.
-        await check?.(documents, resolved, session, versionOf)
-        for (const document of documents) {
-          const transition = decide({ document, now, session, versionOf, message })
-          await transition.write?.()
-          results.push(transition.result)
-          if (transition.changed) {
-            changed.push({
-              projectId: ctx.project._id.toString(),
-              envId: ctx.environment._id.toString(),
-              key: document.key,
-              locale: document.locale,
-            })
-            items.push(transition.item)
-            const name = schemaNameOf(document.key)
-            if (name !== null) {
-              schemas.push({
-                projectId: ctx.project._id.toString(),
-                envId: ctx.environment._id.toString(),
-                name,
-              })
-              // A schema in a publish batch went live at `version`; in an
-              // unpublish batch it stopped being served, which is `null`.
-              schemaItems.push({
-                name,
-                version: type === 'content.published' ? transition.item.version : null,
-              })
-            }
-          }
-        }
+        const applied = await this.publishInSession(
+          session,
+          ctx,
+          targets,
+          now,
+          message,
+          type,
+          decide,
+          check,
+        )
+        results = applied.results
+        changed = applied.changed
+        schemas = applied.schemas
 
         // After the last write of the transaction (§5): one row per matching
         // subscription for the batch, and one more for its schemas. Inside the
         // callback, so a retry re-runs the insert with the rest.
-        if (items.length > 0) {
+        if (applied.items.length > 0) {
           enqueued += await this.outbox.enqueue(session, {
             projectId: ctx.project._id,
             envId: ctx.environment._id,
             type,
             occurredAt: now,
-            data: { items },
+            data: { items: applied.items },
           })
         }
-        if (schemaItems.length > 0) {
+        if (applied.schemaItems.length > 0) {
           enqueued += await this.outbox.enqueue(session, {
             projectId: ctx.project._id,
             envId: ctx.environment._id,
             type: 'schema.published',
             occurredAt: now,
-            data: { items: schemaItems },
+            data: { items: applied.schemaItems },
           })
         }
       })
@@ -686,6 +809,7 @@ export class PublishingService {
     resolved: ResolvedTarget[],
     session: ClientSession,
     message: string,
+    at: FieldAt = documentsAt,
     report?: BlockerTargets,
   ): Promise<void> {
     const publishable = documents.filter((document) => document.type === 'json')
@@ -704,11 +828,21 @@ export class PublishingService {
       : []
     const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
+    // In the session, because a caller may have written a folder's `_index` in
+    // the transaction this check runs inside: a promotion that installs
+    // `landing/_index` and publishes the bodies under it in one call has to
+    // measure them against the default it is establishing, exactly as the draft
+    // half of that same call already did (§5.5). Uncommitted `_index` rows are
+    // invisible to a read outside the session, so without it the same batch
+    // would be checked under two different bindings. A no-op for `apply`, which
+    // writes no `_index` of its own.
     const settings = await this.folders.effectiveSettingsFor(
       ctx.project._id,
       ctx.environment._id,
       publishable.map((document) => document.key),
       ctx.project.defaultLocale,
+      'current',
+      session,
     )
     // The schemas this very call is making live, so a batch that publishes a
     // schema and the pages under it measures those pages against the schema it
@@ -751,8 +885,9 @@ export class PublishingService {
         this.refuseDangling(ctx, document, document.currentVersionId)
       }
       const content = contentOf.get(String(document.currentVersionId))
-      // The entry of the *request*, not the position after deduplication.
-      const at = `documents.${resolved[index]?.index ?? index}`
+      // The entry of the *request*, not the position after deduplication —
+      // and named the way this batch's *caller* named it (§5.5).
+      const entryAt = at(resolved[index]?.index ?? index)
 
       const defines = schemaNameOf(document.key)
       if (defines !== null) {
@@ -765,7 +900,7 @@ export class PublishingService {
             )
           }
           if (live.get(ref.name)) continue
-          const path = `${at}.content.${ref.path.join('.')}`
+          const path = `${entryAt}.content.${ref.path.join('.')}`
           fields[path] ??= publishSchemaFirst(ref.name)
           // The schema is a document too, and a batch may carry it.
           report?.targets.set(path, `${SCHEMAS_PREFIX}${ref.name}`)
@@ -887,12 +1022,12 @@ export class PublishingService {
         case 'ok':
           break
         case 'missing':
-          fields[`${at}.schema`] = publishSchemaFirst(effectiveSchema)
+          fields[`${entryAt}.schema`] = publishSchemaFirst(effectiveSchema)
           // The schema is a document too, and a batch may carry it.
-          report?.targets.set(`${at}.schema`, `${SCHEMAS_PREFIX}${effectiveSchema}`)
+          report?.targets.set(`${entryAt}.schema`, `${SCHEMAS_PREFIX}${effectiveSchema}`)
           break
         case 'broken':
-          fields[`${at}.schema`] = brokenSchema(effectiveSchema)
+          fields[`${entryAt}.schema`] = brokenSchema(effectiveSchema)
           break
         case 'invalid':
           // Attributed before the entry prefix goes on: a translation refused
@@ -901,7 +1036,7 @@ export class PublishingService {
           for (const [field, text] of Object.entries(
             attributeFallbacks(check.fields, stored, served.fallbacks, ctx.project.defaultLocale),
           )) {
-            fields[`${at}.${field}`] = text
+            fields[`${entryAt}.${field}`] = text
           }
           break
       }
@@ -921,7 +1056,7 @@ export class PublishingService {
         }),
       )) {
         needed.push({
-          at: `${at}.${referenceField(reference.path)}`,
+          at: `${entryAt}.${referenceField(reference.path)}`,
           key: reference.key,
           locale: document.locale,
         })
@@ -941,7 +1076,7 @@ export class PublishingService {
       for (const reference of collectReferences(body)) {
         if (referenceNameAt(properties, reference.path, body) === null) continue
         needed.push({
-          at: `${at}.${referenceField(reference.path)}`,
+          at: `${entryAt}.${referenceField(reference.path)}`,
           key: reference.key,
           locale: document.locale,
         })
@@ -1119,11 +1254,25 @@ type NeededTarget = {
   locale: string
 }
 
-/** The current version of a document in the batch, looked up by id. */
-type VersionLookup = (id: Types.ObjectId) => Pick<DocumentVersion, 'number' | 'publishedAt'> | null
+/**
+ * The current version of a document in the batch, looked up by id.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
+ */
+export type VersionLookup = (
+  id: Types.ObjectId,
+) => Pick<DocumentVersion, 'number' | 'publishedAt'> | null
 
-/** What one document's decision is made from. */
-type TransitionState = {
+/**
+ * What one document's decision is made from.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
+ */
+export type TransitionState = {
   document: DocumentDocument
   now: Date
   session: ClientSession
@@ -1139,8 +1288,12 @@ type TransitionState = {
  * document whose live pointer moved goes into the batch a `content.published`
  * or `content.unpublished` row carries (§4.2), so only that branch has an item
  * to give, and the narrowing is what says so at the call site.
+ *
+ * @internal Exported only because `PublishBatchArgs` names it. A caller
+ * assembles a publish through `publishBatchArgs`; building a `decide` or a
+ * `check` of its own is what that function exists to prevent.
  */
-type Transition =
+export type Transition =
   | {
       result: PublishResult
       /** This document's live pointer did not move: no event, no webhook item. */

@@ -543,6 +543,57 @@ export function sync(
   }
 }
 
+/** The body `POST …/compare` takes; loose, so a suite can send a bad one. */
+export type CompareBody = {
+  from?: unknown
+  scope?: unknown
+  limit?: unknown
+  cursor?: unknown
+}
+
+/** The body `POST …/promote` takes. */
+export type PromoteBody = {
+  from?: unknown
+  scope?: unknown
+  entries?: unknown
+  publish?: unknown
+  message?: unknown
+}
+
+/** The promotion routes of one environment, bound to one set of credentials. */
+export type PromotionClient = {
+  compare: (body: CompareBody) => request.Test
+  promote: (body: PromoteBody) => request.Test
+  list: (query?: { limit?: number | string; cursor?: string }) => request.Test
+  one: (id: string) => request.Test
+}
+
+/**
+ * A client for one environment's promotion routes, as one actor.
+ *
+ * Per actor, like `sync()`: a suite proving that a viewer may compare and may
+ * not promote wants to build two of these rather than pass credentials to every
+ * call.
+ */
+export function promotion(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+): PromotionClient {
+  const base = `/api/v1/projects/${projectSlug}/envs/${envKey}`
+  const post = (path: string, body: unknown) =>
+    authorize(request(app.getHttpServer()).post(path), auth).send(body)
+  const get = (path: string) => authorize(request(app.getHttpServer()).get(path), auth)
+
+  return {
+    compare: (body) => post(`${base}/compare`, body),
+    promote: (body) => post(`${base}/promote`, body),
+    list: (query) => get(`${base}/promotions`).query(query ?? {}),
+    one: (id) => get(`${base}/promotions/${id}`),
+  }
+}
+
 /** The parameters `GET /assets` understands. `mime` may repeat. */
 export type ListAssetsQuery = {
   q?: string

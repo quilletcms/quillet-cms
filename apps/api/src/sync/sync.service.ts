@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
@@ -25,7 +25,7 @@ import {
 import { parseRequestKey, resolveLocale } from '../documents/inputs'
 import { identityOf, type ParsedKey } from '../documents/key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
-import { checkMayWriteAll } from '../documents/sync-source'
+import { BatchForbiddenException, BATCH_REFUSED, checkMayWriteAll } from '../documents/sync-source'
 import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
 import type { ContentItem, DeletedItem } from '../webhooks/events'
 import { WebhooksOutbox } from '../webhooks/outbox'
@@ -118,28 +118,6 @@ type AppliedWrite = {
   /** What a `content.published` row says about this revive, or `null` (§4.2). */
   revivedItem: ContentItem | null
 }
-
-/**
- * A 403 that names every entry it refused.
- *
- * `ForbiddenException` carries one message, which is the right shape for one
- * document and the wrong shape for a batch: a CLI told about the first of six
- * folders it may not write would need six pushes to learn what its checkout is
- * actually blocked on. The body is the `fields` map the dashboard already
- * renders, keyed by document key rather than by form field.
- */
-class BatchForbiddenException extends HttpException {
-  constructor(fields: FieldErrors, message: string) {
-    // `batch_forbidden`, not `forbidden`: two different answers share 403 here
-    // — a guard turning the actor away outright, and this one refusing named
-    // documents — and a client that has to tell them apart cannot do it by
-    // status. One code per envelope is the whole contract.
-    super({ error: 'batch_forbidden', message, fields }, HttpStatus.FORBIDDEN)
-  }
-}
-
-/** The heading a 403 from a push carries, above the per-key reasons. */
-const REFUSED = 'Some of these documents are in folders this actor may not change.'
 
 /** What a caller is told when a push lost the race every time it tried. */
 const PUSH_RACE_LOST = 'Another writer changed these documents; retry the push.'
@@ -239,7 +217,7 @@ export class SyncService {
     // once, outside the transaction, rather than twice per document inside it.
     const keys = [...writes.map((write) => write.parsed), ...deletions.map((del) => del.parsed)]
     const { settings, refused } = await checkMayWriteAll(this.folders, ctx, keys)
-    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, REFUSED)
+    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, BATCH_REFUSED)
 
     // The same bounded loop a single write has, and for the same reason. The
     // driver's `withTransaction` retries a `WriteConflict` on its own, but two

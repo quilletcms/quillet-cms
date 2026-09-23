@@ -1,6 +1,36 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
 import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 
+/** Which side of the record a version's origin is. Mirrors `PromotionKind`. */
+export const VERSION_ORIGIN_KINDS = ['promote', 'clone'] as const
+
+/**
+ * Where a version was copied from, for the versions a promotion or a clone
+ * wrote (§3.2). `null` for every version a save writes.
+ *
+ * `fromEnvKey` as a string for the reason `promotions.fromKey` is one: the
+ * source environment may be deleted, and "Promoted from (unknown)" is not a
+ * history entry. Immutable like the rest of the row. No index: it is read with
+ * the version, never searched.
+ */
+@Schema({ _id: false })
+export class VersionOrigin {
+  @Prop({ type: String, required: true, enum: [...VERSION_ORIGIN_KINDS] })
+  kind!: 'promote' | 'clone'
+
+  @Prop({ required: true })
+  fromEnvKey!: string
+
+  /** The source's version number at the moment of the copy. */
+  @Prop({ required: true })
+  fromVersion!: number
+
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
+  promotionId!: Types.ObjectId
+}
+
+export const VersionOriginSchema = SchemaFactory.createForClass(VersionOrigin)
+
 /**
  * One immutable snapshot of a document's body.
  *
@@ -58,6 +88,10 @@ export class DocumentVersion {
 
   @Prop({ type: Date, default: null })
   unpublishedAt!: Date | null
+
+  /** Set only by a promotion or a clone; `null` by absence for everything else. */
+  @Prop({ type: VersionOriginSchema, default: null })
+  origin!: VersionOrigin | null
 }
 
 export type DocumentVersionDocument = HydratedDocument<DocumentVersion>

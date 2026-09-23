@@ -74,6 +74,21 @@ export function VersionList({ versions, me, onView, viewing }: VersionListProps)
                 {version.message === null ? null : (
                   <span className="mt-0.5 block text-foreground">{version.message}</span>
                 )}
+                {/*
+                  Where the bytes came from, for the one kind of version whose
+                  author does not say it (§9.9): a promotion is written by the
+                  person who pressed Promote, in an environment they were not
+                  looking at, out of a version this history has no other record
+                  of. The field is already on the wire (§3.3), so this is two
+                  sentences and nothing else.
+                */}
+                {version.promotedFrom === null ? null : (
+                  <span className="mt-0.5 block">
+                    {version.promotedFrom.kind === 'clone'
+                      ? `Cloned from ${version.promotedFrom.env} (v${version.promotedFrom.version})`
+                      : `Promoted from ${version.promotedFrom.env} (v${version.promotedFrom.version})`}
+                  </span>
+                )}
               </p>
               <Button variant="outline" size="xs" onClick={() => onView(version.number)}>
                 View

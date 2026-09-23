@@ -9,7 +9,6 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { EnvironmentDeletionService } from '../environments/environment-deletion.service'
-import { EnvironmentsController } from '../environments/environments.controller'
 import { EnvironmentsService } from '../environments/environments.service'
 import {
   Environment,
@@ -18,6 +17,7 @@ import {
 } from '../environments/schemas/environment.schema'
 import { KeysController } from '../keys/keys.controller'
 import { KeysModule } from '../keys/keys.module'
+import { Promotion, PromotionSchema } from '../promotion/schemas/promotion.schema'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
@@ -62,9 +62,23 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Document.name, schema: DocumentSchema },
       // Written from here in one place only: `EnvironmentDeletionService`.
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
+      // `EnvironmentDeletionService` drops the records of a promotion into the
+      // environment it removes (R11), inside that deletion's own transaction.
+      // Registered here rather than imported from `PromotionModule`: that
+      // module needs `EnvironmentsService` and `ProjectRoleGuard` from this
+      // one, and a module that imported it back would be a cycle Nest resolves
+      // only with `forwardRef`.
+      { name: Promotion.name, schema: PromotionSchema },
     ]),
   ],
-  controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],
+  // `EnvironmentsController` is *not* here, and that is the one surprise in
+  // this module. Its create route clones (§6), which writes content — so it
+  // needs `CloneService`, which needs `DocumentsModule`, which imports this
+  // module. `PromotionModule` declares it instead, for exactly the reason
+  // `DocumentsModule` declares `SchemasController`: a controller sits on the
+  // side of the arrow its dependencies are on, and the alternative is a
+  // `forwardRef`, which is a cycle with a decorator on it.
+  controllers: [ProjectsController, MembersController, KeysController],
   providers: [
     ProjectsService,
     MembershipsService,
@@ -85,6 +99,8 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     ProjectsService,
     MembershipsService,
     EnvironmentsService,
+    // For `EnvironmentsController`, which `PromotionModule` declares.
+    EnvironmentDeletionService,
     ProjectRoleGuard,
     MongooseModule,
   ],

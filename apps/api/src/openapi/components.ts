@@ -68,6 +68,15 @@ import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema
 import { previewTokenViewSchema } from '../preview/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
+  compareItemSchema,
+  compareResponseSchema,
+  promoteResponseSchema,
+  promoteResultSchema,
+  promotionPageSchema,
+  promotionSummaryViewSchema,
+  promotionViewSchema,
+} from '../promotion/views.schema'
+import {
   schemaSummarySchema,
   schemasViewSchema,
   validateResponseSchema,
@@ -116,6 +125,8 @@ export const RESPONSE_VIEWS = {
   AuthOptionsView: authOptionsViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
+  CompareItem: compareItemSchema,
+  CompareResponse: compareResponseSchema,
   CreatedWebhookView: createdWebhookViewSchema,
   DeliveryAttempt: deliveryAttemptSchema,
   DeliveryDetailView: deliveryDetailViewSchema,
@@ -155,6 +166,11 @@ export const RESPONSE_VIEWS = {
   PreviewTokenView: previewTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
+  PromoteResponse: promoteResponseSchema,
+  PromoteResult: promoteResultSchema,
+  PromotionPage: promotionPageSchema,
+  PromotionSummaryView: promotionSummaryViewSchema,
+  PromotionView: promotionViewSchema,
   PublishBlocker: publishBlockerSchema,
   PublishImpactView: publishImpactViewSchema,
   PublishResponse: publishResponseSchema,

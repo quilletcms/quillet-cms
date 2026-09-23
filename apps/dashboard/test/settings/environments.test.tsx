@@ -60,6 +60,38 @@ describe('/settings/environments', () => {
     expect(state.environments).toHaveLength(2)
   })
 
+  it('offers Clone on every row, the default one included', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    expect(await screen.findByRole('button', { name: 'Clone Main' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clone Staging' })).toBeInTheDocument()
+  })
+
+  it('shows no Clone to somebody who is not an owner', async () => {
+    state.me = { id: 'u2', email: 'dana@example.com', name: 'Dana' }
+    state.role = 'editor'
+    await renderRoute('/p/acme/settings/environments')
+    expect(await screen.findByText('Staging')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Clone/ })).toBeNull()
+  })
+
+  it('opens the promote screen on the environment being looked at', async () => {
+    const { router } = await renderRoute('/p/acme/settings/environments?env=staging')
+    await userEvent.click(await screen.findByRole('link', { name: 'Compare & promote' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/promote'))
+    // The target is the environment the dashboard is on, carried the way every
+    // other link in the shell carries it.
+    expect(router.state.location.search).toEqual({ env: 'staging' })
+  })
+
+  it('shows no Compare & promote to somebody who is not an owner', async () => {
+    state.me = { id: 'u2', email: 'dana@example.com', name: 'Dana' }
+    state.role = 'editor'
+    await renderRoute('/p/acme/settings/environments')
+    expect(await screen.findByText('Staging')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Compare & promote' })).toBeNull()
+  })
+
   it('shows the list but no way to add one to somebody who is not an owner', async () => {
     state.me = { id: 'u2', email: 'dana@example.com', name: 'Dana' }
     state.role = 'editor'

@@ -22,7 +22,6 @@ import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
   brokenSchema,
   isSchemaKey,
-  noSuchSchema,
   SCHEMA_HAS_NO_SCHEMA,
   SCHEMA_NEEDS_JSON,
   schemaNameOf,
@@ -111,8 +110,10 @@ import {
   assertSingletonKey,
   COULD_NOT_SAVE,
   NO_SUCH_DOCUMENT,
+  NoSuchSchemaException,
   parseRequestKey,
   resolveLocale,
+  TypeConflictException,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
 import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
@@ -166,6 +167,54 @@ export type UpsertInput = {
  */
 export type PreparedWrite = { parsed: ParsedKey; locale: string; input: UpsertInput }
 
+/**
+ * Where a promoted or cloned version came from, as the writer is told it.
+ *
+ * Passed in rather than derived, because only the caller knows: a save has no
+ * origin, and the promotion that does is the one holding the record's id
+ * before the record exists (§3.2).
+ */
+export type WriteOrigin = {
+  kind: 'promote' | 'clone'
+  fromEnvKey: string
+  fromVersion: number
+  promotionId: Types.ObjectId
+}
+
+/**
+ * One source head, with the body a promotion is about to copy.
+ *
+ * Everything `writeInSession` is about to be handed, so the promotion reads the
+ * source once and writes from what it read rather than reaching back into it
+ * mid-transaction.
+ */
+export type SourceHead = {
+  key: string
+  locale: string
+  type: string
+  title: string | null
+  order: number
+  tags: string[]
+  searchable: boolean | null
+  schemaName: string | null
+  version: number
+  hash: string
+  content: unknown
+}
+
+/** The projection `sourceHeadsOf` reads, as Mongo hands it back. */
+type SourceRow = {
+  key: string
+  locale: string
+  type: string
+  title?: string | null
+  order?: number
+  tags?: string[]
+  searchable?: boolean | null
+  schemaName?: string | null
+  currentVersionId?: Types.ObjectId | null
+}
+
 /** What one write did, in the terms a batch reports and a single `PUT` ignores. */
 export type WriteOutcome = {
   view: DocumentView
@@ -189,6 +238,22 @@ export type WriteOutcome = {
    * and `applyMetadata` setting the same value again must not raise anything.
    */
   searchableMoved: boolean
+  /**
+   * Whether this write moved any of the row's own metadata — title, order,
+   * tags, `searchable` or `schema`.
+   *
+   * Captured immediately after `applyMetadata` and **before** the derived
+   * fields are assigned (R8): `refs`, `assets`, `preview` and `boundSchema` are
+   * written on every save, and assigning an array marks its path modified
+   * whatever it holds — so `isModified()` at save time is `true` for every
+   * write and would say "metadata moved" on an identical re-promotion.
+   *
+   * A promotion is the only caller that reports it: `sync/bulk` keeps saying
+   * `unchanged` for a metadata-only push, because a lock file records bodies
+   * and `updated` there would make a push look like it rewrote a file it did
+   * not.
+   */
+  metadataChanged: boolean
   /**
    * What a `content.published` row would say about this revive, or `null` when
    * the write revived nothing — or revived a document that was serving nothing,
@@ -619,6 +684,7 @@ export class DocumentsService {
     checked?: EffectiveFolderSettings,
     cache?: SchemaBatchCache,
     bases?: LocaleBases,
+    origin?: WriteOrigin,
   ): Promise<WriteOutcome> {
     const projectId = ctx.project._id
     const envId = ctx.environment._id
@@ -649,12 +715,7 @@ export class DocumentsService {
     // Before the hash: changing a document's type is not something we do, so
     // there is nothing else to check.
     if (document && document.type !== input.type) {
-      throw new FieldValidationException(
-        {
-          type: `This document is ${document.type}. Delete it and create a new one to change its type.`,
-        },
-        COULD_NOT_SAVE,
-      )
+      throw new TypeConflictException(document.type, COULD_NOT_SAVE)
     }
 
     // Before anything is written and after the key has been settled: two
@@ -876,6 +937,9 @@ export class DocumentsService {
             contentHash: hash,
             message: input.message ?? null,
             createdBy: actorRef(ctx.actor),
+            // `null` for every version a save writes; set only by a promotion
+            // or a clone (§3.2).
+            origin: origin ?? null,
           },
         ],
         { session },
@@ -891,6 +955,9 @@ export class DocumentsService {
     const searchableBefore = document.searchable
     applyMetadata(document, input)
     const searchableMoved = document.searchable !== searchableBefore
+    // Here and nowhere later: everything assigned below this line is derived
+    // from the body, and an array assignment marks its path modified (R8).
+    const metadataChanged = document.isModified()
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
@@ -996,6 +1063,7 @@ export class DocumentsService {
       appended,
       revived,
       searchableMoved,
+      metadataChanged,
       revivedItem,
     }
   }
@@ -1030,7 +1098,7 @@ export class DocumentsService {
       throw new FieldValidationException({ schema: SCHEMA_NEEDS_JSON }, COULD_NOT_SAVE)
     }
     if (!(await this.schemas.namesIn(ctx, session, cache)).has(name)) {
-      throw new FieldValidationException({ schema: noSuchSchema(name) }, COULD_NOT_SAVE)
+      throw new NoSuchSchemaException(name, COULD_NOT_SAVE)
     }
   }
 
@@ -1573,10 +1641,7 @@ export class DocumentsService {
       // refused by `assertSchemaBindable` before this runs. The strays are not
       // reported alongside: nothing measured the body, so a group is a guess.
       case 'missing':
-        throw new FieldValidationException(
-          { schema: noSuchSchema(effectiveSchema) },
-          COULD_NOT_SAVE,
-        )
+        throw new NoSuchSchemaException(effectiveSchema, COULD_NOT_SAVE)
       case 'broken':
         throw new FieldValidationException(
           { schema: brokenSchema(effectiveSchema) },
@@ -2289,6 +2354,81 @@ export class DocumentsService {
           hash: version.contentHash,
         })
       }
+    }
+    return heads
+  }
+
+  /**
+   * The heads of a set of keys **with their bodies** — what a promotion copies.
+   *
+   * `headsOf`'s sibling rather than a flag on it: every other caller of
+   * `headsOf` wants two fields per row to compare a hash, and shipping bodies
+   * to them would make a five-hundred-entry base check a five-hundred-body
+   * read. Two queries whatever the set holds, exactly as `headsOf` is.
+   *
+   * A key the source does not hold — no row, a deleted row, or a row with no
+   * current version — is simply **absent** from the map, which is what turns it
+   * into a deletion in the target (§5.2 step 2).
+   */
+  async sourceHeadsOf(
+    session: ClientSession,
+    ctx: ContentContext,
+    targets: { key: string; locale: string }[],
+  ): Promise<Map<string, SourceHead>> {
+    const heads = new Map<string, SourceHead>()
+    if (targets.length === 0) return heads
+
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        $or: targets.map((target) => ({ key: target.key, locale: target.locale })),
+      })
+      .select({
+        key: 1,
+        locale: 1,
+        type: 1,
+        title: 1,
+        order: 1,
+        tags: 1,
+        searchable: 1,
+        schemaName: 1,
+        currentVersionId: 1,
+      })
+      .session(session)
+      .lean<SourceRow[]>()
+      .exec()
+
+    const ids = rows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ number: 1, contentHash: 1, content: 1 })
+          .session(session)
+          .lean<{ _id: Types.ObjectId; number: number; contentHash: string; content: unknown }[]>()
+          .exec()
+      : []
+    const byId = new Map(versions.map((version) => [String(version._id), version]))
+
+    for (const row of rows) {
+      const version = row.currentVersionId ? byId.get(String(row.currentVersionId)) : undefined
+      if (!version) continue
+      heads.set(identityOf(row.key, row.locale), {
+        key: row.key,
+        locale: row.locale,
+        type: row.type,
+        title: row.title ?? null,
+        order: row.order ?? 0,
+        tags: row.tags ?? [],
+        searchable: row.searchable ?? null,
+        schemaName: row.schemaName ?? null,
+        version: version.number,
+        hash: version.contentHash,
+        content: version.content,
+      })
     }
     return heads
   }

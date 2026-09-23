@@ -13,6 +13,7 @@ import {
   SCHEMA_IS_JSON,
   isSchemaKey,
   isValidSchemaName,
+  noSuchSchema,
   reservedSchemaName,
   schemaNameOf,
   typeNameKeyOf,
@@ -369,3 +370,47 @@ export const documentBodySchema = z.object({
     .optional(),
   message: z.string().trim().max(500, 'Use at most 500 characters.').optional(),
 })
+
+/**
+ * A save refused because the schema the body would be measured against is not
+ * in this environment.
+ *
+ * A subclass rather than a bare `FieldValidationException` so a caller that
+ * re-words the refusal reads the name off the exception. A promotion says
+ * which environment lacks it and that promoting `_schemas/<name>` in the same
+ * call is the fix (§8.3) — and the name it needs is the **effective** schema's,
+ * which is this one. Recovering it by matching the English sentence was the
+ * alternative, and a sentence is not an interface.
+ *
+ * The body is unchanged: the same field and the same message a save has always
+ * answered.
+ */
+export class NoSuchSchemaException extends FieldValidationException {
+  constructor(
+    readonly schemaName: string,
+    message = COULD_NOT_SAVE,
+  ) {
+    super({ schema: noSuchSchema(schemaName) }, message)
+  }
+}
+
+/**
+ * A save refused because the document already at this key is another type.
+ *
+ * `currentType` is carried for the same reason `schemaName` is: a promotion
+ * names both environments and both types (§8.6), and the type being replaced is
+ * something only this refusal knows.
+ */
+export class TypeConflictException extends FieldValidationException {
+  constructor(
+    readonly currentType: string,
+    message = COULD_NOT_SAVE,
+  ) {
+    super(
+      {
+        type: `This document is ${currentType}. Delete it and create a new one to change its type.`,
+      },
+      message,
+    )
+  }
+}
