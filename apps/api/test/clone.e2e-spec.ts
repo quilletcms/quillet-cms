@@ -388,6 +388,42 @@ describe('cloning an environment', () => {
     await docs(app, fx.cookie, fx.slug, 'preview').get('landing/hero', 'en-US').expect(200)
   })
 
+  it('refuses a key that is already taken before it copies anything', async () => {
+    const fx = await seedProd()
+    const prodId = await envIdOf(fx, 'prod')
+    await createEnvironment(fx, { key: 'preview', name: 'Preview' }).expect(201)
+
+    // The pause runs between chunks, so reaching it at all would mean the
+    // copy had started: the point of the pre-check is that it never does.
+    let copied = false
+    setClonePause(async () => {
+      copied = true
+    })
+
+    const refused = await createEnvironment(fx, {
+      key: 'preview',
+      name: 'Preview',
+      cloneFrom: 'prod',
+    }).expect(422)
+
+    // The same envelope the unique index produces, so a caller cannot tell
+    // which of the two refused it.
+    expect(refused.body).toMatchObject({
+      error: 'validation_failed',
+      message: 'Could not create the environment.',
+      fields: { key: 'This project already has an environment with that key.' },
+    })
+    expect(copied).toBe(false)
+
+    // And nothing anywhere but `prod` and the empty `preview`.
+    const previewId = await envIdOf(fx, 'preview')
+    const projectId = new Types.ObjectId(fx.projectId)
+    expect(
+      await documents.countDocuments({ projectId, envId: { $nin: [prodId, previewId] } }).exec(),
+    ).toBe(0)
+    expect(await documents.countDocuments({ projectId, envId: previewId }).exec()).toBe(0)
+  })
+
   it('removes every row it wrote when the final insert collides', async () => {
     const fx = await seedProd()
     const prodId = await envIdOf(fx, 'prod')

@@ -1463,7 +1463,12 @@ export const handlers: RequestHandler[] = [
       return invalid({ from: NO_SUCH_ENVIRONMENT }, COULD_NOT_PROMOTE)
     }
     const entries = body.entries ?? []
-    if (entries.length === 0 || entries.length > MAX_BATCH_ENTRIES) {
+    // Two sentences, as the API has two: an empty list and a list over the cap
+    // are different mistakes, and `promoteSchema` words them differently.
+    if (entries.length === 0) {
+      return invalid({ entries: 'Name at least one document to promote.' }, COULD_NOT_PROMOTE)
+    }
+    if (entries.length > MAX_BATCH_ENTRIES) {
       return invalid(
         { entries: `Send at most ${MAX_BATCH_ENTRIES} entries in one call.` },
         COULD_NOT_PROMOTE,
@@ -1595,7 +1600,10 @@ export const handlers: RequestHandler[] = [
     const limit = limitOf(query.get('limit'), DEFAULT_PROMOTIONS, MAX_PROMOTIONS)
     if (limit === undefined) {
       return invalid(
-        { limit: `Ask for between 1 and ${MAX_PROMOTIONS} promotions.` },
+        // The API's own noun: `promotionsQuerySchema` says "records", and a
+        // double that said "promotions" would be a sentence no screen could be
+        // tested against.
+        { limit: `Ask for between 1 and ${MAX_PROMOTIONS} records.` },
         'Could not list the promotions.',
       )
     }

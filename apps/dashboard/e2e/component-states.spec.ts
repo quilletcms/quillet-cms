@@ -2375,18 +2375,14 @@ test.describe('the clone dialog', () => {
     await shot(page, 'clone-dialog-filled')
     await axeIsClean(page)
 
-    // A refusal under the field it is about. The key grammar rather than a key
-    // somebody else has taken, because the duplicate is refused by a unique
-    // index this suite's database does not have: `global-setup.ts` drops the
-    // database *after* the API has built its indexes, so nothing rebuilds them
-    // for the rest of the run. The placement is the same either way — the
-    // sentence is `environmentCopy`'s, shared with the create form.
-    await dialog.getByLabel('Key').fill('Staging!')
+    // The API's own sentence, under the field it names: a key somebody else
+    // already took is the refusal §9.8 is about, and it reaches the browser
+    // only because `global-setup.ts` now empties the database instead of
+    // dropping it — the unique index the API detects this with survives.
+    await dialog.getByLabel('Key').fill('staging')
     await dialog.getByRole('button', { name: 'Clone environment' }).click()
     await expect(
-      dialog.getByText(
-        'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
-      ),
+      dialog.getByText('This project already has an environment with that key.'),
     ).toBeVisible()
     await settle(dialog)
     await expectBoxToFit(page, dialog)

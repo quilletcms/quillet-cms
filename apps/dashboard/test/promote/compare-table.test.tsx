@@ -234,3 +234,112 @@ describe('the promote screen’s results table', () => {
     expect(within(table).getAllByTestId('compare-skeleton-row')).toHaveLength(8)
   })
 })
+
+describe('draining the report', () => {
+  /** One row of a staged page, with only what the table draws off it. */
+  function pageRow(key: string): CompareItem {
+    return {
+      key,
+      locale: 'en-US',
+      status: 'changed',
+      type: 'json',
+      targetType: 'json',
+      title: key,
+      sourceVersion: 2,
+      sourceHash: 'a'.repeat(64),
+      targetVersion: 1,
+      targetHash: 'b'.repeat(64),
+      metadataDiffers: false,
+      missingRefs: [],
+    }
+  }
+
+  it('asks for whole pages, so the budget §10 sizes is the budget it spends', async () => {
+    // §10's arithmetic is forty pages for twenty thousand documents, which is
+    // only true at five hundred rows a page. Left to the route's own default
+    // of two hundred the same drain would be a hundred requests (R30).
+    const asked: (number | undefined)[] = []
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', async ({ request }) => {
+        const body = (await request.json()) as { limit?: number }
+        asked.push(body.limit)
+        return HttpResponse.json({
+          from: 'staging',
+          to: 'main',
+          summary: { added: 0, changed: 1, removed: 0, unchanged: 0 },
+          items: [pageRow('docs/intro')],
+          nextCursor: null,
+        })
+      }),
+    )
+
+    await compare()
+
+    expect(asked).toEqual([500])
+  })
+
+  it('keeps the pages that landed when a later one is refused', async () => {
+    // A 429 on page three of a forty-page drain must not take pages one and
+    // two off the screen: the report a person is reading is not made untrue by
+    // a page that did not arrive (R30).
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', async ({ request }) => {
+        const body = (await request.json()) as { cursor?: string | null }
+        const cursor = body.cursor ?? null
+        if (cursor === null) {
+          return HttpResponse.json({
+            from: 'staging',
+            to: 'main',
+            summary: { added: 0, changed: 6, removed: 0, unchanged: 0 },
+            items: [pageRow('docs/a'), pageRow('docs/b')],
+            nextCursor: 'page-2',
+          })
+        }
+        if (cursor === 'page-2') {
+          return HttpResponse.json({
+            from: 'staging',
+            to: 'main',
+            summary: null,
+            items: [pageRow('docs/c'), pageRow('docs/d')],
+            nextCursor: 'page-3',
+          })
+        }
+        return HttpResponse.json(
+          { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+          { status: 429 },
+        )
+      }),
+    )
+
+    await compare()
+
+    // The four rows of the two pages that landed are still there…
+    for (const key of ['docs/a', 'docs/b', 'docs/c', 'docs/d']) {
+      expect(await screen.findByRole('checkbox', { name: `${key} (en-US)` })).toBeInTheDocument()
+    }
+    // …with the API's own sentence over them, and a way to ask again.
+    const banner = await screen.findByText('Too many attempts. Try again in a minute.')
+    expect(banner).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+    // And not the error state, which is for a drain with nothing behind it.
+    expect(screen.queryByText(copy.somethingWentWrong)).toBeNull()
+    expect(screen.getByRole('table')).toBeInTheDocument()
+  })
+
+  it('is the error state when the first page is the one that is refused', async () => {
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/compare', () =>
+        HttpResponse.json(
+          { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+          { status: 429 },
+        ),
+      ),
+    )
+
+    await renderRoute(ALL)
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+
+    expect(await screen.findByText('Too many attempts. Try again in a minute.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+})
