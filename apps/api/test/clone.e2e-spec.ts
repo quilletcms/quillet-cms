@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
@@ -12,8 +13,13 @@ import {
   type DocumentDocument,
 } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
-import { setClonePause } from '../src/promotion/clone.service'
+import { DOCUMENTS_IMPORTED } from '../src/import/import.events'
+import { setClonePause, toKeyBoundary } from '../src/promotion/clone.service'
 import { MAX_SCOPE_DOCUMENTS } from '../src/promotion/inputs'
+import {
+  WebhookDelivery as WebhookDeliverySchemaClass,
+  type WebhookDeliveryDocument,
+} from '../src/webhooks/schemas/webhook-delivery.schema'
 import {
   assets,
   basicAuth,
@@ -23,6 +29,7 @@ import {
   docs,
   promotion,
   registerAndLogin,
+  seedWebhook,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -39,6 +46,7 @@ describe('cloning an environment', () => {
   let app: INestApplication
   let documents: Model<DocumentDocument>
   let versions: Model<DocumentVersionDocument>
+  let deliveries: Model<WebhookDeliveryDocument>
 
   beforeAll(async () => {
     harness = await withTestApp()
@@ -46,6 +54,9 @@ describe('cloning an environment', () => {
     documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
     versions = app.get<Model<DocumentVersionDocument>>(
       getModelToken(DocumentVersionSchemaClass.name),
+    )
+    deliveries = app.get<Model<WebhookDeliveryDocument>>(
+      getModelToken(WebhookDeliverySchemaClass.name),
     )
   }, 60_000)
 
@@ -506,5 +517,143 @@ describe('cloning an environment', () => {
       cloneFrom: 'nowhere',
     }).expect(422)
     expect(refused.body.fields).toEqual({ cloneFrom: 'No such environment.' })
+  })
+
+  it('enqueues one environment.created row, as a plain create does', async () => {
+    const fx = await seedProd()
+    await seedWebhook(app, { projectId: fx.projectId, events: ['environment.created'] })
+
+    await createEnvironment(fx, { key: 'preview', name: 'Preview', cloneFrom: 'prod' }).expect(201)
+
+    const envId = await envIdOf(fx, 'preview')
+    const rows = await deliveries
+      .find({ projectId: new Types.ObjectId(fx.projectId), event: 'environment.created' })
+      .lean()
+      .exec()
+    // One, and against the environment that was created: the clone commits its
+    // row through `EnvironmentsService.createInSession`, so a cloned
+    // environment raises exactly what an empty one raises.
+    expect(rows).toHaveLength(1)
+    expect(rows[0].envId?.toString()).toBe(envId.toString())
+  })
+
+  /**
+   * The environment is live from the instant its transaction returns, and
+   * everything after that — the outbox nudge, the announcement — is repair
+   * work. A failure there must not run the compensating delete: it would empty
+   * an environment the caller can already see, which is far worse than a stale
+   * cache. `withTransaction` can throw on a commit it could not read the result
+   * of, so this is not a hypothetical shape.
+   */
+  it('keeps a committed clone when the announcement fails', async () => {
+    const fx = await seedProd()
+    const emitter = app.get(EventEmitter2)
+    const original = emitter.emitAsync.bind(emitter)
+    const spy = jest
+      .spyOn(emitter, 'emitAsync')
+      .mockImplementation(async (event, ...values) =>
+        event === DOCUMENTS_IMPORTED
+          ? Promise.reject(new Error('the search listener exploded'))
+          : original(event, ...values),
+      )
+
+    try {
+      await createEnvironment(fx, { key: 'preview', name: 'Preview', cloneFrom: 'prod' }).expect(
+        500,
+      )
+    } finally {
+      spy.mockRestore()
+    }
+
+    // Live, and whole: three documents, three versions, and the content route
+    // answers. Nothing was torn down.
+    const envId = await envIdOf(fx, 'preview')
+    expect(await documents.countDocuments({ envId }).exec()).toBe(3)
+    expect(await versions.countDocuments({ envId }).exec()).toBe(3)
+    const preview = docs(app, fx.cookie, fx.slug, 'preview')
+    await preview.get('landing/hero', 'en-US').expect(200)
+    const list = await listEnvironments(fx).expect(200)
+    expect((list.body as { key: string }[]).some((env) => env.key === 'preview')).toBe(true)
+  })
+})
+
+/**
+ * The chunk boundary on its own, because the failure it now refuses cannot be
+ * reached through the API: `CLONE_CHUNK` is 500 and a key has at most 64
+ * locales, so the only way to see it is to call the function with a page the
+ * bounds do not allow.
+ */
+describe('the clone chunk boundary', () => {
+  const rows = (...keys: string[]) => keys.map((key) => ({ key }))
+
+  it('trims a full page back to the last whole key', () => {
+    expect(toKeyBoundary(rows('a', 'b', 'b', 'c', 'c'), 5)).toEqual(rows('a', 'b', 'b'))
+  })
+
+  it('leaves a short page alone, because nothing follows it', () => {
+    expect(toKeyBoundary(rows('a', 'b', 'b'), 5)).toEqual(rows('a', 'b', 'b'))
+  })
+
+  it('refuses a full page of one key rather than skipping the rest of its locales', () => {
+    // Handing this page back untrimmed would resume past `a` and silently drop
+    // every locale of it after the boundary — content missing from a clone
+    // nobody is told about.
+    expect(() => toKeyBoundary(rows('a', 'a', 'a'), 3)).toThrow(/Raise CLONE_CHUNK/)
+  })
+})
+
+/**
+ * One budget across compare, promote and clone (§10) — and the create route
+ * spends it only when it is cloning, because creating an empty environment
+ * writes one row and has never been limited.
+ */
+describe('the promotion budget on the create route', () => {
+  let harness: TestApp
+  let app: INestApplication
+
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { PROMOTION_RATE_LIMIT: '1' } })
+    app = harness.app
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+    // The harness does not own this variable, so it does not clear it between
+    // boots — and a jest worker is reused across files.
+    delete process.env.PROMOTION_RATE_LIMIT
+  })
+
+  it('is spent by a clone and left alone by a plain create', async () => {
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US'],
+    })
+    const content = docs(app, cookie, project.slug, 'prod')
+    await content
+      .put('landing/hero', 'en-US', { type: 'json', content: { headline: 'Live' } })
+      .expect(200)
+    await content.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
+
+    const create = (body: unknown) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${project.slug}/environments`)
+        .set('Cookie', cookie)
+        .send(body)
+
+    // Three plain creates against a budget of one: none of them counts.
+    await create({ key: 'staging', name: 'Staging' }).expect(201)
+    await create({ key: 'qa', name: 'QA' }).expect(201)
+    await create({ key: 'demo', name: 'Demo' }).expect(201)
+
+    // The first clone spends it; the second is over.
+    await create({ key: 'preview', name: 'Preview', cloneFrom: 'prod' }).expect(201)
+    const over = await create({ key: 'sandbox', name: 'Sandbox', cloneFrom: 'prod' }).expect(429)
+    expect(over.body).toEqual({
+      error: 'rate_limited',
+      message: 'Too many attempts. Try again in a minute.',
+    })
+    // And it is the budget, not the route: a plain create still goes through.
+    await create({ key: 'spare', name: 'Spare' }).expect(201)
   })
 })

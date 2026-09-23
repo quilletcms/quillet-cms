@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type Connection, type Model } from 'mongoose'
@@ -96,15 +96,25 @@ type SourceVersion = {
  * in the previous chunk would otherwise be bound to nothing, which is a body
  * stored raw and delivered raw (§8.5).
  *
- * Trimming cannot empty a full page: a key has at most `MAX_SCOPE_LOCALES`
- * locales, which is far below the chunk size. The fallback is there so that a
- * bound raised past the chunk size could never turn this into a loop.
+ * Trimming cannot empty a full page today: a key has at most
+ * `MAX_SCOPE_LOCALES` locales, far below the chunk size. If it ever does —
+ * `CLONE_CHUNK` lowered, or the locale cap raised past it — this **throws**
+ * rather than handing back the untrimmed page. Returning it would look like
+ * progress and would silently drop every locale of that key after the
+ * boundary, which is content missing from a clone nobody is told about; a
+ * failure here is compensated and reported.
  */
-function toKeyBoundary<T extends { key: string }>(chunk: T[], limit: number): T[] {
+export function toKeyBoundary<T extends { key: string }>(chunk: T[], limit: number): T[] {
   if (chunk.length < limit) return chunk
   const last = chunk[chunk.length - 1].key
   const trimmed = chunk.filter((row) => row.key !== last)
-  return trimmed.length > 0 ? trimmed : chunk
+  if (trimmed.length === 0) {
+    throw new Error(
+      `A clone chunk of ${limit} rows holds only "${last}": that key has at least as many ` +
+        'locales as the chunk size, and resuming past it would skip the rest. Raise CLONE_CHUNK.',
+    )
+  }
+  return trimmed
 }
 
 /**
@@ -161,7 +171,11 @@ export class CloneService {
   async resolveSource(projectId: string, from: string): Promise<EnvironmentDocument> {
     try {
       return await this.environmentsService.byKey(projectId, from)
-    } catch {
+    } catch (err) {
+      // Only the 404 becomes the field error. A bare `catch` here would turn a
+      // driver failure into "No such environment.", which is a sentence that
+      // sends somebody looking for a typo in a key that is perfectly correct.
+      if (!(err instanceof NotFoundException)) throw err
       throw new FieldValidationException({ cloneFrom: NO_SUCH_ENVIRONMENT }, COULD_NOT_CREATE)
     }
   }
@@ -197,6 +211,7 @@ export class CloneService {
     })
     const target: ContentContext = { ...ctx, environment }
     let written = 0
+    let created: EnvironmentDocument
 
     try {
       // In key order, so a resumed read after a paused chunk is deterministic
@@ -242,33 +257,37 @@ export class CloneService {
 
       // Last: the environment row and its record, in one transaction. A
       // duplicate key here aborts both and is caught below.
-      const created = await this.commitEnvironment(environment, source, {
+      created = await this.commitEnvironment(environment, source, {
         actor,
         now,
         promotionId,
         written,
       })
-
-      this.outbox.wake()
-      // The whole environment arrived at once (R4): the delivery cache purges
-      // it — a no-op on an empty one — and the search index drops and rebuilds
-      // it behind the response. Without this a cloned environment serves
-      // content nobody can find, and the index has no TTL to repair it.
-      const event: DocumentsImportedEvent = {
-        projectId: ctx.project._id.toString(),
-        envId: envId.toString(),
-        env: created.key,
-        documents: written,
-      }
-      await this.events.emitAsync(DOCUMENTS_IMPORTED, event)
-      return created
     } catch (err) {
-      await this.removeEverything(envId)
+      await this.compensate(envId)
       if (isDuplicateKeyOn(err, 'key')) {
         throw new FieldValidationException({ key: DUPLICATE_KEY }, COULD_NOT_CREATE)
       }
       throw err
     }
+
+    // Past the commit, and deliberately outside the `try` above: the
+    // environment is live from the instant that transaction returned, and a
+    // failure in the announcement is a stale cache and a search index that has
+    // to be rebuilt — not a reason to delete a live environment's content.
+    this.outbox.wake()
+    // The whole environment arrived at once (R4): the delivery cache purges
+    // it — a no-op on an empty one — and the search index drops and rebuilds
+    // it behind the response. Without this a cloned environment serves
+    // content nobody can find, and the index has no TTL to repair it.
+    const event: DocumentsImportedEvent = {
+      projectId: ctx.project._id.toString(),
+      envId: envId.toString(),
+      env: created.key,
+      documents: written,
+    }
+    await this.events.emitAsync(DOCUMENTS_IMPORTED, event)
+    return created
   }
 
   /**
@@ -555,13 +574,48 @@ export class CloneService {
   }
 
   /**
+   * The compensating delete, refused when the environment is actually there.
+   *
+   * `withTransaction` can throw on a commit whose outcome it could not read —
+   * an unknown commit result, a stepdown — and that commit may well have
+   * landed. Deleting by `envId` on that path would empty a live environment,
+   * which is far worse than the failure being compensated. So the row is
+   * looked up first, and anything but a clear "it is not there" leaves the
+   * content alone: a clone whose rows outlive it is reported by `migrate`
+   * (R10) and can be removed by hand, while content deleted from under a live
+   * environment is gone.
+   */
+  private async compensate(envId: Types.ObjectId): Promise<void> {
+    let landed: boolean
+    try {
+      landed = (await this.environments.exists({ _id: envId }).exec()) !== null
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      this.logger.error(
+        `Could not tell whether the environment ${envId.toString()} of a failed clone exists: ` +
+          `${reason}. Its rows are left in place; \`migrate\` reports them.`,
+      )
+      return
+    }
+    if (landed) {
+      this.logger.error(
+        `A clone failed after its environment ${envId.toString()} had committed; its content is ` +
+          'kept, because the environment is live.',
+      )
+      return
+    }
+    await this.removeEverything(envId)
+  }
+
+  /**
    * Every row written under the provisional id, removed.
    *
-   * The compensating delete, and the only cleanup there is (R10): nothing
-   * sweeps orphaned content, because nothing has to — this runs on every
-   * failure, and `migrate.ts` warns about what it finds if this itself did not
-   * get to run. Logged rather than thrown: the caller is already being told why
-   * the clone failed, and replacing that sentence with this one would hide it.
+   * The delete `compensate` above decides to make, and the only cleanup there
+   * is (R10): nothing sweeps orphaned content, because nothing has to — this
+   * runs on every failure that left no environment behind, and `migrate.ts`
+   * warns about what it finds if it did not get to run. Logged rather than
+   * thrown: the caller is already being told why the clone failed, and
+   * replacing that sentence with this one would hide it.
    */
   private async removeEverything(envId: Types.ObjectId): Promise<void> {
     try {
