@@ -540,6 +540,9 @@ export const fx = {
       createdAt: NOW,
       publishedAt: null,
       unpublishedAt: null,
+      // Written by the API only for a version a promotion or a clone put here
+      // (§3.3); every version a person saved has nothing to say about it.
+      promotedFrom: null,
       content,
       ...overrides,
     }

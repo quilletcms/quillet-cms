@@ -151,6 +151,7 @@ export function VersionMode({ slug, env, doc, version, refetch, historyLabel }: 
             version={found}
             type={doc.type}
             head={doc.version}
+            draft={doc.content}
             onBack={backToDraft}
             onRestore={restore}
             restoring={put.isPending}

@@ -95,6 +95,20 @@ export const copy = {
    * merely broken.
    */
   selectAPictureFirst: 'Select a picture first.',
+  /**
+   * The environment-promotion screens' sentences, which are the spec's own
+   * (§9).
+   *
+   * One block rather than one constant each, because §9 is written as a set of
+   * sentences that appear on the Promote screen *and* elsewhere — the version
+   * viewer borrows two of them — and a test asserting the screen said the right
+   * thing has to be able to name the same string the screen read.
+   */
+  promote: {
+    compareWithDraft: 'Compare with draft',
+    /** Why a pane is a sentence rather than an empty editor (§9.4). */
+    nothingIn: (env: string) => `Nothing in ${env}.`,
+  },
   /** The search settings' sentences, which are the spec's own (§9). */
   search: {
     label: "Let sites search this project's published content.",
