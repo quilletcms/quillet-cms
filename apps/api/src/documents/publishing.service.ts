@@ -308,7 +308,10 @@ export class PublishingService {
       },
       // The two things a publish checks that an unpublish does not: that each
       // entry naming a version still names the current draft, and that content
-      // about to be served matches the schema that will be serving it.
+      // about to be served matches the schema that will be serving it. The
+      // first is a no-op for a caller whose targets carry no `version` — a
+      // promotion's never do — and comes along because both callers run the
+      // same check rather than two readings of it.
       check: async (documents, resolved, session, versionOf) => {
         assertReviewedVersions(documents, resolved, versionOf)
         await this.assertPublishable(ctx, documents, resolved, session, message, at)
@@ -821,11 +824,21 @@ export class PublishingService {
       : []
     const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
+    // In the session, because a caller may have written a folder's `_index` in
+    // the transaction this check runs inside: a promotion that installs
+    // `landing/_index` and publishes the bodies under it in one call has to
+    // measure them against the default it is establishing, exactly as the draft
+    // half of that same call already did (§5.5). Uncommitted `_index` rows are
+    // invisible to a read outside the session, so without it the same batch
+    // would be checked under two different bindings. A no-op for `apply`, which
+    // writes no `_index` of its own.
     const settings = await this.folders.effectiveSettingsFor(
       ctx.project._id,
       ctx.environment._id,
       publishable.map((document) => document.key),
       ctx.project.defaultLocale,
+      'current',
+      session,
     )
     // The schemas this very call is making live, so a batch that publishes a
     // schema and the pages under it measures those pages against the schema it

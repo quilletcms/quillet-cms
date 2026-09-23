@@ -191,6 +191,152 @@ describe('promote with publish', () => {
     await fx.target.get('landing/hero').expect(200)
   })
 
+  it('measures a body against the folder default the same call is installing', async () => {
+    const fx = await seed()
+    const source = docs(app, fx.cookie, fx.slug, 'staging')
+    // A body the *old* default accepts and the new one does not, seeded before
+    // staging names a schema it does not hold.
+    await source
+      .put('landing/extra', undefined, { type: 'json', content: { headline: 'X', subtitle: 'S' } })
+      .expect(200)
+
+    // Two published schemas in prod, each refusing exactly what the other
+    // accepts: `subtitle` is required by one and forbidden by the other. Which
+    // of them a body is measured against is therefore visible in the answer.
+    await fx.target
+      .put('_schemas/strict', undefined, {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { headline: { type: 'string' }, subtitle: { type: 'string' } },
+          required: ['headline', 'subtitle'],
+        },
+      })
+      .expect(200)
+    await fx.target
+      .put('_schemas/lax', undefined, {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { headline: { type: 'string' } },
+          required: ['headline'],
+          additionalProperties: false,
+        },
+      })
+      .expect(200)
+    await fx.target.publish([{ key: '_schemas/strict' }, { key: '_schemas/lax' }]).expect(200)
+    // …and a draft of `lax` that accepts anything, so the draft half of every
+    // promotion below goes through and only the publish half can refuse.
+    await fx.target
+      .put('_schemas/lax', undefined, { type: 'json', content: { type: 'object' } })
+      .expect(200)
+    // Today `landing/` defaults to `strict`; this promotion makes it `lax`.
+    await fx.target
+      .put('landing/_index', undefined, { type: 'json', content: { defaultSchema: 'strict' } })
+      .expect(200)
+    await source
+      .put('landing/_index', undefined, { type: 'json', content: { defaultSchema: 'lax' } })
+      .expect(200)
+
+    // The `_index` and a body under it in one call: the committed default would
+    // have accepted `landing/extra`, and the one this transaction is installing
+    // does not. Read outside the session, the uncommitted `_index` is invisible
+    // and this would go live under a binding the same call had replaced.
+    const refused = await fx.client
+      .promote({
+        from: 'staging',
+        publish: true,
+        entries: [{ key: 'landing/_index' }, { key: 'landing/extra' }],
+      })
+      .expect(422)
+    expect(Object.keys(refused.body.fields)[0]).toMatch(/^entries\.1\./)
+    // Nothing applied: the `_index` the call would have installed is gone with
+    // the transaction, and prod still defaults to `strict`.
+    await fx.target.get('landing/extra').expect(404)
+    expect((await fx.target.get('landing/_index').expect(200)).body.content).toEqual({
+      defaultSchema: 'strict',
+    })
+
+    // The other direction, and the same read: `{ headline }` is what the new
+    // default accepts and the committed one refuses. `_index` first, as §5.2
+    // step 5 orders.
+    const applied = await fx.client
+      .promote({
+        from: 'staging',
+        publish: true,
+        entries: [{ key: 'landing/_index' }, { key: 'landing/hero' }],
+      })
+      .expect(200)
+    expect(
+      applied.body.results.map((result: { publishStatus: string }) => result.publishStatus),
+    ).toEqual(['published', 'published'])
+    expect((await fx.d.content('landing/hero').expect(200)).body.content).toEqual({
+      headline: 'Next',
+    })
+  })
+
+  it('refuses a promoted body whose reference is still a draft in the target', async () => {
+    const fx = await seed()
+    const source = docs(app, fx.cookie, fx.slug, 'staging')
+    const HERO = {
+      type: 'object',
+      properties: { title: { type: 'string' } },
+      additionalProperties: false,
+    }
+    const PAGE = {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        hero: { type: 'object', 'x-quillet': { ref: 'hero' } },
+      },
+      additionalProperties: false,
+    }
+    for (const env of [fx.target, source]) {
+      await env.put('_schemas/hero', undefined, { type: 'json', content: HERO }).expect(200)
+      await env.put('_schemas/page', undefined, { type: 'json', content: PAGE }).expect(200)
+      await env
+        .put('components/hero', undefined, {
+          type: 'json',
+          content: { title: 'Hero' },
+          schema: 'hero',
+        })
+        .expect(200)
+    }
+    await fx.target.publish([{ key: '_schemas/hero' }, { key: '_schemas/page' }]).expect(200)
+    // The target holds the component as a *draft*: the page may be saved over
+    // it and may not go live over it.
+    await source
+      .put('pages/home', undefined, {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+
+    const refused = await fx.client
+      .promote({ from: 'staging', publish: true, entries: [{ key: 'pages/home' }] })
+      .expect(422)
+    expect(refused.body.message).toBe('Could not promote.')
+    // The publish's own sentence, under the entry this caller sent (§5.5).
+    expect(refused.body.fields).toEqual({
+      'entries.0.content.hero': 'Publish "components/hero" first.',
+    })
+    // Nothing written — not even the draft.
+    await fx.target.get('pages/home').expect(404)
+
+    // Promoting the component with it is the fix the sentence describes.
+    await fx.client
+      .promote({
+        from: 'staging',
+        publish: true,
+        entries: [{ key: 'components/hero' }, { key: 'pages/home' }],
+      })
+      .expect(200)
+    expect((await fx.d.content('pages/home').expect(200)).body.content).toMatchObject({
+      title: 'Home',
+    })
+  })
+
   it('refuses a key that holds content:write but not content:publish', async () => {
     const fx = await seed()
     const writer = await createKey(app, fx.cookie, fx.slug, { scopes: ['content:write'] })
