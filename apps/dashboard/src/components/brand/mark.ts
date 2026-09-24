@@ -1,60 +1,105 @@
 /**
- * The Quillet mark, as numbers.
+ * The Quillet mark: a Q whose tail is a quill nib, white on a gradient tile.
  *
- * One nib on a rounded tile. The tile is what makes it legible at 16 px in a
- * browser tab — a bare glyph that small is a smudge — and the nib is the only
- * thing inside it, because anything else disappears at the same size.
+ * Every rendering of the mark — `logo.tsx` for the screen, and `favicon.svg`,
+ * the ICO, the Apple touch icon and the two manifest icons that
+ * `scripts/icons.mjs` writes for the browser — comes out of these numbers, so
+ * the dashboard's logo and its tab icon cannot be two different shapes.
  *
- * The shape lives here rather than in the SVG files because there are five of
- * those: `favicon.svg`, an ICO, an Apple touch icon and two manifest icons are
- * all written by `scripts/make-icons.ts` from these constants, and
- * `logo.tsx` draws the same numbers for the screen. A logo that is a
- * different shape in the tab and in the sidebar is two logos.
+ * The numbers are also the documentation site's. `quillet-docs` carries the
+ * same module at `lib/brand/mark.ts`, and both repositories assert against the
+ * same `test/fixtures/brand-mark.json`, so neither can drift by a pixel
+ * without a failing test saying so.
  *
- * The design space is 24×24, the same box every Lucide icon in the dashboard
- * is drawn in, so the mark sits on the same optical grid as the rest of the
- * chrome.
+ * The design space is 64×64 rather than the 24×24 every Lucide icon in the
+ * chrome is drawn in: the ring, the nib and the slit that cuts it need the
+ * room, and the component scales the box down to whatever `size-*` the caller
+ * asks for.
+ *
+ * The colours are spelled as hex literals because the mark has to travel to
+ * places that have never heard of a CSS variable — a favicon is fetched with
+ * no stylesheet, and an ICO has no stylesheet at all. `--brand` and
+ * `--brand-2` in `styles.css` are the same two values to the byte, so the
+ * tile in the sidebar and the tile in the browser tab are one colour pair;
+ * this file is where they are decided and that one is the copy.
  */
-
-/** The side of the design space every coordinate below is in. */
-export const MARK_SIZE = 24
-
-/** The tile's corner radius — a quarter of its side, matching `--radius-xl`. */
-export const TILE_RADIUS = 6
+export const MARK = {
+  size: 64,
+  tileRadius: 16,
+  gradient: { from: '#5559E6', to: '#22B8D6', angle: 135 },
+  ring: { cx: 30, cy: 29, r: 15, stroke: 7 },
+  nib: 'M36 39 L44 33 L52 53 Z',
+  slit: { x1: 44.5, y1: 41, x2: 48.5, y2: 49, width: 1.8 },
+} as const
 
 /**
- * The nib: a lens, which is the overlap of two circles of `NIB_RADIUS` whose
- * arcs meet at the tip and the shoulder.
+ * The mark's ink. Not part of `MARK` — the shared fixture holds the geometry
+ * the two repositories must agree on, and white is not a number to drift on —
+ * but it lives here beside the two colours it is drawn against.
  *
- * Expressed as a path for the browser and as two circles for the rasteriser —
- * `make-icons.ts` derives the centres from these three constants rather than
- * carrying its own copy, so the two can only agree.
- */
-export const NIB_RADIUS = 10
-export const NIB_TIP = { x: 6, y: 18 } as const
-export const NIB_SHOULDER = { x: 18, y: 6 } as const
-export const NIB_PATH = `M${NIB_TIP.x} ${NIB_TIP.y}A${NIB_RADIUS} ${NIB_RADIUS} 0 0 1 ${NIB_SHOULDER.x} ${NIB_SHOULDER.y}A${NIB_RADIUS} ${NIB_RADIUS} 0 0 1 ${NIB_TIP.x} ${NIB_TIP.y}Z`
-
-/**
- * The slit, cut from the tip towards the vent. Its round cap overruns the nib
- * near the tip, which is what splits the point into the two tines a nib has;
- * outside the nib it is tile-coloured on a tile, so the overrun is invisible.
- */
-export const SLIT = { x1: 7.6, y1: 16.4, x2: 11.1, y2: 12.9, width: 1.6 } as const
-
-/** The vent hole the slit runs into. */
-export const VENT = { x: 12, y: 12, r: 1.7 } as const
-
-/**
- * The two colours the mark is made of, for the files that cannot read a CSS
- * variable: a favicon is loaded outside the document and an ICO has no
- * stylesheet at all. `--brand` and `--brand-foreground` in `styles.css` are
- * these same two colours, written in oklch; `logo.tsx` uses the variables so a
- * change to the palette reaches the screen, and a change here has to be made
- * in both places and the icons regenerated.
- *
- * White rather than `--background`'s near-white: at 16 px the nib is four
+ * White rather than `--background`'s near-white: at 16 px the nib is a few
  * pixels across and every hundredth of contrast against the tile counts.
  */
-export const BRAND_HEX = '#555de3'
-export const PAPER_HEX = '#ffffff'
+export const MARK_INK = '#ffffff'
+
+/** Trim the float noise a rotation leaves behind: `0.5000000000000001` → `0.5`. */
+function round(n: number): string {
+  return String(Number(n.toFixed(4)))
+}
+
+/**
+ * The gradient's two endpoints in the box's own coordinates, from
+ * `MARK.gradient.angle` read the CSS way: 0° points up, 90° right, so 135°
+ * runs top-left to bottom-right. The line is scaled the way CSS scales it —
+ * its ends are where the box's corners project onto it — so for a square tile
+ * at 135° they land exactly on the two corners.
+ */
+export function gradientLine(
+  width: number = MARK.size,
+  height: number = width,
+  angle: number = MARK.gradient.angle,
+) {
+  const rad = (angle * Math.PI) / 180
+  const dx = Math.sin(rad)
+  const dy = -Math.cos(rad)
+  const length = Math.abs(width * dx) + Math.abs(height * dy)
+  const cx = width / 2
+  const cy = height / 2
+  return {
+    x1: round(cx - (dx * length) / 2),
+    y1: round(cy - (dy * length) / 2),
+    x2: round(cx + (dx * length) / 2),
+    y2: round(cy + (dy * length) / 2),
+  }
+}
+
+/**
+ * The whole mark as standalone `<svg>` markup, for the files that cannot
+ * import React: `public/favicon.svg`, and the rasters `scripts/icons.mjs`
+ * renders from it.
+ *
+ * The gradient is declared in user space rather than over each shape's
+ * bounding box on purpose — the slit is stroked with the same gradient, and
+ * only a shared coordinate space makes it pick up the tile's colour *at that
+ * point*, so the cut disappears into the nib's background instead of drawing a
+ * line of its own.
+ */
+export function markSvg(opts: { id?: string } = {}): string {
+  const id = opts.id ?? 'q-grad'
+  const { size, tileRadius, gradient, ring, nib, slit } = MARK
+  const line = gradientLine()
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`,
+    `<defs>`,
+    `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}">`,
+    `<stop offset="0" stop-color="${gradient.from}"/>`,
+    `<stop offset="1" stop-color="${gradient.to}"/>`,
+    `</linearGradient>`,
+    `</defs>`,
+    `<rect width="${size}" height="${size}" rx="${tileRadius}" fill="url(#${id})"/>`,
+    `<circle cx="${ring.cx}" cy="${ring.cy}" r="${ring.r}" fill="none" stroke="${MARK_INK}" stroke-width="${ring.stroke}"/>`,
+    `<path d="${nib}" fill="${MARK_INK}"/>`,
+    `<line x1="${slit.x1}" y1="${slit.y1}" x2="${slit.x2}" y2="${slit.y2}" stroke="url(#${id})" stroke-width="${slit.width}" stroke-linecap="round"/>`,
+    `</svg>`,
+  ].join('\n')
+}

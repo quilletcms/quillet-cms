@@ -805,13 +805,14 @@ review of something nobody read. Opening an entry from a view and coming back
 puts you where you were: **Back to list** above the editor restores the view and
 its filters, remembered per project and environment for the life of the tab.
 
-**What the dashboard looks like.** The mark is a nib on a rounded tile, and it
-is one shape rather than a folder of them:
-`apps/dashboard/src/components/brand/mark.ts` holds the geometry and
-`logo.tsx` draws it on screen from the palette's `--brand` tokens. It sits at
-the head of the sidebar, on the projects list, over both auth forms and on the
-chrome-less status pages — the only screens in the dashboard with nothing else
-on them to say what failed to open.
+**What the dashboard looks like.** The mark is a Q whose tail is a quill nib,
+white on a violet-to-cyan tile, and it is one shape rather than a folder of
+them: `apps/dashboard/src/components/brand/mark.ts` holds the geometry and the
+two colours, and `logo.tsx` draws it on screen from the palette's `--brand`
+tokens, which carry that same pair. It sits at the head of the sidebar, on the
+projects list, over both auth forms and on the chrome-less status pages — the
+only screens in the dashboard with nothing else on them to say what failed to
+open.
 
 The files a browser asks for are committed, and there is nothing to run to get
 them: `apps/dashboard/public/` holds `favicon.svg`, a three-size `favicon.ico`,
