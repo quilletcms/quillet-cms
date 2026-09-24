@@ -1,8 +1,17 @@
+import globals from 'globals'
 import config from '@quillet/eslint-config'
 
 export default [
   ...config,
   { ignores: ['src/routeTree.gen.ts', 'src/api/schema.d.ts', 'dist/**'] },
+  {
+    // `scripts/icons.mjs` is a Node program, not part of the bundle: it reads
+    // `Buffer` and writes to `process.stdout`. The shared config hands Node's
+    // globals to `.ts` and to CommonJS `.js`, and flat config has no way to
+    // say "ES modules, but Node" without naming the extension.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
   {
     // A file route exports its `Route` object rather than the component, and a
     // shadcn primitive exports its cva variants beside one. Both are the

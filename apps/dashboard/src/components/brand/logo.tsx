@@ -1,35 +1,76 @@
 import { cn } from '@/lib/utils'
-import { MARK_SIZE, NIB_PATH, SLIT, TILE_RADIUS, VENT } from './mark'
+import { MARK, MARK_INK, gradientLine } from './mark'
+
+const line = gradientLine()
 
 /**
- * The Quillet mark: a nib on a tile, drawn from the numbers in `mark.ts` so it
- * is the same shape the browser tab shows.
+ * The Quillet mark: a Q with a nib for a tail, drawn from the numbers in
+ * `mark.ts` so it is the same shape the browser tab shows.
  *
  * Always decorative. It carries the product's identity and never its name — a
  * screen reader that announced "Quillet" twice, once for the picture and once
  * for the word beside it, would be reading a logo as two things. Every caller
  * pairs it with text: `QuilletLogo` below, or a label of its own.
  *
- * The colours are the palette's `--brand` tokens rather than the hex values,
- * so the mark on screen follows a theme change that a file in `public/` cannot.
+ * The tile's two colours come from the palette's `--brand` and `--brand-2`,
+ * which hold `MARK.gradient`'s own hex pair: the screen reads them through the
+ * stylesheet and the files in `public/` cannot, so the value is written in
+ * both places and the two are kept equal on purpose. Going through the
+ * properties rather than importing the constants is what lets a future theme
+ * repaint the tile without touching the geometry. The ink is the constant,
+ * because white is white in either theme and the glyph needs every hundredth
+ * of contrast it can get against the tile.
+ *
+ * `id` exists because a gradient is referenced by id, and a screen showing the
+ * mark twice would otherwise repeat one. Every copy is identical, so a repeat
+ * is harmless, but a caller that cares can name its own.
  */
-export function QuilletMark({ className }: { className?: string }) {
+export function QuilletMark({ className, id = 'q-grad' }: { className?: string; id?: string }) {
   return (
     <svg
-      viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`}
+      viewBox={`0 0 ${MARK.size} ${MARK.size}`}
       aria-hidden="true"
       focusable="false"
       className={cn('size-6 shrink-0', className)}
     >
-      <rect width={MARK_SIZE} height={MARK_SIZE} rx={TILE_RADIUS} fill="var(--brand)" />
-      <path d={NIB_PATH} fill="var(--brand-foreground)" />
-      <path
-        d={`M${SLIT.x1} ${SLIT.y1}L${SLIT.x2} ${SLIT.y2}`}
-        stroke="var(--brand)"
-        strokeWidth={SLIT.width}
+      <defs>
+        {/*
+          User space rather than each shape's bounding box: the slit is stroked
+          with this same gradient, and only a shared coordinate space makes it
+          pick up the tile's colour *at that point*, so the cut disappears into
+          the nib's background instead of drawing a line of its own.
+        */}
+        <linearGradient
+          id={id}
+          gradientUnits="userSpaceOnUse"
+          x1={line.x1}
+          y1={line.y1}
+          x2={line.x2}
+          y2={line.y2}
+        >
+          <stop offset="0" stopColor="var(--brand)" />
+          <stop offset="1" stopColor="var(--brand-2)" />
+        </linearGradient>
+      </defs>
+      <rect width={MARK.size} height={MARK.size} rx={MARK.tileRadius} fill={`url(#${id})`} />
+      <circle
+        cx={MARK.ring.cx}
+        cy={MARK.ring.cy}
+        r={MARK.ring.r}
+        fill="none"
+        stroke={MARK_INK}
+        strokeWidth={MARK.ring.stroke}
+      />
+      <path d={MARK.nib} fill={MARK_INK} />
+      <line
+        x1={MARK.slit.x1}
+        y1={MARK.slit.y1}
+        x2={MARK.slit.x2}
+        y2={MARK.slit.y2}
+        stroke={`url(#${id})`}
+        strokeWidth={MARK.slit.width}
         strokeLinecap="round"
       />
-      <circle cx={VENT.x} cy={VENT.y} r={VENT.r} fill="var(--brand)" />
     </svg>
   )
 }

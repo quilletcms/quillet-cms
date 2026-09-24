@@ -1,7 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <title>Quillet</title>
-  <rect width="24" height="24" rx="6" fill="#555de3"/>
-  <path d="M6 18A10 10 0 0 1 18 6A10 10 0 0 1 6 18Z" fill="#ffffff"/>
-  <path d="M7.6 16.4L11.1 12.9" stroke="#555de3" stroke-width="1.6" stroke-linecap="round"/>
-  <circle cx="12" cy="12" r="1.7" fill="#555de3"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="q-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64">
+<stop offset="0" stop-color="#5559E6"/>
+<stop offset="1" stop-color="#22B8D6"/>
+</linearGradient>
+</defs>
+<rect width="64" height="64" rx="16" fill="url(#q-grad)"/>
+<circle cx="30" cy="29" r="15" fill="none" stroke="#ffffff" stroke-width="7"/>
+<path d="M36 39 L44 33 L52 53 Z" fill="#ffffff"/>
+<line x1="44.5" y1="41" x2="48.5" y2="49" stroke="url(#q-grad)" stroke-width="1.8" stroke-linecap="round"/>
 </svg>

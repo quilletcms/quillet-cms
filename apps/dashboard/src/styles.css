@@ -58,24 +58,44 @@
 }
 
 /**
- * The one colour in the dashboard.
+ * The only colour in the dashboard.
  *
  * Everything else in this palette is neutral — every `--chart-*` and every
  * surface is chroma 0 — because the content a person is editing is the only
  * thing on the screen that should be asking for attention. The brand is the
- * exception, and it is spent in one place: the mark in `logo.tsx` and the
- * icons in `public/`, which are the same two colours written as hex in
- * `mark.ts` because a favicon is loaded with no stylesheet to read.
+ * exception, and it is spent in one place: the mark in `logo.tsx`, whose tile
+ * is a 135° gradient from `--brand` to `--brand-2`.
  *
- * The same value in both themes. White on it is 5.17:1, which clears AA for
- * the nib; the tile reads 5.17:1 against the light background and 3.83:1
- * against the dark one, and a graphic owes 3:1. A second, lighter brand for
- * dark mode would buy nothing and be a second colour to keep in step with
- * five generated files.
+ * `--brand-2` is the second stop and nothing else. The two are
+ * `MARK.gradient.from` and `MARK.gradient.to` from `mark.ts`, to the byte:
+ * the tile in the sidebar and the tile in the browser tab are the same two
+ * colours, and holding them side by side is the whole point — the icons in
+ * `public/` are fetched with no stylesheet to read and an ICO has no
+ * stylesheet at all, so they cannot reach these properties and the pair has
+ * to be written twice. `mark.ts` is the one that is allowed a colour literal;
+ * this is the copy, and a change there is a change here.
+ *
+ * Hex rather than the oklch the rest of this palette is written in, for that
+ * reason alone. Nothing here needs the wider gamut or a `color-mix()` on the
+ * brand, and an oklch that rounds to a neighbouring sRGB triple would put a
+ * visible seam between the logo and the favicon.
+ *
+ * The same values in both themes, and no dark-mode variant: a tile carrying
+ * its own two colours is already legible on white and on near-black — the
+ * violet end reads 5.31:1 against the light background and 3.73:1 against the
+ * dark one, the cyan end 2.36:1 and 8.39:1 — so between them the mark always
+ * has an edge somewhere, and a second pair would be two more colours to keep
+ * in step with five generated files.
+ *
+ * White on the violet end is 5.31:1 and on the cyan end 2.36:1, so the glyph's
+ * contrast varies along the diagonal. That is a logo, which WCAG exempts from
+ * the non-text contrast rule, and the mark is `aria-hidden` with the word
+ * "Quillet" beside it carrying the meaning — nothing is only readable here.
  */
 :root,
 .dark {
-  --brand: oklch(0.55 0.2 275);
+  --brand: #5559e6;
+  --brand-2: #22b8d6;
   --brand-foreground: oklch(1 0 0);
 }
 
