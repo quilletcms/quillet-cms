@@ -12,11 +12,14 @@ const line = gradientLine()
  * for the word beside it, would be reading a logo as two things. Every caller
  * pairs it with text: `QuilletLogo` below, or a label of its own.
  *
- * The tile's two colours are the palette's `--brand` and `--brand-2` rather
- * than the hex values in `mark.ts`, so the mark on screen follows a theme
- * change that a file in `public/` cannot. The ink stays the hex white: it is
- * the same white in both themes, and the nib needs every hundredth of contrast
- * it can get against the tile.
+ * The tile's two colours come from the palette's `--brand` and `--brand-2`,
+ * which hold `MARK.gradient`'s own hex pair: the screen reads them through the
+ * stylesheet and the files in `public/` cannot, so the value is written in
+ * both places and the two are kept equal on purpose. Going through the
+ * properties rather than importing the constants is what lets a future theme
+ * repaint the tile without touching the geometry. The ink is the constant,
+ * because white is white in either theme and the glyph needs every hundredth
+ * of contrast it can get against the tile.
  *
  * `id` exists because a gradient is referenced by id, and a screen showing the
  * mark twice would otherwise repeat one. Every copy is identical, so a repeat
