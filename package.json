@@ -1,6 +1,7 @@
 {
   "name": "quillet-cms",
   "private": true,
+  "license": "MIT",
   "engines": {
     "node": ">=26.0.0"
   },
