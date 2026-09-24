@@ -1,0 +1,8 @@
+{
+  "size": 64,
+  "tileRadius": 16,
+  "gradient": { "from": "#5559E6", "to": "#22B8D6", "angle": 135 },
+  "ring": { "cx": 30, "cy": 29, "r": 15, "stroke": 7 },
+  "nib": "M36 39 L44 33 L52 53 Z",
+  "slit": { "x1": 44.5, "y1": 41, "x2": 48.5, "y2": 49, "width": 1.8 }
+}
