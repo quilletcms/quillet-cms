@@ -16,10 +16,12 @@
  * room, and the component scales the box down to whatever `size-*` the caller
  * asks for.
  *
- * This is the one file in the dashboard allowed to spell a colour as a hex
- * literal: the mark has to travel to places that have never heard of a CSS
- * variable — a favicon is fetched with no stylesheet, and an ICO has no
- * stylesheet at all.
+ * The colours are spelled as hex literals because the mark has to travel to
+ * places that have never heard of a CSS variable — a favicon is fetched with
+ * no stylesheet, and an ICO has no stylesheet at all. `--brand` and
+ * `--brand-2` in `styles.css` are the same two values to the byte, so the
+ * tile in the sidebar and the tile in the browser tab are one colour pair;
+ * this file is where they are decided and that one is the copy.
  */
 export const MARK = {
   size: 64,
@@ -33,7 +35,7 @@ export const MARK = {
 /**
  * The mark's ink. Not part of `MARK` — the shared fixture holds the geometry
  * the two repositories must agree on, and white is not a number to drift on —
- * but it lives here so this stays the only file that spells a hex colour.
+ * but it lives here beside the two colours it is drawn against.
  *
  * White rather than `--background`'s near-white: at 16 px the nib is a few
  * pixels across and every hundredth of contrast against the tile counts.

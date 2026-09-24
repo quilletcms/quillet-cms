@@ -66,13 +66,19 @@
  * exception, and it is spent in one place: the mark in `logo.tsx`, whose tile
  * is a 135° gradient from `--brand` to `--brand-2`.
  *
- * `--brand-2` is the second stop and nothing else. It is the documentation
- * site's cyan, so the two properties carry the same mark; the pair is also
- * spelled as hex in `mark.ts`, because the generated files in `public/` are
- * fetched with no stylesheet to read and an ICO has no stylesheet at all.
- * These oklch values and those hex literals are the same two colours to the
- * eye, not to the byte — the screen follows the palette and the icons follow
- * `mark.ts`, and neither is the other's source.
+ * `--brand-2` is the second stop and nothing else. The two are
+ * `MARK.gradient.from` and `MARK.gradient.to` from `mark.ts`, to the byte:
+ * the tile in the sidebar and the tile in the browser tab are the same two
+ * colours, and holding them side by side is the whole point — the icons in
+ * `public/` are fetched with no stylesheet to read and an ICO has no
+ * stylesheet at all, so they cannot reach these properties and the pair has
+ * to be written twice. `mark.ts` is the one that is allowed a colour literal;
+ * this is the copy, and a change there is a change here.
+ *
+ * Hex rather than the oklch the rest of this palette is written in, for that
+ * reason alone. Nothing here needs the wider gamut or a `color-mix()` on the
+ * brand, and an oklch that rounds to a neighbouring sRGB triple would put a
+ * visible seam between the logo and the favicon.
  *
  * The same values in both themes, and no dark-mode variant: a tile carrying
  * its own two colours is already legible on white and on near-black — the
@@ -88,8 +94,8 @@
  */
 :root,
 .dark {
-  --brand: oklch(0.55 0.2 275);
-  --brand-2: oklch(0.75 0.14 215);
+  --brand: #5559e6;
+  --brand-2: #22b8d6;
   --brand-foreground: oklch(1 0 0);
 }
 
