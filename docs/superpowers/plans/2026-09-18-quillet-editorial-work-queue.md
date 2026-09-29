@@ -32,7 +32,7 @@
 - **Suites before each commit that touches code:** the changed package's tests; `npm run lint` and `npm run build` at the end of each task.
 - `npm run openapi && npm run api:types` after any view/route change; commit `openapi.json` and `apps/dashboard/src/api/schema.d.ts`; `npm test -w apps/api -- test/openapi.spec.ts` must pass.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Short docblocks that say *why*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>` (the model actually writing the commit).
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion.**
 - **Vocabulary on screen:** "translation", "source", "reviewed", "needs review", "unpublished changes", "missing", "partial", "measured on drafts". Not "freshness", "revision", "hash", "queue" (the screen says "View").
 
@@ -247,9 +247,7 @@ about whether the source moved on since somebody last looked. A
 review now names the source and translation versions it was made
 against, verified in one transaction so a save landing in between
 refuses it, and the translations view says whether a review is
-needed and why.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+needed and why."
 ```
 
 ### Task 2: `GET …/work-queue` — bounded, server-side, keyset
@@ -383,9 +381,7 @@ translations needing review, one view at a time, over keys scanned in
 order in bounded batches: the per-key completeness computation, done
 for a batch, so a page costs six queries. The cursor is the last key
 scanned, so a sparse view still ends, and nothing is filtered on a
-client-side page.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+client-side page."
 ```
 
 ---
@@ -481,9 +477,7 @@ MSW: `GET translations/*` adds `review` per locale using `state.reviews` and the
 ```bash
 npm test -w apps/dashboard && npm run lint && npm run build
 git add apps/dashboard
-git commit -m "feat(dashboard): say why a translation needs review, and mark it reviewed
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): say why a translation needs review, and mark it reviewed"
 ```
 
 ### Task 4: The content index gets views and filters
@@ -565,9 +559,7 @@ MSW: `GET work-queue` over `state.documents`/`state.versions`/`state.reviews` wi
 ```bash
 npm test -w apps/dashboard && npm run lint && npm run build
 git add apps/dashboard
-git commit -m "feat(dashboard): views over unfinished work in the content index
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): views over unfinished work in the content index"
 ```
 
 ### Task 5: Returning restores the list; docs
@@ -611,9 +603,7 @@ README: in the dashboard section (around 512-667) a paragraph on the View contro
 ```bash
 npm test -w apps/dashboard && npm run lint && npm run build && npx prettier --write README.md docs && npm run lint
 git add apps/dashboard README.md docs
-git commit -m "feat(dashboard): come back to the list you left; docs for the work queue
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): come back to the list you left; docs for the work queue"
 ```
 
 ---

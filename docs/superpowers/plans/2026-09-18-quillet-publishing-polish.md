@@ -30,7 +30,7 @@
 - **Suites before each commit that touches code:** the changed package's tests; `npm run lint` and `npm run build` at the end of each task.
 - `npm run openapi && npm run api:types` after any view/route/body-schema change; commit `openapi.json` and `apps/dashboard/src/api/schema.d.ts`; `npm test -w apps/api -- test/openapi.spec.ts` must pass.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Short docblocks that say *why*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>` (the model actually writing the commit).
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion.**
 - **Vocabulary on screen:** "document", "locale", "live", "version", "summary". Not "impact", "dry run", "refs", "hop".
 
@@ -214,9 +214,7 @@ A page whose draft dropped a reference its live version still holds
 was missing from the publish-impact summary and from the cache purge:
 refs[] follows the draft. The publish now copies refs into
 publishedRefs on the row, the unpublish clears it, and both readers
-find referrers through it. A migration backfills rows already live.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+find referrers through it. A migration backfills rows already live."
 ```
 
 ### Task 2: Limits and blockers on the view; the version precondition on publish
@@ -362,9 +360,7 @@ moved on is refused with 409 conflict inside the transaction, before
 any write, naming both versions. Callers that name nothing are
 unchanged. The summary now carries its own limits and, per blocker,
 the document the refusal is about, so a dialog can label and link
-from data rather than from constants copied across the wire.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+from data rather than from constants copied across the wire."
 ```
 
 ---
@@ -516,9 +512,7 @@ new tab with the environment, locale and folder carried along; the
 draft underneath is untouched. The summary says where it stops from
 what the API tells it, a blocker about another document links to it,
 and a summary that failed to refresh no longer leaves Publish enabled
-over the old answer.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+over the old answer."
 ```
 
 ### Task 4: Confirm publishes the reviewed version; a stale one asks for a refresh
@@ -580,9 +574,7 @@ git commit -m "feat(dashboard): publish the version the summary showed
 Confirm used to publish whatever was current, which could be a save
 that landed after the person read the summary. The dialog now sends
 the version it summarised; a draft that moved on is refused, and the
-dialog offers a fresh summary rather than a blind retry.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+dialog offers a fresh summary rather than a blind retry."
 ```
 
 ---
@@ -601,9 +593,7 @@ Co-Authored-By: <model> <noreply@anthropic.com>"
 ```bash
 npx prettier --write README.md docs/feature-status.md && npm run lint
 git add README.md docs/feature-status.md
-git commit -m "docs(publishing): the summary follows what is live, links out, and publishes what was reviewed
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "docs(publishing): the summary follows what is live, links out, and publishes what was reviewed"
 ```
 
 ---

@@ -27,7 +27,7 @@
 - **Dashboard tests** under `apps/dashboard/test/`; single file: `npm test -w apps/dashboard -- test/routes/document.test.tsx`. Full: `npm test -w apps/dashboard`. Then `npm run lint` and `npm run build` before committing.
 - **Playwright must NOT be run from this worktree.**
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Short docblocks that say *why*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>`.
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion.** The five conflict tests in `document.test.tsx` (lines 317-460) keep passing as they are.
 - **Vocabulary on screen:** "Your edits", "Latest saved", "the version you loaded", "result", "Save resolved version". Not "merge", "base", "revision", "hash".
 - **Colour is never the sole carrier**: diff lines carry a `+`/`−` marker and an accessible label, not only a background.
@@ -150,9 +150,7 @@ export function diffLines(before: string, after: string): DiffLine[] {
 ```bash
 npm test -w apps/dashboard -- test/lib/text-diff.test.ts test/editor/line-diff.test.tsx && npm run lint && npm run build
 git add apps/dashboard/src/lib/text-diff.ts apps/dashboard/src/components/editor/line-diff.tsx apps/dashboard/test/lib/text-diff.test.ts apps/dashboard/test/editor/line-diff.test.tsx
-git commit -m "feat(dashboard): a line diff for comparing two versions of a document
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): a line diff for comparing two versions of a document"
 ```
 
 ### Task 2: The recovery panel — compare, build a result, save it against the latest
@@ -295,9 +293,7 @@ what they changed and what you changed, both against the version you
 loaded, a result you can edit, and a save made against the latest
 version — so a second competing save is refused and the result kept,
 rather than either person's work being overwritten. Metadata is shown
-side by side because the concurrency token covers content only.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+side by side because the concurrency token covers content only."
 ```
 
 ### Task 3: Docs
@@ -311,9 +307,7 @@ Co-Authored-By: <model> <noreply@anthropic.com>"
 ```bash
 npx prettier --write README.md docs/feature-status.md && npm run lint
 git add README.md docs/feature-status.md
-git commit -m "docs(editor): how a conflicting save is resolved, and what the token covers
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "docs(editor): how a conflicting save is resolved, and what the token covers"
 ```
 
 ---

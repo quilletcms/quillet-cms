@@ -21,12 +21,7 @@
 - **Suites:** `TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api`, `npm test -w apps/dashboard`, `npm run lint` (repo-wide, includes `prettier --check` over markdown), `npm run build` (the only thing that typechecks the dashboard).
 - `npm run openapi` regenerates `openapi.json` (byte-for-byte drift test at `apps/api/test/openapi.spec.ts:195`); `npm run api:types` regenerates `apps/dashboard/src/api/schema.d.ts`. Commit both whenever they change.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Comment voice matches the surrounding code: short docblocks that say *why*, not *what*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with:
-  ```
-  Co-Authored-By: <model> <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
-  ```
-  `<model>` is **the model actually writing that commit**, from your own session's attribution reminder — not a name copied out of this plan.
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion** to make something pass. If one breaks, add the new field to its expectation or scope the query without narrowing what it proves, and say so in your report.
 
 ---
@@ -267,9 +262,6 @@ A slash in a name is refused rather than stripped, which is the one
 place this differs from an asset's name: an upload's filename
 legitimately carries a path, while a folder name carrying one is
 somebody expecting a tree this model does not build.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -438,9 +430,6 @@ underneath it, which is the half that would push descendants past the
 cap. Both walks are bounded rather than trusting the stored rows: a
 cycle a bug produced would otherwise spin forever on a route anybody can
 call.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -583,9 +572,6 @@ renaming a folder would become a breaking change for that site.
 migrate.spec.ts learns both the new collection and the new asset index:
 production runs autoIndex off, and that assertion is the record of what
 a production database is supposed to look like.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -971,9 +957,6 @@ envelope asset deletion already answers with rather than growing the
 error vocabulary for a synonym. Nothing recurses: asset deletion is
 permanent and frees quota, so a recursive folder delete would be the one
 call in this API able to destroy a campaign's images in a click.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -1191,9 +1174,6 @@ row written before this field existed has no value and is at the root,
 which is precisely the set that filter exists to return. Dedup is
 untouched — the bytes are the identity, and a second upload does not get
 to move somebody else's file.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -1306,9 +1286,6 @@ is why this lands before any UI.
 
 qk.assets gains folder, so two folder views cannot share a cache entry
 and show each other's files.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -1417,9 +1394,6 @@ a name from.
 The upload's folder is captured onto the row when it is queued, not read
 when it is sent: navigating to another folder mid-batch must not
 redirect the files still waiting.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -1510,9 +1484,6 @@ widget's worth of ARIA.
 A refused delete shows what is inside rather than a generic error. The
 counts are already in the envelope, and "empty it first" is only
 actionable if you know what is in there.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 
@@ -1557,9 +1528,6 @@ The README says plainly that moving a file cannot change what a site
 receives, because content points at a file by id and never by path. That
 is the reason folders stay an authoring concept, and it is the question
 a reader will otherwise ask.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
 

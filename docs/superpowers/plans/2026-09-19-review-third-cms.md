@@ -15,7 +15,7 @@
 - Work in `/Users/iegorkozakov/orca/workspaces/quillet-cms/review-third` on branch `feat/review-third` (from the merged `main`). Never `cd` elsewhere. Do not start Docker containers.
 - Wait for the dependency install before any npm command: `until grep -q '^cms exit' /tmp/claude-501/cms3-install.log; do sleep 10; done; tail -1 /tmp/claude-501/cms3-install.log` must print `cms exit 0`.
 - Prefix every npm command with `PATH="$HOME/.nvm/versions/node/v26.8.2/bin:$PATH"`. Iterate with `npm test -w apps/api -- test/import.e2e-spec.ts`; finish with `npm test -w apps/api -- --maxWorkers=3`, `npm run lint`, and `npm run openapi && npm run api:types` producing no diff.
-- One commit per task, repo style, ending with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. Never `git stash`. Never touch `main`.
+- One commit per task, repo style. Never `git stash`. Never touch `main`.
 
 ---
 
@@ -154,9 +154,7 @@ reasoning that only a final key needed protecting. But discard also
 removes the staged rows and the import record, which a commit that
 claimed the import a moment after the cleanup's read is working from.
 The claim is now unconditional; its conditional write is what notices
-the commit.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+the commit."
 ```
 
 ---

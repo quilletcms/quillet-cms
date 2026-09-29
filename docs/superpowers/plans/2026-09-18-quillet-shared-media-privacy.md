@@ -35,7 +35,7 @@ The review lists four decisions to settle before touching interfaces. These are 
 - **Suites before every commit that touches code:** the changed package's tests, then `npm run lint` (eslint + `prettier --check` over ts/tsx/md/json) and `npm run build` (the only thing that typechecks the dashboard) at the end of each task.
 - `npm run openapi` regenerates `openapi.json` (byte-for-byte drift test at `apps/api/test/openapi.spec.ts`); `npm run api:types` regenerates `apps/dashboard/src/api/schema.d.ts`. Run both after any change to a route, an error schema, a view schema or `RESPONSE_VIEWS`, and commit both.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Comment voice matches the surrounding code: short docblocks that say *why*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>` where `<model>` is the model actually writing the commit (read your own session's attribution reminder).
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion** to make something pass. If one breaks, extend its expectation or its setup without narrowing what it proves, and say so in your report.
 - **Vocabulary on screen:** "file", "public", "private", "description" (for alt text), "caption", "decorative". Never "asset", "alt", "dedup", "mismatch" in user-facing copy.
 
@@ -334,9 +334,7 @@ answers 409 visibility_mismatch with the existing asset on the body,
 on both the lookup and the lost-race path, so the caller chooses: use
 the file as it is, or change its visibility deliberately. An upload
 that sent no visibility part expressed no preference and keeps the
-200, so scripts that never mentioned it do not start failing.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+200, so scripts that never mentioned it do not start failing."
 ```
 
 ---
@@ -635,9 +633,7 @@ The queue turned every 4xx into a failed row. A visibility_mismatch is
 not a failure: the bytes are fine, the project has them, and the only
 question is whether this person wants that file as it is. The row now
 stops with the sentence, offers the existing file or a cancel, and a
-review where there is somewhere to open the file's details.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+review where there is somewhere to open the file's details."
 ```
 
 ### Task 3: "Review file visibility" opens the file's details
@@ -728,9 +724,7 @@ git commit -m "feat(dashboard): review a duplicate's visibility from the queue
 The media page opens the file named in ?asset=, which is what the queue
 row's Review does there. Inside the picker there is no room for a second
 dialog, so Review is a link to the media page in a new tab; the draft
-underneath stays where it is.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+underneath stays where it is."
 ```
 
 ---
@@ -907,9 +901,7 @@ the form changed it on Save with only an inline warning. The save now
 opens a confirmation that lists the documents using the file — the same
 answer the delete guard reads — and says what each direction costs. The
 private help says what a private link is: one that expires, usable by
-whoever holds it until then.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+whoever holds it until then."
 ```
 
 ---
@@ -1103,9 +1095,7 @@ git commit -m "feat(assets): a use of a file may carry its own description
 photo shared one description. A pointer may now also hold alt, caption
 and decorative for that use; any other key still means the object is
 not a pointer. Absent inherits the file's default, an empty string is
-a decision, and the save refuses the wrong kind of value at the key.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+a decision, and the save refuses the wrong kind of value at the key."
 ```
 
 ### Task 6: Delivery and the generated types say what a use resolves to
@@ -1213,9 +1203,7 @@ answers with the use's: the pointer's alt when it has one, the file's
 default when it does not, and an empty string for a decorative use —
 plus caption and decorative on the inlined payload. Locale fallback
 needs nothing new: the pointer is merged as body data before assets are
-inlined, so a translation inherits the caption it left out.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+inlined, so a translation inherits the caption it left out."
 ```
 
 ---
@@ -1345,9 +1333,7 @@ a photo read the file's one description. Under the chosen file it now
 offers the file's default, a description for this use, a caption, and
 a decorative choice that says it changes nothing for other uses. An
 emptied description stays an explicit empty; an emptied caption is
-removed, since there is nothing for it to inherit.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+removed, since there is nothing for it to inherit."
 ```
 
 ### Task 8: The built-in preview reads the use the way delivery does
@@ -1385,9 +1371,7 @@ const alt =
 ```bash
 npm test -w apps/dashboard && npm run lint && npm run build
 git add apps/dashboard/src/lib/preview apps/dashboard/test
-git commit -m "feat(dashboard): the preview reads a use's description as delivery does
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): the preview reads a use's description as delivery does"
 ```
 
 ---
@@ -1424,9 +1408,7 @@ Assets row: Evidence gains `assets-private.e2e-spec.ts` (mismatch), `assets-refe
 ```bash
 npx prettier --write README.md docs && npm run lint
 git add README.md docs
-git commit -m "docs(assets): the visibility mismatch, per-use descriptions, and what a private link is
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "docs(assets): the visibility mismatch, per-use descriptions, and what a private link is"
 ```
 
 ---

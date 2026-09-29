@@ -32,7 +32,7 @@
 - **Before each commit:** the changed package's tests; `npm run lint` and `npm run build` at the end of each task.
 - **Contract:** `npm run openapi && npm run api:types` after any route or view change; commit `openapi.json` and `apps/dashboard/src/api/schema.d.ts`; `npm test -w apps/api -- test/openapi.spec.ts` must pass, and a second `npm run openapi` must leave no diff.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Short docblocks that say *why*, in the voice of the files around them.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>` (the model actually writing the commit).
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion.** `registerAndLogin` and every suite that uses it keep working because the defaults are `open` and `off`.
 - **Never log a provider token or an email address.** A refusal logs the provider, the code and the display handle (GitHub login; Google email's *domain*).
 - **Vocabulary on screen:** "Sign in", "Continue with GitHub", "Continue with Google", "organisation", "domain". Not "OAuth", "SSO", "provider" (the word is fine in code and docs, not on a button).

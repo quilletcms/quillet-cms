@@ -21,7 +21,7 @@
 - **Suites:** `npm test -w apps/api`, `npm test -w apps/dashboard`, `npm run lint` (repo-wide; includes `prettier --check` over markdown), `npm run build` (the only thing that typechecks the dashboard).
 - `npm run openapi` regenerates `openapi.json` (byte-for-byte drift test at `apps/api/test/openapi.spec.ts`); `npm run api:types` regenerates `apps/dashboard/src/api/schema.d.ts`. Run both after any change to a route, a view schema, or `RESPONSE_VIEWS`, and commit both.
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Comment voice matches the surrounding code: short docblocks that say *why*, not *what*.
-- **Commits:** conventional prefix, imperative subject, a body that says why, ending with `Co-Authored-By: <model> <noreply@anthropic.com>` where `<model>` is the model actually writing that commit (read your own session's attribution reminder; do not copy a name from this plan).
+- **Commits:** conventional prefix, imperative subject, a body that says why.
 - **Never weaken an existing assertion** to make something pass. If one breaks, extend its expectation or its setup without narrowing what it proves, and say so in your report.
 - **Vocabulary on screen:** "document", "locale", "translation", "live". Do not introduce "release", "impact" or "dry run" into user-facing copy; those are API and code words.
 
@@ -177,9 +177,7 @@ git commit -m "docs: keep one index of what is implemented and what is only desi
 The specifications are detailed enough to be mistaken for working
 features, and several supersede parts of earlier ones. One table, with a
 test or a route id per row, is what a contributor reads instead of the
-history of every plan (feature review F7).
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+history of every plan (feature review F7)."
 ```
 
 ---
@@ -898,9 +896,7 @@ git commit -m "feat(publishing): say what a publish would change before it is do
 A read route that runs the publish's own checks inside a rolled-back
 transaction and walks refs[] to the live pages that inline the key, two
 hops deep — the same distance the cache forgets. The dashboard's
-confirmation reads it (feature review F1).
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+confirmation reads it (feature review F1)."
 ```
 
 ### Task 3: Dashboard — the impact query and its mock
@@ -1090,9 +1086,7 @@ Expected: PASS.
 git add apps/dashboard/src/api apps/dashboard/test
 git commit -m "feat(dashboard): read what a publish would change
 
-The query and its double. The dialog that shows it comes next.
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+The query and its double. The dialog that shows it comes next."
 ```
 
 ### Task 4: Dashboard — the publish confirmation
@@ -1454,9 +1448,7 @@ Publishing a component changes every live page that inlines it, and none
 of those pages is on the screen the button is on. The confirmation reads
 the publish-impact route and lists them, names the locales served by
 fallback, and refuses up front when the API says the publish would be
-refused (feature review F1).
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+refused (feature review F1)."
 ```
 
 ### Task 5: Browser specs and README for F1
@@ -1496,9 +1488,7 @@ Under `## The OpenAPI contract`, after the last "What changed for clients …" s
 ```bash
 npx prettier --write README.md && npm run lint
 git add apps/dashboard/e2e README.md
-git commit -m "docs(publishing): document the publish-impact route; confirm step in browser specs
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "docs(publishing): document the publish-impact route; confirm step in browser specs"
 ```
 
 ---
@@ -1970,9 +1960,7 @@ git commit -m "feat(documents): report how complete each locale of a document is
 
 One read per key: source, missing, partial or translated per project
 locale, measured on drafts with the merge a save already runs, so the
-editor and the publish cannot disagree with it (feature review F3).
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+editor and the publish cannot disagree with it (feature review F3)."
 ```
 
 ### Task 7: Dashboard — the translations query, its mock and invalidation
@@ -2142,9 +2130,7 @@ In `hooks/publishing.ts` `usePublishing`'s `onSuccess`, inside the per-key loop 
 ```bash
 npm test -w apps/dashboard
 git add apps/dashboard/src/api apps/dashboard/test
-git commit -m "feat(dashboard): read each locale's translation status
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "feat(dashboard): read each locale's translation status"
 ```
 
 ### Task 8: Dashboard — the Translations panel and the index's missing count
@@ -2376,9 +2362,7 @@ git commit -m "feat(dashboard): show which locales are missing or partial
 
 A Translations panel beside the document, from the API's own measure, and
 a missing count in the content index's Locales column, derived from the
-project's locale list (feature review F3).
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+project's locale list (feature review F3)."
 ```
 
 ---
@@ -2422,9 +2406,7 @@ Expected: all green. Paste the summary lines of each suite into the report.
 
 ```bash
 git add docs/feature-status.md README.md
-git commit -m "docs: mark publishing impact and translation status implemented
-
-Co-Authored-By: <model> <noreply@anthropic.com>"
+git commit -m "docs: mark publishing impact and translation status implemented"
 ```
 
 - [ ] **Step 5: Report**

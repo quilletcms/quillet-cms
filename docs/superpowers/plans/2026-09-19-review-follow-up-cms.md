@@ -15,7 +15,7 @@
 - Work in `/Users/iegorkozakov/orca/workspaces/quillet-cms/review-fixes` on branch `feat/review-follow-up` (branched from the merged `main`, dependencies installed). Never `cd` elsewhere. Do not start Docker containers; Mongo (27017), Redis (6381) and MinIO (9002) are already running and shared.
 - Prefix every npm command with `PATH="$HOME/.nvm/versions/node/v26.8.2/bin:$PATH"`; the API suite fails under the default Node 22.
 - Iterate on one file: `npm test -w apps/api -- test/import.e2e-spec.ts`. Before the final commit: `npm test -w apps/api -- --maxWorkers=3`, `npm run lint`, and `npm run openapi && npm run api:types` producing no diff.
-- One commit per task, repo style (`fix(import): …`), ending with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. Never `git stash`. Never touch `main`.
+- One commit per task, repo style (`fix(import): …`). Never `git stash`. Never touch `main`.
 - Comments explain a decision in the dense, specific voice of the surrounding code.
 
 ---
@@ -145,9 +145,7 @@ git commit -m "fix(import): a retry hashes the final object before trusting it
 Two imports that each promoted the same id and then lost every
 environment leave one's bytes under the key with the other's flag set,
 and a length check cannot tell them apart. The retry branch now reads
-and hashes the object; it is the one path that has to.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+and hashes the object; it is the one path that has to."
 ```
 
 ---
@@ -359,9 +357,7 @@ Promotion was serialised per project but cleanup was not, and cleanup
 decided by asset rows a sibling's commit had not written yet, so an
 abort could delete the object that commit had just moved into place.
 Cleanup of an import that promoted anything now takes the same lock,
-and a final key another staged import has promoted is left to it.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+and a final key another staged import has promoted is left to it."
 ```
 
 ---
@@ -454,9 +450,7 @@ git commit -m "fix(publishing): a schema blocker names the schema as its target
 
 The impact view carried a target for a referenced document but not for
 the schema a document is bound to, so a client publishing the schema in
-the same batch could not tell that the blocker was satisfied.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+the same batch could not tell that the blocker was satisfied."
 ```
 
 ---

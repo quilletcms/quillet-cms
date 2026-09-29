@@ -14,7 +14,7 @@
 
 - Work in `/Users/iegorkozakov/orca/workspaces/quillet-cms/review-fixes` on branch `feat/review-fixes`. Never `cd` to the main checkout or another worktree. Do not start Docker containers: Mongo (27017), Redis (6381) and MinIO (9002) are already running and shared.
 - Run one API test file while iterating: `npm test -w apps/api -- test/import.e2e-spec.ts`. For the store contract with the S3 half: `TEST_S3_ENDPOINT=http://localhost:9002 npm test -w apps/api -- test/store.contract.spec.ts`. Before the final commit: `npm test -w apps/api -- --maxWorkers=3`, `npm run lint`, `npm run openapi && npm run api:types` producing no diff.
-- One commit per task, message in the repo's style (`fix(import): …`, imperative). End every commit message with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+- One commit per task, message in the repo's style (`fix(import): …`, imperative).
 - Never `git stash`. Never touch `main`.
 - Comments explain a decision, not what the code does; match the voice of the surrounding comments, which is dense and specific.
 - The `openapi.json` at the repo root and `apps/dashboard/src/api/schema.d.ts` are generated and committed; regenerate them with `npm run openapi && npm run api:types` in any task that changes a route.
@@ -119,9 +119,7 @@ git commit -m "feat(documents): includeIndex lists folder settings rows for a ba
 
 The listing hides every _index, and the CLI's backup inferred folders
 from the keys it saw, so a folder holding nothing but its _index had no
-path to be found by. The flag is off by default; nothing else changes.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+path to be found by. The flag is off by default; nothing else changes."
 ```
 
 ---
@@ -197,9 +195,7 @@ git commit -m "fix(import): refuse bytes whose length is not the archived size
 
 The quota check and the asset row both use the size the archive
 declared, and receive verified the hash and the type but never the
-length, so size: 0 with the right sha256 stored a real file for free.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+length, so size: 0 with the right sha256 stored a real file for free."
 ```
 
 ---
@@ -315,9 +311,7 @@ git commit -m "fix(import): a bound key may not touch an import staged for anoth
 
 Staging refused a key bound elsewhere, but get, bytes, commit and abort
 looked the import up by project and id alone, so a staging-bound key
-that knew a production import's id could feed, commit or abort it.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+that knew a production import's id could feed, commit or abort it."
 ```
 
 ---
@@ -438,9 +432,7 @@ git add apps/api/src/assets/store/asset-store.ts apps/api/src/assets/store/disk.
 git commit -m "feat(assets): the store can move an object, and an import has a prefix of its own
 
 A rename on disk and a server-side copy plus delete on S3, for the
-import commit that will promote staged bytes to their final key.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+import commit that will promote staged bytes to their final key."
 ```
 
 ---
@@ -733,9 +725,7 @@ were checked at staging, so the second upload wrote over what the first
 had just made live. Bytes now arrive under the import's own prefix and
 are moved once at commit; a committed row with different bytes is a
 409 there, and an abort removes only what it promoted and nothing a row
-names.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+names."
 ```
 
 ---
