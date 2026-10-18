@@ -60,7 +60,7 @@ export type RunOutcome = 'delivered' | 'failed' | 'deferred' | 'cancelled' | 'ab
 @Injectable()
 export class DeliveryRunner {
   private readonly logger = new Logger(DeliveryRunner.name)
-  /** `apps/api/package.json`'s version, read once at boot: `quillet/0.0.0` until releases are tagged. */
+  /** `apps/api/package.json`'s version, read once at boot — `quillet/1.0.0` for the first release. */
   private readonly userAgent = `quillet/${apiVersion()}`
 
   constructor(

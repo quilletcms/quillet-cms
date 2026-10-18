@@ -1,3 +1,4 @@
+import { apiVersion } from '../src/openapi/workspace'
 import { WebhookDeliverer } from '../src/webhooks/deliverer'
 import { DnsResolver } from '../src/webhooks/dns-resolver'
 import { WebhookHttpClient } from '../src/webhooks/http-client'
@@ -6,7 +7,7 @@ import { withTestApp, type TestApp } from './setup'
 
 const HEADERS = {
   'content-type': 'application/json; charset=utf-8',
-  'user-agent': 'quillet/0.0.0',
+  'user-agent': `quillet/${apiVersion()}`,
   'quillet-event': 'ping',
 }
 
@@ -45,7 +46,7 @@ describe('one delivery attempt', () => {
     expect(receiver.requests[0].headers['content-type']).toBe('application/json; charset=utf-8')
     // undici supplies a user agent of its own only when the caller sent none,
     // so §4.3's `quillet/<version>` is what an endpoint sees.
-    expect(receiver.requests[0].headers['user-agent']).toBe('quillet/0.0.0')
+    expect(receiver.requests[0].headers['user-agent']).toBe(`quillet/${apiVersion()}`)
   })
 
   it('fails on a 5xx with the sentence and the body as the excerpt', async () => {

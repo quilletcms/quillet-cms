@@ -7,6 +7,7 @@ import {
   Environment,
   type EnvironmentDocument,
 } from '../src/environments/schemas/environment.schema'
+import { apiVersion } from '../src/openapi/workspace'
 import { RETRY_DELAYS_MS } from '../src/webhooks/backoff'
 import { Clock } from '../src/webhooks/clock'
 import {
@@ -127,7 +128,7 @@ describe('webhook delivery', () => {
     const [req] = receiver.requests
     const stored = await deliveries.findOne({ subscriptionId: hook.id }).lean().exec()
     expect(req.headers['content-type']).toBe('application/json; charset=utf-8')
-    expect(req.headers['user-agent']).toBe('quillet/0.0.0')
+    expect(req.headers['user-agent']).toBe(`quillet/${apiVersion()}`)
     expect(req.headers['quillet-event']).toBe('content.published')
     expect(req.headers['quillet-delivery']).toBe(stored?._id)
     expect(req.headers['quillet-signature']).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/)
