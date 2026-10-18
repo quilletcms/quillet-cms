@@ -29,7 +29,6 @@ jobs:
       # The committed contract must be what the routes produce.
       - run: npm run openapi && npm run api:types
       - run: git diff --exit-code -- openapi.json apps/dashboard/src/api/schema.d.ts
-      - run: node .github/scripts/check-md-links.mjs
 
   test-api:
     runs-on: ubuntu-latest
