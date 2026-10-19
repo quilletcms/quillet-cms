@@ -3,7 +3,7 @@
 All notable changes to Quillet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A `vX.Y.Z` tag publishes the
-matching section as the GitHub release notes and `quilletcms/quillet:X.Y.Z` on Docker Hub.
+matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docker Hub.
 
 ## [Unreleased]
 
