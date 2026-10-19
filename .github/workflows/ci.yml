@@ -1,0 +1,104 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      # The committed contract must be what the routes produce.
+      - run: npm run openapi && npm run api:types
+      - run: git diff --exit-code -- openapi.json apps/dashboard/src/api/schema.d.ts
+
+  test-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
+    env:
+      TEST_REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # mongodb-memory-server downloads a mongod on first use; keep it between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npx turbo build --filter=@quillet/api^...
+      - run: npm test -w apps/api -- --maxWorkers=2
+
+  test-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test -w apps/dashboard
+
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - run: ./scripts/chart-check.sh
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The smoke needs a replica-set Mongo and a Redis the container can reach. On a Linux
+      # runner a container cannot reach services published on the runner's 127.0.0.1, so all
+      # three share one user-defined network and address each other by name.
+      - name: Start Mongo and Redis on a private network
+        run: |
+          docker network create quillet-smoke
+          docker run -d --name ci-mongo --network quillet-smoke mongo:8 --replSet rs0 --bind_ip_all
+          docker run -d --name ci-redis --network quillet-smoke redis:7-alpine
+          for _ in $(seq 1 60); do
+            docker exec ci-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec ci-mongo mongosh --quiet --eval \
+            "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'ci-mongo:27017' }] })"
+      - name: Build the image and run the smoke against it
+        env:
+          SMOKE_NETWORK: quillet-smoke
+          MONGO_URI: mongodb://ci-mongo:27017/quillet-image-smoke?replicaSet=rs0
+          REDIS_URL: redis://ci-redis:6379/3
+          TAG: quillet:ci
+        run: ./scripts/image-smoke.sh

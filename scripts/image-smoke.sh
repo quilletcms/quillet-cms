@@ -26,9 +26,11 @@ REDIS_URL=${REDIS_URL:-"redis://host.docker.internal:6381/3"}
 # Unset, docker builds for this host. `PLATFORM=linux/amd64` gates the image a
 # cluster will actually pull — the same script, so the amd64 build is held to
 # the same evidence rather than to a build log. It runs emulated, and slowly.
+# `SMOKE_NETWORK` puts the container on a user-defined network, which is how CI
+# reaches Mongo and Redis containers by name; unset, nothing changes here.
 docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$TAG" .
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" -p "$PORT:3000" \
+docker run -d --name "$NAME" -p "$PORT:3000" ${SMOKE_NETWORK:+--network "$SMOKE_NETWORK"} \
   -e MONGO_URI="$MONGO_URI" -e REDIS_URL="$REDIS_URL" \
   -e SESSION_SECRET=image-smoke-not-a-secret-at-least-32-characters \
   -e WEBHOOK_SECRET_KEY="$(head -c 32 /dev/zero | base64)" \

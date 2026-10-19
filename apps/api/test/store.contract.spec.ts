@@ -134,7 +134,10 @@ describe.each(ADAPTERS)('the $name store honours the contract', ({ make }) => {
     const bytes = randomBytes(3 * 1024 * 1024)
     await store.put('p/a4/original', await file('a4', bytes))
     expect(await store.head('p/a4/original')).toEqual({ size: bytes.length })
-    expect(await drain((await store.get('p/a4/original'))!.stream)).toEqual(bytes)
+    // `Buffer.equals`, not `toEqual`: Jest compares a Buffer element by element
+    // through its own recursion, which is seconds for three megabytes on a
+    // loaded two-core runner and was the one timeout in the first CI run.
+    expect((await drain((await store.get('p/a4/original'))!.stream)).equals(bytes)).toBe(true)
 
     const mid = await store.get('p/a4/original', { start: 1_048_576, end: 1_048_585 })
     expect(mid?.size).toBe(bytes.length)
