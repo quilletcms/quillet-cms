@@ -76,7 +76,12 @@ jobs:
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
       - run: ./scripts/chart-check.sh
 
+  # The container build and smoke only gate a release. A release tag runs this
+  # workflow through release.yml's `workflow_call`, where `github.ref_type` is the
+  # caller's `tag`; pushes to main and pull requests skip it, so they wait on the
+  # tests alone and a broken image still cannot reach Docker Hub.
   image:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
