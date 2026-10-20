@@ -17,12 +17,18 @@ export function AppHeader({ crumbs }: { crumbs?: ReactNode }) {
   const me = usePerson()
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-      <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2.5">
         <QuilletLogo />
         {crumbs}
       </div>
-      <div className="flex items-center gap-2">
-        <span className="truncate text-sm text-muted-foreground">{me?.email}</span>
+      {/* `min-w-0` on both sides so neither can hold the page wider than the
+          window: they wrap onto two lines first, and then the email gives way.
+          On a phone it is not shown at all — the actions need the width more
+          than a reminder of who is signed in. */}
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="hidden min-w-0 truncate text-sm text-muted-foreground sm:block">
+          {me?.email}
+        </span>
         <AccountLink />
         <ThemeToggle />
         <SignOutButton />

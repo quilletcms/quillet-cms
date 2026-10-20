@@ -107,6 +107,15 @@ function NewProjectPage() {
    */
   const [slugEdited, setSlugEdited] = useState(false)
   /**
+   * Whether the project exists and the page is on its way out.
+   *
+   * `useApiForm` stops being pending as soon as the request answers, which is
+   * before the route has changed; a press in between would send the create
+   * again and be refused as a taken slug on a page that is leaving. So the
+   * button stays busy from the answer until the page is gone.
+   */
+  const [created, setCreated] = useState(false)
+  /**
    * The locales the last submit sent, which a 422 keyed by position is about.
    * A ref for the reason the settings form's docblock gives: `fields` cannot
    * read a form it is being passed to.
@@ -152,12 +161,14 @@ function NewProjectPage() {
     //
     // The flag in history state tells the content screen this is the project's
     // first visit, without putting it in an address a reload would repeat.
-    onSuccess: (project) =>
+    onSuccess: (project) => {
+      setCreated(true)
       void navigate({
         to: '/p/$project/content',
         params: { project: project.slug },
         state: PROJECT_CREATED,
-      }),
+      })
+    },
   })
   const chosen = form.watch('locales')
   const environments = form.watch('environments')
@@ -348,7 +359,7 @@ function NewProjectPage() {
           <Button asChild variant="ghost">
             <Link to="/">Cancel</Link>
           </Button>
-          <SubmitButton pending={pending} idle="Create project" busy="Creating…" />
+          <SubmitButton pending={pending || created} idle="Create project" busy="Creating…" />
         </ActionBar>
       </ApiForm>
     </main>

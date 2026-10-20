@@ -436,6 +436,38 @@ describe('creating a project', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('stays creating between the answer and the new page', async () => {
+    const { router } = await renderRoute('/projects/new')
+    // The route change held at the history, so the page is still here after
+    // the create has answered: that gap is where a second press used to land.
+    const { held, release } = gate()
+    let leaving = false
+    router.history.block({
+      blockerFn: async () => {
+        leaving = true
+        await held
+        return false
+      },
+      enableBeforeUnload: false,
+    })
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(leaving).toBe(true))
+    expect(state.projects).toHaveLength(2)
+    const busy = screen.getByRole('button', { name: 'Creating…' })
+    expect(busy).toBeDisabled()
+    await userEvent.click(busy)
+    expect(sent).toHaveLength(1)
+
+    release()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/beta/content'))
+    expect(sent).toHaveLength(1)
+  })
+
   it('arrives in the new project carrying the created flag', async () => {
     const { router } = await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
