@@ -5,12 +5,18 @@ import { Field } from '@/components/form/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
-function Harness({ error }: { error?: string }) {
+function Harness({ error, helpPlacement }: { error?: string; helpPlacement?: 'above' | 'below' }) {
   const form = useForm({ defaultValues: { email: '' } })
   if (error) form.setError('email', { type: 'server', message: error })
   return (
     <FormProvider {...form}>
-      <Field control={form.control} name="email" label="Email" help="You sign in with this.">
+      <Field
+        control={form.control}
+        name="email"
+        label="Email"
+        help="You sign in with this."
+        helpPlacement={helpPlacement}
+      >
         {(field) => <Input {...field} />}
       </Field>
     </FormProvider>
@@ -88,5 +94,17 @@ describe('Field', () => {
     expect(control).toHaveAttribute('aria-invalid', 'true')
     const error = screen.getByRole('alert')
     expect(control.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  // The auth and create-project screens' order (spec §6.2): the error sits
+  // right under the control it is about, and is read before the help too.
+  it('orders label, control, error, help when help goes below', () => {
+    render(<Harness error="This email is already registered." helpPlacement="below" />)
+    const input = screen.getByLabelText('Email')
+    const error = screen.getByRole('alert')
+    const help = screen.getByText('You sign in with this.')
+    expect(input.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(error.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(input.getAttribute('aria-describedby')?.split(' ')[0]).toBe(error.id)
+    expect(error.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
   })
 })
