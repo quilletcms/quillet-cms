@@ -468,7 +468,7 @@ describe('creating a project', () => {
     expect(sent).toHaveLength(1)
   })
 
-  it('arrives in the new project carrying the created flag', async () => {
+  it('arrives in the new project and says it is ready', async () => {
     const { router } = await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
     await userEvent.clear(screen.getByLabelText('Slug'))
@@ -477,6 +477,6 @@ describe('creating a project', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/beta/content'))
-    expect(router.state.location.state.projectCreated).toBe(true)
+    expect(await screen.findByText('Beta is ready')).toBeInTheDocument()
   })
 })
