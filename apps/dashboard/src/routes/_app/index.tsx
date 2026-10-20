@@ -1,10 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { usePerson } from '@/api/hooks/auth'
 import { useProjects } from '@/api/hooks/projects'
-import { AccountLink } from '@/components/account-link'
-import { QuilletLogo } from '@/components/brand/logo'
-import { SignOutButton } from '@/components/sign-out-button'
-import { ThemeToggle } from '@/components/theme-toggle'
+import { AppHeader } from '@/components/shell/app-header'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -28,21 +24,12 @@ export const Route = createFileRoute('/_app/')({
  */
 function ProjectsPage() {
   const projects = useProjects()
-  const me = usePerson()
   const hasProjects = projects.data && projects.data.length > 0
   useDocumentTitle('Projects')
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <QuilletLogo />
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm text-muted-foreground">{me?.email}</span>
-          <AccountLink />
-          <ThemeToggle />
-          <SignOutButton />
-        </div>
-      </header>
+      <AppHeader />
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="font-heading text-2xl font-semibold">Projects</h1>

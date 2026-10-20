@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { fx } from '../msw/fixtures'
 import { copy } from '@/lib/copy'
 import { environmentCopy } from '@/components/settings/environment-fields'
 
@@ -35,6 +36,15 @@ describe('the project list', () => {
       'href',
       '/projects/new',
     )
+  })
+
+  it('keeps the header the list has always had', async () => {
+    await renderRoute('/')
+    const header = within(screen.getByRole('banner'))
+    expect(await header.findByText(fx.user.email)).toBeInTheDocument()
+    expect(header.getByRole('link', { name: 'Account' })).toBeInTheDocument()
+    expect(header.getByRole('button', { name: /theme/i })).toBeInTheDocument()
+    expect(header.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
   it('says what went wrong when the list cannot be loaded', async () => {

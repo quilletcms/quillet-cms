@@ -7,6 +7,12 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { copy } from '@/lib/copy'
 import { localeName } from './locale-fields'
+import {
+  TOKEN_CLASS,
+  TOKEN_INPUT_CLASS,
+  TOKEN_REMOVE_CLASS,
+  TokenField,
+} from '@/components/form/token-field'
 import type { FieldWiring } from '@/components/form/field'
 
 /** What the popup says instead of options, in the three states that have none. */
@@ -27,7 +33,7 @@ interface LocalePickerProps {
 /**
  * Which locales a project has, chosen from the catalogue.
  *
- * A combobox over `GET /locales` with the choices as chips above it, built by
+ * A combobox over `GET /locales` with the choices as chips in the same box, built by
  * hand exactly as `ref-picker.tsx` is and for the same reasons: cmdk pins
  * `aria-expanded` to `true`, and two hundred entries is a list you type into
  * rather than scroll. Search is by English name, native name or tag,
@@ -141,71 +147,74 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
     [wiring['aria-describedby'], locales.isError ? failedId : null].filter(Boolean).join(' ') ||
     undefined
 
+  const chips =
+    value.length > 0 ? (
+      <ul aria-label={`Chosen ${label.toLowerCase()}`} className="flex flex-wrap gap-1">
+        {value.map((tag) => {
+          const name = localeName(tag, catalogue)
+          return (
+            <li key={tag} className={TOKEN_CLASS}>
+              <span>{name}</span>
+              {/* The tag once, not twice, which is `DefaultLocaleSelect`'s
+                  rule for the same reason: `localeName` falls back to the tag
+                  while the catalogue is not there to ask — and stays there
+                  when it failed to load — so a chip would otherwise read
+                  "en-US en-US", the same word in two type sizes. */}
+              {name === tag ? null : (
+                <span className="font-mono text-xs text-muted-foreground">{tag}</span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={TOKEN_REMOVE_CLASS}
+                aria-label={`Remove ${name}`}
+                onClick={() => remove(tag)}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    ) : null
+
   return (
     <div className="flex flex-col gap-2">
-      {value.length > 0 ? (
-        <ul aria-label={`Chosen ${label.toLowerCase()}`} className="flex flex-wrap gap-2">
-          {value.map((tag) => {
-            const name = localeName(tag, catalogue)
-            return (
-              <li
-                key={tag}
-                className="flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-3 text-sm"
-              >
-                <span>{name}</span>
-                {/* The tag once, not twice, which is `DefaultLocaleSelect`'s
-                    rule for the same reason: `localeName` falls back to the tag
-                    while the catalogue is not there to ask — and stays there
-                    when it failed to load — so a chip would otherwise read
-                    "en-US en-US", the same word in two type sizes. */}
-                {name === tag ? null : (
-                  <span className="font-mono text-xs text-muted-foreground">{tag}</span>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-6 rounded-full"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => remove(tag)}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
-
+      {/* The popup hangs under the whole token field, chips and all, rather
+          than under the part of it that is the input. */}
       <div className="relative">
-        <Input
-          {...wiring}
-          role="combobox"
-          aria-describedby={describedBy}
-          aria-expanded={expanded}
-          aria-controls={expanded ? listId : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="Search by name or tag"
-          value={typed}
-          onChange={(event) => {
-            setTyped(event.target.value)
-            setOpen(true)
-            // Typing is aiming: the best match is the one Enter should take.
-            setActive(0)
-          }}
-          onFocus={() => setOpen(true)}
-          onClick={() => setOpen(true)}
-          // A click on an option would otherwise blur the box first and close
-          // the list out from under the pointer — see `onMouseDown` below.
-          onBlur={() => {
-            close()
-            onBlur?.()
-          }}
-          onKeyDown={onKeyDown}
-        />
+        <TokenField tokens={chips} invalid={wiring['aria-invalid']}>
+          <Input
+            {...wiring}
+            role="combobox"
+            aria-describedby={describedBy}
+            aria-expanded={expanded}
+            aria-controls={expanded ? listId : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Search by name or tag"
+            className={TOKEN_INPUT_CLASS}
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value)
+              setOpen(true)
+              // Typing is aiming: the best match is the one Enter should take.
+              setActive(0)
+            }}
+            onFocus={() => setOpen(true)}
+            onClick={() => setOpen(true)}
+            // A click on an option would otherwise blur the box first and close
+            // the list out from under the pointer — see `onMouseDown` below.
+            onBlur={() => {
+              close()
+              onBlur?.()
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </TokenField>
 
         {/* Mounted with the field and filled when there is something to say,
             never mounted with its message already in it. Visually hidden
