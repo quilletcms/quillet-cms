@@ -101,6 +101,41 @@ describe('GoogleProvider', () => {
     expect(identity.display).toBe('example.com')
   })
 
+  it('admits any verified Google account, personal ones included, when the list is *', async () => {
+    const any = { ...config, allowed: ['*'] }
+    const { impl } = fakeFetch({
+      'https://openidconnect.googleapis.com/v1/userinfo': () =>
+        json({ sub: '7', email: 'someone@gmail.com', email_verified: true, name: 'S' }),
+    })
+    const identity = await new GoogleProvider(any, impl).identity('tok')
+    expect(identity.member).toBe(true)
+    expect(identity.email).toBe('someone@gmail.com')
+  })
+
+  it('still drops an unverified email under *, so the sign-in is refused for it', async () => {
+    const any = { ...config, allowed: ['*'] }
+    const { impl } = fakeFetch({
+      'https://openidconnect.googleapis.com/v1/userinfo': () =>
+        json({ sub: '7', email: 'someone@gmail.com', email_verified: false }),
+    })
+    expect((await new GoogleProvider(any, impl).identity('tok')).email).toBeNull()
+  })
+
+  it('lets * win over any domains listed beside it', async () => {
+    const mixed = { ...config, allowed: ['example.com', '*'] }
+    const { impl } = fakeFetch({
+      'https://openidconnect.googleapis.com/v1/userinfo': () =>
+        json({ sub: '7', email: 'someone@gmail.com', email_verified: true }),
+    })
+    expect((await new GoogleProvider(mixed, impl).identity('tok')).member).toBe(true)
+  })
+
+  it('sends no domain hint under *, which would otherwise ask Google for a domain called "*"', () => {
+    const any = { ...config, allowed: ['*'] }
+    const url = new URL(new GoogleProvider(any, fakeFetch({}).impl).authorizeUrl('s', 'http://cb'))
+    expect(url.searchParams.has('hd')).toBe(false)
+  })
+
   it('drops an unverified email', async () => {
     const { impl } = fakeFetch({
       'https://openidconnect.googleapis.com/v1/userinfo': () =>

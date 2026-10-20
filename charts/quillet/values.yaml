@@ -156,7 +156,9 @@ auth:
     # The OAuth client id. Required when enabled.
     clientId: ''
     # Comma-separated Google Workspace domains whose accounts may sign in,
-    # matched against the hosted-domain claim. Required when enabled.
+    # matched against the hosted-domain claim. `*` admits any Google account
+    # with a verified address (open sign-up through Google). Required when
+    # enabled.
     allowedDomains: ''
 
 # Where an asset's bytes live. Files have no environments: one storage for the

@@ -17,6 +17,20 @@ const TOKEN = 'https://oauth2.googleapis.com/token'
 const USERINFO = 'https://openidconnect.googleapis.com/v1/userinfo'
 const SCOPE = 'openid email profile'
 
+/**
+ * The allow-list entry that admits every Google account, personal ones
+ * included.
+ *
+ * For an instance that wants Google as a sign-in method rather than as a
+ * membership check — a personal `@gmail.com` account has no hosted domain, so
+ * no list of domains can ever name it. The address must still be verified:
+ * `identity` drops an unverified one, and the sign-in refuses an identity with
+ * no email before it looks at membership. Like any provider sign-in, it creates
+ * an account on first use whether or not registration is closed, so on a
+ * public instance this is open registration through Google.
+ */
+export const ANY_GOOGLE_ACCOUNT = '*'
+
 type UserInfo = {
   sub: string
   email?: string
@@ -44,8 +58,12 @@ export class GoogleProvider implements OAuthProvider {
     // A person with several Google accounts picks the Workspace one rather
     // than arriving as whichever was used last.
     url.searchParams.set('prompt', 'select_account')
-    // A hint that narrows the account chooser; nothing below relies on it.
-    if (this.config.allowed.length === 1) url.searchParams.set('hd', this.config.allowed[0])
+    // A hint that narrows the account chooser; nothing below relies on it. Not
+    // for `*`, which is not a domain Google could narrow to.
+    const [only] = this.config.allowed
+    if (this.config.allowed.length === 1 && only !== ANY_GOOGLE_ACCOUNT) {
+      url.searchParams.set('hd', only)
+    }
     return url.toString()
   }
 
@@ -90,8 +108,11 @@ export class GoogleProvider implements OAuthProvider {
       name: info.name ?? null,
       email: info.email_verified === true && info.email ? info.email : null,
       // `hd`, never the address's domain: a personal account can carry any
-      // address, and only a Workspace account carries a hosted domain.
-      member: info.hd !== undefined && this.config.allowed.includes(info.hd.toLowerCase()),
+      // address, and only a Workspace account carries a hosted domain. `*`
+      // admits them all, and wins over any domains listed beside it.
+      member:
+        this.config.allowed.includes(ANY_GOOGLE_ACCOUNT) ||
+        (info.hd !== undefined && this.config.allowed.includes(info.hd.toLowerCase())),
     }
   }
 }
