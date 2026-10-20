@@ -2,12 +2,14 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { authOptionsQuery, useLogin } from '@/api/hooks/auth'
-import { QuilletLogo } from '@/components/brand/logo'
+import { AuthLayout } from '@/components/auth/auth-layout'
+import { ProviderButtons } from '@/components/auth/provider-buttons'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
+import { PasswordInput } from '@/components/form/password-input'
+import { SubmitButton } from '@/components/form/submit-button'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Banner } from '@/components/states/banner'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { safeRedirect } from '@/lib/safe-redirect'
@@ -60,76 +62,42 @@ function LoginPage() {
   })
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
-      {/* The one screen a person can reach without being signed in, so the one
-          screen that has to say what they are signing in to. */}
-      <QuilletLogo markClassName="size-8" className="gap-2.5 text-xl" />
-      <h1 className="text-2xl font-semibold">{copy.signIn}</h1>
+    <AuthLayout>
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{copy.signIn}</h1>
+        <p className="text-muted-foreground mt-1 text-sm">Welcome back to Quillet.</p>
+      </div>
+      {/* Above the providers: a refused provider sign-in is news about the
+          buttons below it, and the one about a new account is news about the
+          whole page. */}
       {registered === '1' ? <Banner tone="info">{copy.accountCreated}</Banner> : null}
       {error ? <Banner tone="error">{copy.oauthError(error, provider)}</Banner> : null}
+      <ProviderButtons options={options} redirect={redirect} />
       <ApiForm form={form} onSubmit={submit} banner={banner}>
-        <Field control={form.control} name="email" label="Email">
-          {(field) => <Input type="email" autoComplete="email" {...field} />}
+        <Field control={form.control} name="email" label="Email" helpPlacement="below">
+          {(field) => <Input type="email" autoComplete="email" className="h-10" {...field} />}
         </Field>
-        <Field control={form.control} name="password" label="Password">
-          {(field) => <Input type="password" autoComplete="current-password" {...field} />}
+        <Field control={form.control} name="password" label="Password" helpPlacement="below">
+          {(field) => <PasswordInput autoComplete="current-password" className="h-10" {...field} />}
         </Field>
-        <Button type="submit" disabled={pending} className="w-full">
-          {copy.signIn}
-        </Button>
+        <SubmitButton
+          pending={pending}
+          idle={copy.signIn}
+          busy="Signing in…"
+          className="h-10 w-full"
+        />
       </ApiForm>
-      {options?.github || options?.google ? (
-        <div className="flex flex-col gap-2">
-          {options.github ? (
-            <ProviderLink
-              provider="github"
-              label={copy.continueWith('GitHub')}
-              redirect={redirect}
-            />
-          ) : null}
-          {options.google ? (
-            <ProviderLink
-              provider="google"
-              label={copy.continueWith('Google')}
-              redirect={redirect}
-            />
-          ) : null}
-        </div>
-      ) : null}
       {/* While `options` is still in flight it is undefined, and the line
           stays: a slow call must not flash the way in away. Only an answered
           `closed` takes it off. */}
       {options?.registration === 'closed' ? null : (
         <p className="text-muted-foreground text-sm">
           No account yet?{' '}
-          <Link to="/register" className="underline">
+          <Link to="/register" className="text-foreground font-medium underline underline-offset-4">
             Create one
           </Link>
         </p>
       )}
-    </main>
-  )
-}
-
-/**
- * A link, not a button with a fetch: the route answers with a redirect to the
- * provider, and only a navigation can follow it. `redirect` is passed along
- * exactly as the guard wrote it; the API applies the same safety rule this
- * page does before it ever lands anybody on it.
- */
-function ProviderLink({
-  provider,
-  label,
-  redirect,
-}: {
-  provider: 'github' | 'google'
-  label: string
-  redirect?: string
-}) {
-  const href = `/api/v1/auth/${provider}${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
-  return (
-    <Button asChild variant="outline" className="w-full">
-      <a href={href}>{label}</a>
-    </Button>
+    </AuthLayout>
   )
 }

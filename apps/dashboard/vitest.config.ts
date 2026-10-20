@@ -1,7 +1,13 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+
+/** The same `__APP_VERSION__` the build defines, so the tests see a real one. */
+const { version } = JSON.parse(
+  readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'),
+) as { version: string }
 
 export default defineConfig({
   plugins: [
@@ -13,6 +19,7 @@ export default defineConfig({
     react(),
   ],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
+  define: { __APP_VERSION__: JSON.stringify(version) },
   test: {
     environment: 'jsdom',
     globals: false,

@@ -78,4 +78,13 @@ describe('/register', () => {
     await fill({ name: 'Ada', email: 'ada@example.com', password: 'a long enough one' })
     expect(await screen.findByTestId('form-banner')).toHaveTextContent('Registration is closed.')
   })
+
+  it('puts the password help under the field', async () => {
+    state.me = null
+    await renderRoute('/register')
+    const password = await screen.findByLabelText('Password')
+    expect(password).toHaveAccessibleDescription(/At least 12 characters\./)
+    const help = screen.getByText('At least 12 characters.')
+    expect(password.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })
