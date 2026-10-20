@@ -27,6 +27,7 @@ import {
 } from '@/components/settings/locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-picker'
 import { AppHeader } from '@/components/shell/app-header'
+import { Breadcrumb } from '@/components/shell/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
@@ -188,20 +189,15 @@ function NewProjectPage() {
     <main className="mx-auto flex max-w-5xl flex-col px-4 pt-6 sm:px-8">
       <AppHeader
         crumbs={
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2.5 text-sm">
-            <span aria-hidden="true" className="text-muted-foreground">
+          // The project shell's breadcrumb, so a crumb looks and reads the same
+          // on both sides of the project. The slash before it parts it from
+          // the logo, which the shared one has no reason to draw.
+          <>
+            <span aria-hidden="true" className="text-sm text-muted-foreground">
               /
             </span>
-            <Link to="/" className="text-muted-foreground hover:text-foreground">
-              Projects
-            </Link>
-            <span aria-hidden="true" className="text-muted-foreground">
-              /
-            </span>
-            <span aria-current="page" className="font-medium">
-              New
-            </span>
-          </nav>
+            <Breadcrumb items={[{ label: 'Projects', link: { to: '/' } }, { label: 'New' }]} />
+          </>
         }
       />
 
@@ -380,7 +376,7 @@ function SlugInput({ className, ...props }: ComponentProps<typeof Input>) {
     <div className="flex h-8 w-full min-w-0 overflow-hidden rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:bg-input/30 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40">
       <span
         aria-hidden="true"
-        className="flex items-center border-r bg-muted px-2.5 font-mono text-sm text-on-muted select-none"
+        className="flex items-center border-r bg-muted px-2.5 font-mono text-base text-on-muted select-none md:text-sm"
       >
         /p/
       </span>

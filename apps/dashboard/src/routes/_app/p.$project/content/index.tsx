@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { useMyRole } from '@/api/hooks/members'
@@ -226,6 +226,7 @@ function AllContent() {
   const schemas = useSchemas(project.slug, env.key)
   const { role } = useMyRole(project.slug)
   const created = useProjectCreated()
+  const heading = useRef<HTMLHeadingElement>(null)
   const [shown, setShown] = useState(PAGE)
 
   const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
@@ -252,10 +253,22 @@ function AllContent() {
   return (
     <div className="flex min-h-0 flex-col gap-4">
       {created.shown ? (
-        <ProjectReady project={project} environments={environments} onDismiss={created.dismiss} />
+        <ProjectReady
+          project={project}
+          environments={environments}
+          // The Dismiss button leaves with the banner, and focus would leave
+          // with it for the top of the document. The heading is what the
+          // banner sat above, so it is where somebody picks up from.
+          onDismiss={() => {
+            created.dismiss()
+            heading.current?.focus()
+          }}
+        />
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-heading text-lg font-medium">Content</h1>
+        <h1 ref={heading} tabIndex={-1} className="font-heading text-lg font-medium outline-none">
+          Content
+        </h1>
         <NewDocumentDialog
           project={project}
           env={env.key}

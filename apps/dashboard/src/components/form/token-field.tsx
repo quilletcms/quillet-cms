@@ -39,13 +39,17 @@ interface TokenFieldProps {
  * A click anywhere in the box that is not on a control of its own lands in the
  * input, as it would in a plain text box of the same size. The press is kept
  * from blurring the input first, which would close a combobox's popup under
- * the pointer only to open it again.
+ * the pointer only to open it again. It is a click on the input as well as
+ * focus: a combobox that closed after a choice keeps the focus, so focusing it
+ * again is nothing new, and only a click says "open".
  */
 export function TokenField({ tokens, invalid, children }: TokenFieldProps) {
   function aimAtInput(event: MouseEvent<HTMLDivElement>) {
     if (!(event.target instanceof Element) || event.target.closest('button, input, a')) return
     event.preventDefault()
-    event.currentTarget.querySelector('input')?.focus()
+    const input = event.currentTarget.querySelector('input')
+    input?.focus()
+    input?.click()
   }
 
   return (

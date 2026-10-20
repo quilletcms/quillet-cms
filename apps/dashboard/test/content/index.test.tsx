@@ -295,6 +295,9 @@ describe('the content index', () => {
       await screen.findByText(/Beta is ready/)
       await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
       expect(screen.queryByText(/is ready/)).toBeNull()
+      // The button goes with the banner, and focus must not go with it to the
+      // top of the document: it lands on the heading the banner sat above.
+      expect(screen.getByRole('heading', { level: 1, name: 'Content' })).toHaveFocus()
     })
 
     it('is not shown on a direct visit', async () => {

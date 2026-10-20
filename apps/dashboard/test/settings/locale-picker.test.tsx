@@ -111,6 +111,24 @@ describe('the locale picker', () => {
     expect(box).not.toHaveAttribute('aria-activedescendant')
   })
 
+  // Choosing closes the list and leaves the box focused, so focusing it again
+  // is nothing new: a click on the field's empty space has to open the list
+  // the way a click on the input does, or it does nothing at all.
+  it('opens again from a click on the empty part of the field', async () => {
+    renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    await userEvent.type(box, 'french')
+    await userEvent.click(screen.getAllByRole('option')[0])
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box).toHaveFocus()
+
+    const field = box.closest('[data-slot="token-field"]')
+    if (!(field instanceof HTMLElement)) throw new Error('The box has no token field around it.')
+    await userEvent.click(field)
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+    expect(box).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('removes a chip from its own button, and offers the locale again', async () => {
     const { seen } = renderPicker(['en-US', 'de-DE'])
     const chip = await screen.findByRole('button', { name: 'Remove German (Germany)' })
