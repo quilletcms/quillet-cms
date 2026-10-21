@@ -9,6 +9,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 import { readOnlyLabel } from '@/components/editor/content-label'
+import { expectBarVersion } from './status-pill'
 
 /** A JSON document at v1 that has never been published. */
 const HERO = '/p/acme/content/landing/hero?locale=en-US'
@@ -144,7 +145,8 @@ describe('publishing from the top bar', () => {
 
     await publish()
 
-    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+    expect(await within(topBar()).findByText('Published')).toBeInTheDocument()
+    await expectBarVersion('Version 1')
     // The version the summary showed, sent with it: confirming publishes what
     // was reviewed rather than whatever is current when the button is pressed.
     expect(recorded.body).toEqual({
@@ -194,16 +196,16 @@ describe('publishing from the top bar', () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
     await publish()
-    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+    expect(await within(topBar()).findByText('Published')).toBeInTheDocument()
 
     retype(container, '{"title": "Newer"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
-    // v2 is saved, v1 is live: the pill still names what readers see, and says
-    // in words that it is not what is on screen.
-    expect(await within(topBar()).findByText(copy.unpublishedChanges)).toBeInTheDocument()
-    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+    // v2 is saved, v1 is live: the pill says in words that what is on screen
+    // is not what readers get, and its tooltip says which versions.
+    expect(await within(topBar()).findByText('Changed since published')).toBeInTheDocument()
+    await expectBarVersion('Version 2 · version 1 is published')
   })
 
   // The confirmation is opened from a menu item, which is gone by the time it
@@ -322,7 +324,8 @@ describe('publishing from the top bar', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+    // Still live, and still behind the draft: nothing was taken down.
+    expect(within(topBar()).getByText('Changed since published')).toBeInTheDocument()
   })
 
   it('keeps a refused unpublish out of the page banner while its dialog is open', async () => {

@@ -145,10 +145,11 @@ export async function readDocument(
 }
 
 /**
- * `enabled` is here for the one caller that needs it: the editor reads the
- * project's default locale alongside the locale being edited — to mark what a
- * translation is inheriting, and to have something to start it from — and when
- * they are the same locale that is one request, not two.
+ * `enabled` is for the callers that sometimes have nothing to ask: the editor
+ * reads the project's default locale alongside the locale being edited — to
+ * mark what a translation is inheriting, and to have something to start it
+ * from — and when they are the same locale that is one request, not two; the
+ * document page asks nothing for a locale the project does not have.
  */
 export const useDocument = (
   slug: string,

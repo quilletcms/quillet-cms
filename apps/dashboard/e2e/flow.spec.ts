@@ -108,7 +108,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published v2')).toBeVisible()
+  await expect(page.getByText('Published', { exact: true })).toBeVisible()
 
   // --- The same document in a locale nobody has written --------------------
   await page.getByRole('combobox', { name: 'Locale' }).click()
@@ -164,7 +164,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published v2')).toBeVisible()
+  await expect(page.getByText('Published', { exact: true })).toBeVisible()
 
   // --- Mint a delivery key -------------------------------------------------
   await page.goto(`/p/${slug}/settings/keys`)

@@ -8,6 +8,7 @@ import { server } from '../msw/server'
 import { fx, hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import type { components } from '@/api/schema'
+import { expectBarVersion } from './status-pill'
 
 type DocumentView = components['schemas']['DocumentView']
 
@@ -98,12 +99,6 @@ function retype(container: HTMLElement, text: string) {
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 const editor = () => screen.getByRole('textbox', { name: 'Document content' })
-/**
- * The bar the breadcrumb and the document's actions share. Found by the
- * breadcrumb it opens with, because the project header above it is now the
- * page's one banner (spec §3.1).
- */
-const topBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
 const panel = () => screen.getByRole('region', { name: PANEL })
 const result = () => within(panel()).getByRole('textbox', { name: 'Result' })
 
@@ -159,7 +154,7 @@ describe('resolving a conflicting save', () => {
     })
     expect(screen.queryByText(CONFLICT)).toBeNull()
     expect(editor()).toHaveTextContent('Both')
-    await waitFor(() => expect(within(topBar()).getByText('v3')).toBeInTheDocument())
+    await expectBarVersion('Version 3')
     // And the next ordinary save is conditioned on what was just written.
     retype(container, '{"title": "After"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))

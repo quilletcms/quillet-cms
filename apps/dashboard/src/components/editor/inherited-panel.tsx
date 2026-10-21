@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { FallbackBadge } from './fallback-badge'
+import { SideCard } from './side-card'
 import { Button } from '@/components/ui/button'
 import { fallbackPaths } from '@/lib/fallback'
 import { getAtPath, setAtPath } from '@/lib/json-path'
@@ -60,9 +61,7 @@ export function InheritedPanel({
       : `${paths.length} field${paths.length === 1 ? '' : 's'} inherited from ${defaultLocale}`
 
   return (
-    <section aria-label="Inherited fields" className="flex flex-col gap-2">
-      <h3 className="font-heading text-sm font-medium">{heading}</h3>
-
+    <SideCard title={heading} label="Inherited fields" className="gap-2">
       {paths.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           Every field the {defaultLocale} document has, this one has too.
@@ -98,6 +97,6 @@ export function InheritedPanel({
           </ul>
         </>
       )}
-    </section>
+    </SideCard>
   )
 }

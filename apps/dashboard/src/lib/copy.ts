@@ -99,7 +99,7 @@ export const copy = {
   /** The Help under the environment's preview URL field (spec §7). */
   previewUrlHelp:
     'Where the site turns a preview token into a page, such as https://www.example.com/api/preview.',
-  /** Why **Preview on website** is unavailable (spec §7). */
+  /** Why Preview › **On website** is unavailable (spec §7). */
   setPreviewUrlFirst: 'Set a website preview URL in Settings › Environments.',
   /** The built-in pane, named apart from the website preview (spec §7). */
   contentPreview: 'Content preview',

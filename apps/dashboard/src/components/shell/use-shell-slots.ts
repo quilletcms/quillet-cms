@@ -8,11 +8,18 @@ export interface ShellSlots {
   /** Where the actions for whatever is open go, and nowhere else (spec §9.2). */
   actions: HTMLElement | null
   setActions: Dispatch<SetStateAction<HTMLElement | null>>
+  /**
+   * Where what is open says about itself goes: after the breadcrumb, on the
+   * page bar's left (spec §5.3) — the document's status and its locale.
+   */
+  meta: HTMLElement | null
+  setMeta: Dispatch<SetStateAction<HTMLElement | null>>
   /** The crumbs a route adds after the project's own. */
   trail: Crumb[]
   setTrail: Dispatch<SetStateAction<Crumb[]>>
   /**
-   * How many `SidebarSlot`s and `TopBarActions` are mounted right now.
+   * How many `SidebarSlot`s, and how many page-bar fillers (`TopBarActions`
+   * and `PageBarMeta`), are mounted right now.
    *
    * Counted rather than read off the host elements, because the hosts are
    * what these numbers decide: the panel and the page bar are only drawn
@@ -40,8 +47,9 @@ export function useShellSlots(): ShellSlots {
 
 /** What the shell itself needs: where to mount, what to draw, and whether. */
 export function useShellChrome() {
-  const { setSidebar, setActions, trail, panelFillers, actionFillers, panelTitle } = useShellSlots()
-  return { setSidebar, setActions, trail, panelFillers, actionFillers, panelTitle }
+  const { setSidebar, setActions, setMeta, trail, panelFillers, actionFillers, panelTitle } =
+    useShellSlots()
+  return { setSidebar, setActions, setMeta, trail, panelFillers, actionFillers, panelTitle }
 }
 
 /**

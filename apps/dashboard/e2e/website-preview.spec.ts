@@ -12,7 +12,7 @@ import { createProject, expect, putDocument, setPreviewUrl, signIn, test, unique
 const SITE = 'http://127.0.0.1:4599/api/preview'
 
 /**
- * **Preview on website**, against a token the real API minted (spec §7).
+ * Preview › **On website**, against a token the real API minted (spec §7).
  *
  * The component test has an msw double answering a token-shaped string, which
  * proves the dashboard reads the answer and proves nothing about the answer.
@@ -57,9 +57,10 @@ test.describe('website preview', () => {
     )
 
     await page.goto(`/p/${slug}/content/landing/hero?locale=en-US`)
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
     const [tab] = await Promise.all([
       page.context().waitForEvent('page'),
-      page.getByRole('button', { name: 'Preview on website' }).click(),
+      page.getByRole('menuitem', { name: 'On website' }).click(),
     ])
     await tab.waitForURL(/127\.0\.0\.1:4599/)
 
@@ -82,12 +83,11 @@ test.describe('website preview', () => {
     })
 
     await page.goto(`/p/${slug}/content/landing/hero?locale=en-US`)
-    const button = page.getByRole('button', { name: 'Preview on website' })
-    await expect(button).toHaveAttribute('aria-disabled', 'true')
-    await button.hover()
-    // The tooltip itself, by its role: the same sentence is also on the page
-    // as the button's description, which a text query could not tell apart.
-    await expect(page.getByRole('tooltip')).toHaveText(
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    const item = page.getByRole('menuitem', { name: 'On website' })
+    await expect(item).toHaveAttribute('aria-disabled', 'true')
+    // Written in the menu under the item, and the item's description too.
+    await expect(page.getByRole('menu')).toContainText(
       'Set a website preview URL in Settings › Environments.',
     )
   })

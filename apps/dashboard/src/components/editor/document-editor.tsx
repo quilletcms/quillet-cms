@@ -8,10 +8,10 @@ import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
-import { WebsitePreviewButton } from '@/components/versions/website-preview-button'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
 import { kindOf, pageNamesOf } from '@/lib/content-kind'
@@ -23,11 +23,11 @@ import { problemSegments } from '@/lib/json-schema-problems'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
 import { ConflictRecovery } from './conflict-recovery'
 import { DocumentBody } from './document-body'
-import { PreviewToggle } from './editor-toolbar'
 import { InheritedPanel } from './inherited-panel'
 import { InsertAssetButton } from './insert-asset-button'
 import { InsertComponentButton } from './insert-component-button'
 import { MetadataForm } from './metadata-form'
+import { PreviewMenu } from './preview-menu'
 import { PreviewPane } from './preview-pane'
 import { SchemaErrors } from './schema-errors'
 import { TranslationsPanel } from './translations-panel'
@@ -51,6 +51,12 @@ const shell = getRouteApi('/_app/p/$project')
  * belonging to a form in the content area (spec §9.2).
  */
 const METADATA_FORM = 'document-metadata'
+
+/**
+ * The body's card (spec §5.3): the form, or the editor with its own toolbar
+ * — Markdown's Visual/Source and Expand included — inside one frame.
+ */
+const BODY_CARD = 'min-h-0 flex-1 rounded-xl border bg-card'
 
 /**
  * A failure as a sentence for the person reading it. The API writes its own —
@@ -295,8 +301,13 @@ export function DocumentEditor({
   // The Form/JSON editor for this document, named so the grid and the
   // narrow-screen tabs below can place it beside — or as an alternative
   // to — the live pane without holding two copies of it.
+  //
+  // A floor below the breakpoint, where the details column stacks under it in
+  // one grid track each: with `min-h-0` and nothing else, the body's track
+  // gave all of the window to the column and drew the body at no height at
+  // all, under the cards. With the floor the two stack and the page scrolls.
   const editorColumn = (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex min-h-0 flex-col gap-2 max-lg:min-h-96">
       {/* Above the body rather than beside it: the one thing this document
       can hold that nothing else can is a key in the body itself, so it
       is said where the keys are typed. */}
@@ -334,9 +345,12 @@ export function DocumentEditor({
       {loading ? (
         <LoadingState label="Loading the editor" rows={4} />
       ) : undecided ? (
-        body
+        <div className={`${BODY_CARD} flex flex-col p-4`}>{body}</div>
       ) : (
         <>
+          {/* The content preview's switch used to sit here, beside Form/JSON;
+          it is in the page bar's Preview menu now (spec §5.3), with the
+          website preview it was always being told apart from. */}
           <div className="flex flex-wrap items-center gap-2">
             <ViewToggle
               view={view}
@@ -344,12 +358,6 @@ export function DocumentEditor({
               unavailable={unavailable}
               panelIds={panelIds}
             />
-            {/* Beside Form/JSON rather than a third stop on that tablist:
-            the preview is a second, independent thing to look at, offered
-            on both views rather than belonging to either. */}
-            {previewOffered ? (
-              <PreviewToggle open={previewChoice.open} onToggle={previewChoice.toggle} />
-            ) : null}
           </div>
           {/* Both panels always exist, and only the one on screen has
           anything in it: a tab pointing at an element that is not there
@@ -360,7 +368,7 @@ export function DocumentEditor({
             role="tabpanel"
             aria-labelledby={`${panelIds.form}-tab`}
             hidden={view !== 'form'}
-            className={view === 'form' ? 'min-h-0 flex-1 overflow-auto pr-1' : undefined}
+            className={view === 'form' ? `${BODY_CARD} overflow-auto p-6` : undefined}
           >
             {view === 'form' && fields !== null ? (
               <SchemaForm
@@ -386,7 +394,7 @@ export function DocumentEditor({
             role="tabpanel"
             aria-labelledby={`${panelIds.json}-tab`}
             hidden={view !== 'json'}
-            className={view === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+            className={view === 'json' ? `${BODY_CARD} flex flex-col p-4` : undefined}
           >
             {view === 'json' ? body : null}
           </div>
@@ -449,39 +457,34 @@ export function DocumentEditor({
       <h1 className="sr-only">
         {doc.key} ({doc.locale})
       </h1>
+      {/* History and Preview are quiet, the publishing-actions menu is as it
+          was, and the two that change the document come last: Save, then
+          Publish, the one primary action on the screen. Where the document
+          stands, and its locale, are on the bar's left — the route draws
+          them, since they outlive this editor (`content.$.tsx`). */}
       <TopBarActions>
-        {doc.version === null ? null : (
-          <span className="text-xs text-muted-foreground tabular-nums">v{doc.version}</span>
-        )}
-        {/* `aria-disabled` rather than `disabled`, the trade the Form tab makes:
-            a keyboard user can still land on Save and hear that there is
-            nothing to save, and focus has somewhere to come back to after a
-            save. The click is refused here — which also covers Enter in a
-            field, since implicit submission clicks the form's button — and
-            Ctrl+S checks the same flag. */}
-        <Button
-          type="submit"
-          form={METADATA_FORM}
-          size="sm"
-          aria-disabled={!canSave || undefined}
-          // 70 rather than 50: `aria-disabled` is not `disabled`, so axe does
-          // not exempt this button, and at half opacity the primary pair
-          // measures 3.34:1 — #fdfdfd on #8b8b8b at 12.8 px, a live
-          // `color-contrast` violation whenever there is nothing to save. At
-          // 70% it is 6.43:1 and still plainly dimmed.
-          className="aria-disabled:opacity-70"
-          onClick={(event) => {
-            if (!canSave) event.preventDefault()
-          }}
-        >
-          Save
-        </Button>
+        <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} quiet />
+        <PreviewMenu
+          slug={slug}
+          env={env}
+          documentKey={doc.key}
+          locale={doc.locale}
+          // Only where there is something to draw, as the toggle it replaces
+          // was: a component whose fields could not be built has no preview.
+          contentPreview={
+            previewOffered
+              ? { open: previewChoice.open, onToggle: previewChoice.toggle }
+              : undefined
+          }
+        />
         <PublishControls
           slug={slug}
           env={env}
           document={doc}
           dirty={dirty}
           defaultLocale={defaultLocale}
+          // Said on the bar's left instead, by `DocumentStatus`.
+          status={false}
           // Both awaited, because both confirmations stay open until the call
           // lands and close only if it worked — a dialog that dismissed itself
           // on a refusal would leave nothing on screen to explain it.
@@ -502,9 +505,32 @@ export function DocumentEditor({
           onPublishClosed={publish.reset}
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
-        />
-        <WebsitePreviewButton slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
-        <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
+        >
+          <Separator orientation="vertical" className="h-6 w-px" />
+          {/* `aria-disabled` rather than `disabled`, the trade the Form tab
+              makes: a keyboard user can still land on Save and hear that
+              there is nothing to save, and focus has somewhere to come back
+              to after a save. The click is refused here — which also covers
+              Enter in a field, since implicit submission clicks the form's
+              button — and Ctrl+S checks the same flag. Outline, because
+              Publish beside it is the screen's one primary (spec §4). */}
+          <Button
+            type="submit"
+            form={METADATA_FORM}
+            variant="outline"
+            size="sm"
+            aria-disabled={!canSave || undefined}
+            // 70 rather than 50: `aria-disabled` is not `disabled`, so axe
+            // does not exempt this button, and it has to keep its contrast
+            // while there is nothing to save. 70% is still plainly dimmed.
+            className="aria-disabled:opacity-70"
+            onClick={(event) => {
+              if (!canSave) event.preventDefault()
+            }}
+          >
+            Save
+          </Button>
+        </PublishControls>
       </TopBarActions>
 
       <UnsavedGuard
@@ -626,7 +652,7 @@ export function DocumentEditor({
         className={
           expanded
             ? 'grid min-h-0 flex-1 gap-6'
-            : 'grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]'
+            : 'grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8'
         }
       >
         {/* In place of the editor and the preview, and not of the aside: the
@@ -702,21 +728,9 @@ export function DocumentEditor({
           <h2 id={asideId} className="sr-only">
             About this document
           </h2>
-          {/* First, because it is the one panel about the document as a whole
-              rather than about the locale on screen: it is what says whether
-              there is anywhere else to go. A project with one locale has no
-              translations, and an empty list saying so would be furniture. */}
-          {translatable ? (
-            <TranslationsPanel
-              slug={slug}
-              env={env}
-              documentKey={doc.key}
-              locale={doc.locale}
-              defaultLocale={defaultLocale}
-              dirty={dirty}
-            />
-          ) : null}
-
+          {/* At the top whenever it shows (spec §5.3's ruling): it is the
+              one card asking for something — fields this translation is
+              still serving in another language — and Apply is right here. */}
           {inherits ? (
             <InheritedPanel
               locale={doc.locale}
@@ -729,6 +743,22 @@ export function DocumentEditor({
             />
           ) : null}
 
+          {/* About the document as a whole rather than the locale on screen:
+              it is what says whether there is anywhere else to go. A project
+              with one locale has no translations, and an empty list saying
+              so would be furniture. */}
+          {translatable ? (
+            <TranslationsPanel
+              slug={slug}
+              env={env}
+              documentKey={doc.key}
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+              dirty={dirty}
+            />
+          ) : null}
+
+          {/* Draws itself only when something points here. */}
           {referable ? (
             <UsedByPanel
               slug={slug}
@@ -739,17 +769,8 @@ export function DocumentEditor({
             />
           ) : null}
 
-          <h3 className="font-heading text-sm font-medium">Details</h3>
-          {/* Said here rather than inside the form, which has no idea why: the
-              panel is where both sides of the metadata are shown and answered,
-              and a title typed here meanwhile would go nowhere — the resolved
-              save carries the chosen side, and the read after it puts these
-              fields back to what was saved. */}
-          {resolving ? (
-            <p className="text-xs text-muted-foreground">
-              Metadata is chosen in the comparison while a conflict is open.
-            </p>
-          ) : null}
+          {/* Details, Publishing and Change note: one form, three cards, the
+              note last because it is the last thing a save carries. */}
           <MetadataForm
             slug={slug}
             env={env}
@@ -760,6 +781,18 @@ export function DocumentEditor({
             disabled={resolving}
             onDirtyChange={setMetadataDirty}
             onBanner={setMetadataBanner}
+            // Said here rather than inside the form, which has no idea why:
+            // the panel is where both sides of the metadata are shown and
+            // answered, and a title typed here meanwhile would go nowhere —
+            // the resolved save carries the chosen side, and the read after
+            // it puts these fields back to what was saved.
+            notice={
+              resolving ? (
+                <p className="text-xs text-muted-foreground">
+                  Metadata is chosen in the comparison while a conflict is open.
+                </p>
+              ) : null
+            }
           />
         </aside>
       </div>

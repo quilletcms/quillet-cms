@@ -13,7 +13,7 @@ import type { Crumb } from './breadcrumb'
 /**
  * The parts of the shell that a route further down fills in.
  *
- * Two of them are portals rather than a node held in state, because what is
+ * Three of them are portals rather than a node held in state, because what is
  * being mounted is arbitrary UI a route owns: a Save button rendered through a
  * portal stays part of the route's own React tree — its state, its context, its
  * error boundary — while landing in the page bar's DOM. It also settles the
@@ -32,6 +32,7 @@ import type { Crumb } from './breadcrumb'
 export function ShellSlotsProvider({ children }: { children: ReactNode }) {
   const [sidebar, setSidebar] = useState<HTMLElement | null>(null)
   const [actions, setActions] = useState<HTMLElement | null>(null)
+  const [meta, setMeta] = useState<HTMLElement | null>(null)
   const [trail, setTrail] = useState<Crumb[]>([])
   const [panelFillers, setPanelFillers] = useState(0)
   const [actionFillers, setActionFillers] = useState(0)
@@ -42,6 +43,8 @@ export function ShellSlotsProvider({ children }: { children: ReactNode }) {
       setSidebar,
       actions,
       setActions,
+      meta,
+      setMeta,
       trail,
       setTrail,
       panelFillers,
@@ -51,7 +54,7 @@ export function ShellSlotsProvider({ children }: { children: ReactNode }) {
       panelTitle,
       setPanelTitle,
     }),
-    [sidebar, actions, trail, panelFillers, actionFillers, panelTitle],
+    [sidebar, actions, meta, trail, panelFillers, actionFillers, panelTitle],
   )
   return <ShellSlotsContext value={value}>{children}</ShellSlotsContext>
 }
@@ -77,6 +80,23 @@ export function TopBarActions({ children }: { children: ReactNode }) {
   const { actions, setActionFillers } = useShellSlots()
   useCountedIn(setActionFillers)
   return actions ? createPortal(children, actions) : null
+}
+
+/**
+ * Renders its children on the page bar's left, after the breadcrumb: what the
+ * open page says about itself rather than what can be done to it — the
+ * document's status and its locale (spec §5.3).
+ *
+ * Counted with the actions, so it draws the bar too. The document route puts
+ * its locale switcher here in every state it has, the missing-translation one
+ * above all, where there is no document and so no action beside it; the bar
+ * it was in before this slot existed was drawn for it, and still is. A page
+ * with no bar gains none: only the document page fills this.
+ */
+export function PageBarMeta({ children }: { children: ReactNode }) {
+  const { meta, setActionFillers } = useShellSlots()
+  useCountedIn(setActionFillers)
+  return meta ? createPortal(children, meta) : null
 }
 
 /** One more while the caller is mounted, one fewer once it is not. */

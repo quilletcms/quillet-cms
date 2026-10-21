@@ -1,6 +1,5 @@
 import type { ReactNode, Ref } from 'react'
 import { Eye, Maximize2, Minimize2 } from 'lucide-react'
-import { copy } from '@/lib/copy'
 
 /**
  * The strip above an editor: what you can do to the text on the left, what the
@@ -26,45 +25,7 @@ export function EditorToolbar({
   )
 }
 
-/**
- * Opens and closes the live pane (design §7.2).
- *
- * A plain toggle button rather than a third tab on `ViewToggle`: Form and
- * JSON are two views of the *same* body, where only one can be on screen —
- * that is what a tablist is for. The preview is a second, independent thing
- * to look at beside whichever of those is open, so it is a button with a
- * pressed state, not a third stop on that tablist.
- *
- * Named *Content preview* rather than *Preview* since the editor also offers
- * **Preview on website**: one draws the body from its schema here, the other
- * opens the real site, and a person choosing between them has to be able to
- * tell which is which (draft-preview §7).
- */
-export function PreviewToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={open}
-      onClick={onToggle}
-      className={[
-        'rounded-lg border px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-        open
-          ? 'border-transparent bg-secondary text-secondary-foreground'
-          : 'text-muted-foreground hover:text-foreground',
-      ].join(' ')}
-    >
-      {copy.contentPreview}
-    </button>
-  )
-}
-
-/**
- * What the two toggles below look like, pressed and not.
- *
- * `PreviewToggle` spells the same pair inline and is deliberately left alone:
- * it is one control, and lifting it would be a change to a shipped button for
- * the sake of a second one. Two of them is where a constant starts paying.
- */
+/** What the two toggles below look like, pressed and not. */
 function toggleClass(pressed: boolean) {
   return [
     'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',

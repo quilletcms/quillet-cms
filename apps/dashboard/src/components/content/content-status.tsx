@@ -20,8 +20,12 @@ const DOT: Record<ContentState, string> = {
  * is hidden from the accessibility tree: a screen reader hears "Changed" once,
  * and nobody needs to tell amber from green to read the column. The status
  * colours are for content state and nothing else.
+ *
+ * `label` is for a screen with room to say more than the index's one word —
+ * the editor's "Changed since published" (spec §5.3). The state, and so the
+ * dot, is the same either way.
  */
-export function ContentStatus({ status }: { status: ContentState }) {
+export function ContentStatus({ status, label }: { status: ContentState; label?: string }) {
   return (
     <span
       className={cn(
@@ -30,7 +34,7 @@ export function ContentStatus({ status }: { status: ContentState }) {
       )}
     >
       <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', DOT[status])} />
-      {CONTENT_STATE_LABEL[status]}
+      {label ?? CONTENT_STATE_LABEL[status]}
     </span>
   )
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { History } from 'lucide-react'
 import { usePerson } from '@/api/hooks/auth'
 import { useVersions } from '@/api/hooks/publishing'
 import { ErrorState } from '@/components/states/error-state'
@@ -42,6 +43,13 @@ interface HistorySheetProps {
    * One list, two names, two screens apart.
    */
   label?: string
+  /**
+   * The editor's page bar draws its trigger quiet — ghost, with the icon, the
+   * words hidden below 768 px — because Save and Publish are what that bar is
+   * for (spec §5.3). The builder and version mode keep the outlined button
+   * until their own bars are redrawn.
+   */
+  quiet?: boolean
 }
 
 /**
@@ -64,6 +72,7 @@ export function HistorySheet({
   open: controlledOpen,
   onOpenChange,
   label = 'History',
+  quiet = false,
 }: HistorySheetProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const navigate = useNavigate()
@@ -79,9 +88,17 @@ export function HistorySheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm">
-          {label}
-        </Button>
+        {quiet ? (
+          <Button variant="ghost" size="sm">
+            <History aria-hidden="true" />
+            {/* `sr-only` rather than gone: the button keeps its name. */}
+            <span className="max-md:sr-only">{label}</span>
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm">
+            {label}
+          </Button>
+        )}
       </SheetTrigger>
       <SheetContent side="right" className="gap-0 overflow-y-auto">
         <SheetHeader>

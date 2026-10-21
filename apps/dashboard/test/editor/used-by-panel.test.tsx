@@ -55,12 +55,22 @@ describe('the Used by panel', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent('Broke.')
     broken = false
     await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }))
-    expect(await within(panel).findByText('Not referenced.')).toBeInTheDocument()
+    // Answered at last, and the answer is "nothing": the card goes.
+    await waitFor(() => expect(panel).not.toBeInTheDocument())
   })
 
-  it('says plainly when nothing points at the document', async () => {
-    const { panel } = await openHero()
-    expect(await within(panel).findByText('Not referenced.')).toBeInTheDocument()
+  // A card only when the document is referenced (spec §5.3): "not referenced"
+  // on every instance in the project is a card most of them carry for nothing.
+  it('draws nothing once it knows nothing points at the document', async () => {
+    // Not `openHero`: the tree may have asked the same question first, and
+    // then there is never a card to find.
+    await renderRoute('/p/acme/content/landing/hero')
+    await screen.findByRole('complementary', { name: 'About this document' })
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: 'Loading references' })).toBeNull(),
+    )
+    expect(screen.queryByRole('region', { name: 'Used by' })).toBeNull()
+    expect(screen.queryByText('Not referenced.')).toBeNull()
   })
 
   it('lists one row per place, grouped by the document it is in', async () => {

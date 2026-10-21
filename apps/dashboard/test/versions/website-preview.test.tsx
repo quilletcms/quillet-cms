@@ -1,36 +1,24 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse, delay } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { renderWithProviders } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
-import { WebsitePreviewButton } from '@/components/versions/website-preview-button'
+import { PreviewMenu } from '@/components/editor/preview-menu'
 import { copy } from '@/lib/copy'
-
-const wide = window.matchMedia
-
-/** A window with no room in the top bar for a sixth worded button. */
-function narrowWindow() {
-  window.matchMedia = ((query: string) =>
-    ({
-      matches: query.includes('max-width: 1024px'),
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList) as typeof window.matchMedia
-}
 
 /** A tab handle that records what was done to it. */
 function fakeTab() {
   return { location: { replace: vi.fn() }, close: vi.fn(), opener: {} as unknown }
 }
 
-describe('WebsitePreviewButton', () => {
+/**
+ * The website preview, as the editor's Preview menu offers it: item "On
+ * website" (spec §5.3). What it does once pressed is `useWebsitePreview`'s,
+ * and unchanged from the button it used to be.
+ */
+describe('Preview › On website', () => {
   let open: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
@@ -39,33 +27,32 @@ describe('WebsitePreviewButton', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
-    window.matchMedia = wide
   })
 
   const render = (env: string) =>
     renderWithProviders(
-      <WebsitePreviewButton slug="acme" env={env} documentKey="landing/hero" locale="en-US" />,
+      <PreviewMenu slug="acme" env={env} documentKey="landing/hero" locale="en-US" />,
     )
 
+  /** Opens the menu and hands back its "On website" item. */
+  async function item() {
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    return within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'On website' })
+  }
+
   /**
-   * The button once the environment list has landed.
+   * The item once the environment list has landed.
    *
    * It draws before the list does — the editor is on screen while the shell's
    * query is still in flight — and until an environment is *known* to have a
-   * preview URL the button refuses the press. In the app the shell route has
+   * preview URL the item refuses the press. In the app the shell route has
    * already loaded the list by the time an editor renders; here the wait is
    * what stands in for that.
    */
   async function enabled() {
-    // Re-queried inside the wait rather than held: the blocked button is wrapped
-    // in a tooltip trigger and the enabled one is not, so React replaces the
-    // element rather than changing its attribute.
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Preview on website' })).not.toHaveAttribute(
-        'aria-disabled',
-      ),
-    )
-    return screen.getByRole('button', { name: 'Preview on website' })
+    const found = await item()
+    await waitFor(() => expect(found).not.toHaveAttribute('aria-disabled'))
+    return found
   }
 
   it('opens a tab synchronously, then navigates it to the minted url', async () => {
@@ -111,32 +98,34 @@ describe('WebsitePreviewButton', () => {
     expect(tab.location.replace).not.toHaveBeenCalled()
   })
 
-  it('is disabled, and says why, when the environment has no preview URL', async () => {
+  it('is unavailable, and says why, when the environment has no preview URL', async () => {
     render('main') // the fixture's default environment: previewUrl null
-    const button = await screen.findByRole('button', { name: 'Preview on website' })
-    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
-    expect(button).toHaveAccessibleDescription(copy.setPreviewUrlFirst)
+    const found = await item()
+    expect(found).toHaveAttribute('aria-disabled', 'true')
+    expect(found).toHaveAccessibleDescription(copy.setPreviewUrlFirst)
+    // Written in the menu too: an item has no tooltip to hold the reason.
+    expect(within(screen.getByRole('menu')).getByText(copy.setPreviewUrlFirst)).toBeVisible()
 
-    await userEvent.click(button)
+    await userEvent.click(found)
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('keeps its name when the window is too narrow to draw the words', async () => {
-    narrowWindow()
+  it('offers no content preview where the document has none to draw', async () => {
     render('staging')
-    // Still called what it is called: the words are `sr-only`, not removed, so
-    // the button a screen reader and a test both look for is unchanged — and
-    // out of flow, so the top bar stops pushing the shell sideways at 1024.
-    const button = await enabled()
-    const words = screen.getByText('Preview on website')
-    expect(words).toHaveClass('sr-only')
-    expect(button).toContainElement(words)
+    await item()
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Content preview' })).toBeNull()
   })
 
   it('does not open a second tab while one mint is in flight', async () => {
+    // Held until the test lets it go, rather than for a fixed time: reopening
+    // the menu takes longer than any short delay on a loaded machine.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
     server.use(
       http.post('/api/v1/projects/:project/envs/:env/preview-tokens', async () => {
-        await delay(50)
+        await held
         return HttpResponse.json(
           { token: 'qp_a.b', expiresAt: '2026-12-09T00:00:00.000Z', url: 'https://x.test/p' },
           { status: 201 },
@@ -144,9 +133,12 @@ describe('WebsitePreviewButton', () => {
       }),
     )
     render('staging')
-    const button = await enabled()
-    await userEvent.click(button)
-    await userEvent.click(button)
+    await userEvent.click(await enabled())
+    // The menu closed on the press; open it again while the mint is in flight.
+    const again = await item()
+    expect(again).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(again)
     expect(open).toHaveBeenCalledTimes(1)
+    release()
   })
 })

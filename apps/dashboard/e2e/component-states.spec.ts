@@ -456,9 +456,14 @@ test.describe('the used-by panel', () => {
 
   test('empty', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    // The hero nothing points at — a real empty answer rather than a staged one.
+    // The hero nothing points at — a real empty answer rather than a staged
+    // one — and no card for it: Used by is drawn only while something points
+    // here (spec §5.3). Waited for through the loading state going, so the
+    // absence is the answer rather than the moment before it.
     await page.goto(`/p/${slug}/content/heroes/summer`)
-    await expect(page.getByText('Not referenced.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-empty')
     await axeIsClean(page)
@@ -1942,15 +1947,19 @@ test.describe('the environment dialog', () => {
     await axeIsClean(page)
   })
 
+  // Preview › On website (spec §5.3): the reason is written in the menu, under
+  // the unavailable item, where a tooltip used to hold it.
   test('Preview on website, with nowhere to preview', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
-    const button = page.getByRole('button', { name: 'Preview on website' })
-    await expect(button).toHaveAttribute('aria-disabled', 'true')
-    await button.hover()
-    const tooltip = page.getByRole('tooltip')
-    await expect(tooltip).toBeVisible()
-    await settle(tooltip)
-    await expectBoxToFit(page, tooltip)
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    const menu = page.getByRole('menu')
+    const item = menu.getByRole('menuitem', { name: 'On website' })
+    await expect(item).toHaveAttribute('aria-disabled', 'true')
+    await expect(
+      menu.getByText('Set a website preview URL in Settings › Environments.'),
+    ).toBeVisible()
+    await settle(menu)
+    await expectBoxToFit(page, menu)
     await shot(page, 'editor-website-preview-disabled')
     await axeIsClean(page)
   })
@@ -1970,10 +1979,14 @@ test.describe('the environment dialog', () => {
       previewUrl: 'http://127.0.0.1:4599/api/preview',
     })
     await page.goto(`/p/${slug}/content/landing/hero`)
-    const button = page.getByRole('button', { name: 'Preview on website' })
-    await expect(button).not.toHaveAttribute('aria-disabled', 'true')
-    await settle(button)
-    await expectBoxToFit(page, button)
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'On website' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await settle(menu)
+    await expectBoxToFit(page, menu)
     await shot(page, 'editor-website-preview-ready')
     await axeIsClean(page)
   })

@@ -348,23 +348,22 @@ test.describe('signed in', () => {
   })
 
   /**
-   * **Preview on website** in both of its states (draft-preview §7).
+   * Preview › **On website** in both of its states (draft-preview §7), with
+   * the menu open (dashboard redesign §5.3).
    *
-   * The refused one first, which is the one with anything to get wrong: it is
-   * `aria-disabled` rather than `disabled`, so axe holds its contrast to the
-   * ordinary bar, and the sentence that says why is carried twice — once in a
-   * tooltip, which is a portal, and once in a hidden description, which is
-   * what a person with no pointer gets. Then the same button with somewhere to
-   * go, on a project of its own because setting a preview URL is a write.
+   * The refused one first, which is the one with anything to get wrong: the
+   * item is unavailable, and the sentence that says why is written in the
+   * menu under it and is also the item's description — a menu, with
+   * something in it that is not an item. Then the same item with somewhere
+   * to go, on a project of its own because setting a preview URL is a write.
    */
   test('Preview on website has no WCAG A/AA violations in either state', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
-    const refused = page.getByRole('button', { name: 'Preview on website' })
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    const menu = page.getByRole('menu')
+    const refused = menu.getByRole('menuitem', { name: 'On website' })
     await expect(refused).toHaveAttribute('aria-disabled', 'true')
-    await refused.hover()
-    const tooltip = page.getByRole('tooltip')
-    await expect(tooltip).toBeVisible()
-    await settle(tooltip)
+    await settle(menu)
 
     const blocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(blocked.violations, JSON.stringify(blocked.violations, null, 2)).toEqual([])
@@ -385,9 +384,10 @@ test.describe('signed in', () => {
       previewUrl: 'http://127.0.0.1:4599/api/preview',
     })
     await page.goto(`/p/${slug}/content/landing/hero`)
-    const ready = page.getByRole('button', { name: 'Preview on website' })
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    const ready = page.getByRole('menu').getByRole('menuitem', { name: 'On website' })
     await expect(ready).not.toHaveAttribute('aria-disabled', 'true')
-    await settle(ready)
+    await settle(page.getByRole('menu'))
 
     const enabled = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(enabled.violations, JSON.stringify(enabled.violations, null, 2)).toEqual([])

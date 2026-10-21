@@ -76,9 +76,11 @@ describe('the project shell', () => {
     const bar = screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
     expect(bar).toContainElement(save)
     expect(bar).toHaveTextContent(/Acme\s*\/\s*landing\s*\/\s*hero/)
-    // At the top of the page and staying there as the page scrolls under it.
+    // At the top of the page and staying there as the page scrolls under it:
+    // 56 px from 640 up, and at least that below, where the actions take a
+    // row of their own rather than pushing the page sideways.
     expect(screen.getByRole('main')).toContainElement(bar)
-    expect(bar).toHaveClass('sticky', 'top-0', 'h-14')
+    expect(bar).toHaveClass('sticky', 'top-0', 'min-h-14', 'sm:h-14')
   })
 
   it('draws no page bar on an index page, and still names the tab after it', async () => {
