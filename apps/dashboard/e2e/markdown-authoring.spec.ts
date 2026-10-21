@@ -215,9 +215,11 @@ test.describe('Markdown authoring', () => {
     // find nothing here and does find the described one further down.
     const dropped = surface.locator('img[src*="/assets/"]')
     await expect(dropped).toHaveCount(1)
+    // A delivery path rather than an address with a host in it: what is stored
+    // says which picture it is, not which origin was serving it (`15862db`).
     await page.getByRole('tab', { name: 'Source' }).click()
     await expect(contentBox(page)).toHaveText(
-      /Alpha\s*!\[]\(http.*\/assets\/[a-z2-7]{26}\)\s*Omega/,
+      new RegExp(`Alpha\\s*!\\[]\\(/d/v1/${slug}/assets/[a-z2-7]{26}\\)\\s*Omega`),
     )
 
     // --- The same picture, described by clicking it --------------------------

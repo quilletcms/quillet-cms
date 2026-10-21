@@ -3,6 +3,7 @@ import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import {
+  chooseNewComponent,
   createEnvironment,
   createProject,
   createWebhook,
@@ -199,11 +200,17 @@ test.describe('the components library', () => {
     await page.goto(`/p/${seed.empty}/components`)
     await expect(page.getByText('No components yet')).toBeVisible()
     // The empty state carries the action that ends it, and is the only place
-    // offering it while there is nothing to list.
-    await expect(page.getByRole('link', { name: 'New component' })).toBeVisible()
+    // offering it while there is nothing to list: one New menu, whose two
+    // kinds are both the builder route.
+    await expect(
+      page.getByRole('main').getByRole('button', { name: 'New', exact: true }),
+    ).toHaveCount(1)
     await expectFitsWhenNarrow(page)
     await shot(page, 'components-empty')
     await axeIsClean(page)
+
+    await chooseNewComponent(page)
+    await expect(page).toHaveURL(/\/components\/new/)
   })
 
   test('error', async ({ page, seed }) => {
@@ -245,8 +252,9 @@ test('the new-component screen, as it opens and with its refusal under the box',
 }) => {
   await page.goto(`/p/${seed.full}/components`)
   // A link, not a dialog: the builder route is the door the spec names (§3.1),
-  // and the dialog that used to stand in for it is gone.
-  await page.getByRole('link', { name: 'New component' }).click()
+  // and the dialog that used to stand in for it is gone. It sits behind the
+  // New menu, beside Page.
+  await chooseNewComponent(page)
   await expect(page).toHaveURL(/\/components\/new/)
 
   const name = page.getByLabel('Name')
