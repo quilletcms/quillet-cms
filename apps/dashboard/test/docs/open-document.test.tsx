@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
@@ -21,12 +21,14 @@ describe('the tree while a document is open', () => {
     // folder — so finding it is finding the tree where the document is.
     expect(await screen.findByRole('treeitem', { name: /intro/ })).toBeInTheDocument()
 
-    // The document open underneath is the last crumb, and it is not a link:
-    // it is the page being looked at.
+    // The document open underneath is the last crumb, called by its title
+    // (spec §5.3), and it is not a link: it is the page being looked at. The
+    // browser tab follows the same crumb.
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*intro$/)
+    await waitFor(() => expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*Intro$/))
+    expect(document.title).toBe('Intro · Acme · Quillet')
     expect(screen.getByRole('link', { name: 'docs' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'intro' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Intro' })).toBeNull()
   })
 
   it('lets an explicit ?prefix= win, because the URL is still the tree’s answer', async () => {

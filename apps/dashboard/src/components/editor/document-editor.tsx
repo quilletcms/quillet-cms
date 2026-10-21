@@ -685,7 +685,11 @@ export function DocumentEditor({
           // two panes squeezed narrow. "Edit" first and selected, because a
           // document editor is a screen for editing; the preview is what you
           // check.
-          <Tabs defaultValue="edit" className="flex min-h-0 flex-1 flex-col">
+          // A floor of its own below `lg`, for the reason the editor column
+          // has one: its grid track is sized by it, and without one the tabs
+          // were drawn at no height, over the top of the first card. Room for
+          // the column's 384 px and the tab list above it.
+          <Tabs defaultValue="edit" className="flex min-h-0 flex-1 flex-col max-lg:min-h-112">
             <TabsList>
               <TabsTrigger value="edit">Edit</TabsTrigger>
               <TabsTrigger value="preview">{copy.contentPreview}</TabsTrigger>

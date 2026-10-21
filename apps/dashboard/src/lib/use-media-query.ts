@@ -24,6 +24,14 @@ import { useCallback, useSyncExternalStore } from 'react'
  */
 export const NARROW = '(max-width: 1024px)'
 
+/**
+ * Below Tailwind's `md`, where the editor's page bar draws History and
+ * Preview as icons alone (`max-md:sr-only` on their words), and each gets a
+ * tooltip saying what the words said. The same width as that class, so the
+ * tooltip appears exactly when the words go.
+ */
+export const BELOW_MD = '(max-width: 767.98px)'
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {

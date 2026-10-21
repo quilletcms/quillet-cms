@@ -29,8 +29,12 @@ type ProjectView = components['schemas']['ProjectView']
  * gives way when the row is short — it truncates, and the actions never
  * shrink, because Save and Publish out of sight are a document nobody can
  * save. Below 640 px one row cannot hold them all at any truncation, so the
- * actions take a second row of their own, right-aligned where they were,
- * rather than pushing the page sideways (spec §3.6).
+ * bar wraps rather than pushing the page sideways (spec §3.6): the breadcrumb
+ * has a row to itself, so the page's own name stays readable; the status and
+ * locale go under it, and the actions after them, right-aligned where they
+ * were — beside the status when there is room, on a row of their own when
+ * there is not. The hosts hide while empty, so a screen with nothing to say
+ * about itself, or nothing to do yet, adds no blank row.
  */
 export function PageBar({ project }: { project: ProjectView }) {
   const { setActions, setMeta, trail, actionFillers } = useShellChrome()
@@ -39,9 +43,9 @@ export function PageBar({ project }: { project: ProjectView }) {
   return (
     <div className="sticky top-0 z-10 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/90 px-4 py-2 backdrop-blur sm:h-14 sm:flex-nowrap sm:px-6 sm:py-0">
       <Breadcrumb
-        // A zero basis on a phone, so the meta beside it stays on its row and
-        // the breadcrumb takes what is left of it rather than wrapping alone.
-        className="max-sm:flex-1"
+        // The whole first row on a phone: shared with the status and the
+        // locale, it was squeezed to an ellipsis and a slash.
+        className="max-sm:basis-full"
         items={[
           {
             label: project.name,
@@ -51,10 +55,7 @@ export function PageBar({ project }: { project: ProjectView }) {
         ]}
       />
       <div ref={setMeta} className="flex shrink-0 items-center gap-3 empty:hidden" />
-      <div
-        ref={setActions}
-        className="ml-auto flex shrink-0 items-center gap-2 max-sm:basis-full max-sm:justify-end"
-      />
+      <div ref={setActions} className="ml-auto flex shrink-0 items-center gap-2 empty:hidden" />
     </div>
   )
 }

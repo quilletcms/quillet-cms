@@ -1,5 +1,6 @@
 import { createFileRoute, getRouteApi, Outlet, useMatch } from '@tanstack/react-router'
 import { z } from 'zod'
+import { useDocument } from '@/api/hooks/documents'
 import { ContentSections } from '@/components/docs/content-sections'
 import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
@@ -60,22 +61,32 @@ export const Route = createFileRoute('/_app/p/$project/content')({
 })
 
 /**
- * The key of the document open underneath this layout, or `undefined` when the
- * content area is the folder summary.
+ * The key and locale of the document open underneath this layout, or an
+ * `undefined` key when the content area is the folder summary.
  *
  * `shouldThrow: false` is what makes one hook answer both cases: the editor
  * route is checked against the generated tree — so a typo in the id is a
  * compile error and `params._splat` is typed rather than cast — and the
- * absence of a match is an answer here, not a failure.
+ * absence of a match is an answer here, not a failure. The locale is the
+ * address's own, which may be absent or empty; the caller supplies the default.
  */
-function useOpenDocumentKey(): string | undefined {
-  return useMatch({ from: '/_app/p/$project/content/$', shouldThrow: false })?.params._splat
+function useOpenDocument(): { key: string | undefined; locale: string | undefined } {
+  const match = useMatch({ from: '/_app/p/$project/content/$', shouldThrow: false })
+  return { key: match?.params._splat, locale: match?.search.locale || undefined }
 }
 
 function DocumentsLayout() {
   const { project, env } = shell.useLoaderData()
   const { prefix: urlPrefix, env: urlEnv } = Route.useSearch()
-  const openDocumentKey = useOpenDocumentKey()
+  const { key: openDocumentKey, locale: openLocale } = useOpenDocument()
+  const locale = openLocale ?? project.defaultLocale
+  // The open document itself, for its title: the same query the editor and its
+  // status pill read, so the crumb costs no request of its own. Not asked for a
+  // locale the project does not have, which the document page answers with a
+  // state of its own before it fetches anything.
+  const open = useDocument(project.slug, env.key, openDocumentKey ?? '', locale, {
+    enabled: openDocumentKey !== undefined && project.locales.includes(locale),
+  })
 
   // What the tree, the breadcrumb and the summary all mean by "the folder in
   // view". `?prefix=` still decides it — that is what makes an opened folder a
@@ -87,7 +98,9 @@ function DocumentsLayout() {
   // One caller for the whole tree, as the shell requires — and only what comes
   // after the project, because the page bar always draws the project itself.
   // The open document is the last crumb and carries no link: it is the page
-  // being looked at, and the shell draws the final crumb as plain text.
+  // being looked at, and the shell draws the final crumb as plain text. It is
+  // called by its title (spec §5.3), as quick open and the index call it, and
+  // by its key's last segment until the title is known or when it has none.
   const folders: Crumb[] = prefixSegments(prefix).map((segment) => ({
     label: segment.name,
     link: {
@@ -97,7 +110,9 @@ function DocumentsLayout() {
     },
   }))
   useBreadcrumb(
-    openDocumentKey === undefined ? folders : [...folders, { label: leafName(openDocumentKey) }],
+    openDocumentKey === undefined
+      ? folders
+      : [...folders, { label: open.data?.title || leafName(openDocumentKey) }],
   )
   useShellPanel('Content')
 

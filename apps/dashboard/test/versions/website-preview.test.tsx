@@ -110,6 +110,22 @@ describe('Preview › On website', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
+  // Reachable while it is unavailable: a disabled menu item is skipped by the
+  // arrow keys, and a keyboard or screen-reader user would never hear why.
+  it('can be reached with the arrow keys while unavailable, and choosing it opens nothing', async () => {
+    render('main')
+    const found = await item()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(found).toHaveFocus()
+    expect(found).toHaveAttribute('aria-disabled', 'true')
+    expect(found).toHaveAccessibleDescription(copy.setPreviewUrlFirst)
+
+    await userEvent.keyboard('{Enter}')
+    expect(open).not.toHaveBeenCalled()
+    // The menu stays open on the reason rather than closing on a refusal.
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
   it('offers no content preview where the document has none to draw', async () => {
     render('staging')
     await item()

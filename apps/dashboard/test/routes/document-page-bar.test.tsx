@@ -92,6 +92,33 @@ describe("the editor's page bar", () => {
   })
 })
 
+describe('the page bar on a phone', () => {
+  // Below 768 px History and Preview are icons; their names stay on the
+  // buttons, and come up as tooltips for the pointer.
+  it('names the icon-only buttons in tooltips', async () => {
+    const wide = window.matchMedia
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query.includes('767.98px'),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia
+    onTestFinished(() => {
+      window.matchMedia = wide
+    })
+
+    await renderRoute(HERO)
+    const history = await within(topBar()).findByRole('button', { name: 'History' })
+    act(() => history.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('History')
+  })
+})
+
 describe('the Preview menu', () => {
   it('holds the content preview and the website preview', async () => {
     await renderRoute(HERO)

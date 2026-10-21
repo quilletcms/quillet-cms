@@ -1,4 +1,4 @@
-import { expect, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
+import { expect, expectPublished, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
 
 /**
  * One person, one project, from having no account to reading the result through
@@ -108,7 +108,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published', { exact: true })).toBeVisible()
+  await expectPublished(page, 2)
 
   // --- The same document in a locale nobody has written --------------------
   await page.getByRole('combobox', { name: 'Locale' }).click()
@@ -164,7 +164,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published', { exact: true })).toBeVisible()
+  await expectPublished(page, 2)
 
   // --- Mint a delivery key -------------------------------------------------
   await page.goto(`/p/${slug}/settings/keys`)

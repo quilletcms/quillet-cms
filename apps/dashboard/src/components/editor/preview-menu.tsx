@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { ExternalLink, Eye } from 'lucide-react'
+import { IconNameTip } from '@/components/shell/icon-name-tip'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -38,7 +39,7 @@ interface PreviewMenuProps extends WebsitePreviewTarget {
  * carry: it is a column that is open or not, and the per-document remembered
  * choice behind it (`usePreviewChoice`) is the caller's, unchanged.
  *
- * "On website" is offered unavailable, never hidden, without a preview URL,
+ * "On website" is offered unavailable, never hidden or skipped, without a preview URL,
  * and the reason is written under it inside the menu as well as being its
  * description: a menu item has no tooltip, and the rule that gates it has to
  * be readable without one (R18(c)).
@@ -49,6 +50,7 @@ interface PreviewMenuProps extends WebsitePreviewTarget {
 export function PreviewMenu({ contentPreview, ...target }: PreviewMenuProps) {
   const website = useWebsitePreview(target)
   const hintId = useId()
+  const unavailable = website.blocked !== null || website.pending
 
   return (
     <>
@@ -56,15 +58,17 @@ export function PreviewMenu({ contentPreview, ...target }: PreviewMenuProps) {
           modal menu hides the whole page from assistive technology for a
           two-item list on one row. */}
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm">
-            <Eye aria-hidden="true" />
-            {/* `sr-only` rather than gone below 768 px: the button is still
-                called Preview by anything that reads names, and the bar keeps
-                room for Save and Publish (spec §3.6). */}
-            <span className="max-md:sr-only">Preview</span>
-          </Button>
-        </DropdownMenuTrigger>
+        <IconNameTip name="Preview">
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm">
+              <Eye aria-hidden="true" />
+              {/* `sr-only` rather than gone below 768 px: the button is still
+                  called Preview by anything that reads names, and the bar
+                  keeps room for Save and Publish (spec §3.6). */}
+              <span className="max-md:sr-only">Preview</span>
+            </Button>
+          </DropdownMenuTrigger>
+        </IconNameTip>
         <DropdownMenuContent align="end" className="w-64">
           {contentPreview ? (
             <DropdownMenuCheckboxItem
@@ -74,14 +78,28 @@ export function PreviewMenu({ contentPreview, ...target }: PreviewMenuProps) {
               {copy.contentPreview}
             </DropdownMenuCheckboxItem>
           ) : null}
+          {/* `aria-disabled` rather than Radix's `disabled`, the trade Save and
+              Publish make: a disabled item is skipped by the arrow keys, so a
+              keyboard or screen-reader user would never reach it or hear the
+              reason it is described by. Reachable, it refuses the choice
+              instead — and the menu stays open on the reason. Unavailable
+              while a mint is in flight too: a second press would open a
+              second blank tab for the same answer. */}
           <DropdownMenuItem
-            // Unavailable while a mint is in flight too: a second press would
-            // open a second blank tab for the same answer.
-            disabled={website.blocked !== null || website.pending}
+            aria-disabled={unavailable || undefined}
             aria-describedby={website.blocked === null ? undefined : hintId}
+            // 70 rather than 50, as on Save: `aria-disabled` is not exempt
+            // from axe's contrast check, and 70% is still plainly dimmed.
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
             // From the select itself, which runs inside the click: the tab has
             // to be opened during the gesture or the browser blocks it.
-            onSelect={website.open}
+            onSelect={(event) => {
+              if (unavailable) {
+                event.preventDefault()
+                return
+              }
+              website.open()
+            }}
           >
             <ExternalLink aria-hidden="true" />
             On website

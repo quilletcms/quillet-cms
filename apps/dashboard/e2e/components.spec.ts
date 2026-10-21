@@ -4,6 +4,7 @@ import {
   createDeliveryKey,
   createProject,
   expect,
+  expectPublished,
   fieldRow,
   openComponent,
   pathIs,
@@ -705,7 +706,7 @@ test('makes a page out of two blocks, publishes it, and delivery answers ยง4.4โ€
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
   await shot(page, 'instance-blocks')
 
   const key = await createDeliveryKey(page.request, slug)
@@ -784,7 +785,7 @@ test('a shared field is hidden on a translation and served from the default loca
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   const key = await createDeliveryKey(page.request, slug)
   const delivered = await readDelivery(request, key, slug, 'landing/spring', 'de-DE')

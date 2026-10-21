@@ -5,6 +5,7 @@ import {
   createDeliveryKey,
   createProject,
   expect,
+  expectPublished,
   putDocument,
   shot,
   signIn,
@@ -173,7 +174,7 @@ test.describe('Markdown authoring', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved.')).toBeVisible()
     await publishFromEditor(page)
-    await expect(page.getByText('Published', { exact: true })).toBeVisible()
+    await expectPublished(page, 2)
 
     // What delivery serves is the string, and `_meta.assets` names the image.
     const served = await deliverContent(page.request, delivery, slug, 'guides/intro')
@@ -379,7 +380,7 @@ test.describe('Markdown authoring', () => {
 
     // And byte for byte on the way out, which is the promise the notice makes.
     await publishFromEditor(page)
-    await expect(page.getByText('Published', { exact: true })).toBeVisible()
+    await expectPublished(page, 1)
     const served = await deliverContent(page.request, delivery, slug, 'guides/intro')
     expect(served.content).toBe(body)
   })

@@ -26,7 +26,13 @@ export function Breadcrumb({ items, className }: { items: Crumb[]; className?: s
         {items.map((item, index) => {
           const last = index === items.length - 1
           return (
-            <li key={`${index}-${item.label}`} className="flex min-w-0 items-center gap-1.5">
+            <li
+              key={`${index}-${item.label}`}
+              // The earlier crumbs give way first: they shrink four times as
+              // fast as the last, which is the page being looked at and the
+              // one crumb worth keeping readable when the row is short.
+              className={cn('flex min-w-0 items-center gap-1.5', last ? 'shrink' : 'shrink-[4]')}
+            >
               {index > 0 ? (
                 <span aria-hidden="true" className="text-muted-foreground">
                   /

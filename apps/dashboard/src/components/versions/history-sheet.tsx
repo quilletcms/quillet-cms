@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { History } from 'lucide-react'
+import { IconNameTip } from '@/components/shell/icon-name-tip'
 import { usePerson } from '@/api/hooks/auth'
 import { useVersions } from '@/api/hooks/publishing'
 import { ErrorState } from '@/components/states/error-state'
@@ -87,19 +88,23 @@ export function HistorySheet({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        {quiet ? (
-          <Button variant="ghost" size="sm">
-            <History aria-hidden="true" />
-            {/* `sr-only` rather than gone: the button keeps its name. */}
-            <span className="max-md:sr-only">{label}</span>
-          </Button>
-        ) : (
+      {quiet ? (
+        <IconNameTip name={label}>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="sm">
+              <History aria-hidden="true" />
+              {/* `sr-only` rather than gone: the button keeps its name. */}
+              <span className="max-md:sr-only">{label}</span>
+            </Button>
+          </SheetTrigger>
+        </IconNameTip>
+      ) : (
+        <SheetTrigger asChild>
           <Button variant="outline" size="sm">
             {label}
           </Button>
-        )}
-      </SheetTrigger>
+        </SheetTrigger>
+      )}
       <SheetContent side="right" className="gap-0 overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{label}</SheetTitle>

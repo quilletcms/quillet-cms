@@ -722,6 +722,26 @@ export async function addBlock(page: Page, kind: string): Promise<Locator> {
   return block
 }
 
+/**
+ * Waits for the document editor's status pill to say Published and, when a
+ * version is given, reads it back from the pill's tooltip (dashboard redesign
+ * §5.3: the version moved off the bar and into the tooltip).
+ *
+ * Focused rather than hovered: the pill is a tab stop so the version is
+ * reachable without a pointer, and focus opens the tooltip in every project,
+ * the touch-emulating narrow one included. Blurred afterwards so the tooltip
+ * does not sit over whatever the test does next.
+ */
+export async function expectPublished(page: Page, version?: number): Promise<void> {
+  const word = page.getByText('Published', { exact: true })
+  await expect(word).toBeVisible()
+  if (version === undefined) return
+  const pill = page.locator('[tabindex="0"]', { has: word })
+  await pill.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(`Version ${version}`)
+  await pill.blur()
+}
+
 /** The two projects and two people every state and accessibility test reads. */
 export interface Seed {
   /** Owns both projects below. */
