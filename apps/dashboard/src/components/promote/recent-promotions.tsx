@@ -22,28 +22,35 @@ interface RecentPromotionsProps {
   slug: string
   /** The environment records are listed *into* — the audit route's own `env`. */
   to: string
+  /**
+   * That environment's name, which is what the heading says (spec §5.6): the
+   * header's switcher and the To select show "Prod", so a heading saying
+   * "prod" would read as a different thing.
+   */
+  toName: string
 }
 
 /**
  * What has been promoted into this environment lately (§9.7).
  *
- * Under the setup and above the table, open by default, because it answers the
- * question somebody arrives with: "has this already been promoted?" A panel
- * that had to be opened to answer it would be a panel nobody opens. A card
+ * Open by default, because it answers the question somebody arrives with:
+ * "has this already been promoted?" A panel that had to be opened to answer
+ * it would be a panel nobody opens. Under the comparison rather than above it
+ * (spec §5.6), so the setup and its result read as one piece. A card
  * like every other block on an index page (spec §3.5, §5.6), its title the
  * card's header row; the title is still the button that folds it.
  *
  * The listing carries summaries only — ten records cost ten small rows — so a
  * record's entries are fetched when a row is opened and not before.
  */
-export function RecentPromotions({ slug, to }: RecentPromotionsProps) {
+export function RecentPromotions({ slug, to, toName }: RecentPromotionsProps) {
   const [open, setOpen] = useState(true)
   const [viewing, setViewing] = useState<string | null>(null)
   const panelId = useId()
   const promotions = useQuery(promotionsQuery(slug, to))
   const me = usePerson()
 
-  const title = copy.promote.recentInto(to)
+  const title = copy.promote.recentInto(toName)
 
   return (
     <section aria-label={title} className="overflow-hidden rounded-xl border bg-card">
@@ -72,7 +79,7 @@ export function RecentPromotions({ slug, to }: RecentPromotionsProps) {
         ) : promotions.data.items.length === 0 ? (
           <EmptyState
             title={copy.promote.noPromotionsYet}
-            description={copy.promote.promotionsListedHere(to)}
+            description={copy.promote.promotionsListedHere(toName)}
             className="border-0 py-6"
           />
         ) : (
@@ -95,6 +102,7 @@ export function RecentPromotions({ slug, to }: RecentPromotionsProps) {
       <RecordSheet
         slug={slug}
         to={to}
+        title={title}
         id={viewing}
         onOpenChange={(next) => {
           if (!next) setViewing(null)
@@ -159,11 +167,14 @@ function Line({ record, me }: { record: PromotionSummaryView; me: string | undef
 function RecordSheet({
   slug,
   to,
+  title,
   id,
   onOpenChange,
 }: {
   slug: string
   to: string
+  /** The panel's own heading, so the sheet is named what opened it. */
+  title: string
   id: string | null
   onOpenChange: (open: boolean) => void
 }) {
@@ -173,7 +184,7 @@ function RecordSheet({
     <Sheet open={id !== null} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto">
         <SheetHeader>
-          <SheetTitle>{copy.promote.recentInto(to)}</SheetTitle>
+          <SheetTitle>{title}</SheetTitle>
           <SheetDescription>
             {record.data ? `${record.data.message} · from ${record.data.from}` : to}
           </SheetDescription>

@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
@@ -10,27 +12,8 @@ const ALL = '/p/acme/promote?from=staging'
 /** Default-variant buttons are the violet ones (spec §4), and a view has one. */
 const violet = () => Array.from(document.querySelectorAll<HTMLElement>('button.bg-action'))
 
-/** The element that scrolls the page: the shell's `main#content`. */
-const scroller = () => document.getElementById('content') as HTMLElement
-
-/** The class that caps an element's width, from the nearest ancestor that has one. */
-function maxWidthOf(element: Element): string | undefined {
-  const capped = element.closest('[class*="max-w-"]')
-  return capped?.className.split(/\s+/).find((name) => /^max-w-/.test(name))
-}
-
-/**
- * jsdom has no layout, so every element is 0 px tall. The footer is given a
- * height of its own here, so the padding the page sets can be told apart from
- * nothing at all.
- */
-function footerIs(height: number) {
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.dataset.slot === 'promote-footer' ? height : 0
-  })
-}
+/** The footer, by the slot it carries in both its forms. */
+const footer = () => document.querySelector<HTMLElement>('[data-slot="promote-footer"]')
 
 /** Runs the compare the address describes and waits for its table. */
 async function compare(path = ALL) {
@@ -39,11 +22,6 @@ async function compare(path = ALL) {
   await screen.findByRole('table')
   return rendered
 }
-
-afterEach(() => {
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
-})
 
 describe('the promote page', () => {
   it('starts with a page header, and has no panel', async () => {
@@ -99,63 +77,76 @@ describe('the promote page', () => {
     expect(violet()).toEqual([screen.getByRole('button', { name: 'Compare' })])
   })
 
-  it('holds the footer inside the page’s own width', async () => {
-    await compare()
-
-    const page = screen.getByRole('heading', { level: 1, name: 'Promote' })
-    const footer = screen
-      .getByRole('button', { name: copy.promote.promoteCount(0) })
-      .closest('[data-slot="promote-footer"]')
-    expect(footer).not.toBeNull()
-    expect(maxWidthOf(page)).toBe('max-w-5xl')
-    expect(maxWidthOf(footer!)).toBe(maxWidthOf(page))
-  })
-
-  it('pads the end of the page by the footer’s height while the footer is up', async () => {
-    footerIs(96)
-    const { router } = await renderRoute(ALL)
-    await screen.findByRole('button', { name: 'Compare' })
-    expect(scroller().style.paddingBottom).toBe('')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Compare' }))
-    await screen.findByRole('table')
-    // The last row scrolls clear of the footer instead of ending under it.
-    await waitFor(() => expect(scroller().style.paddingBottom).toBe('96px'))
-
-    // And the padding goes with the footer: the next page is not left short.
-    await act(() => router.navigate({ to: '/p/$project/content', params: { project: 'acme' } }))
-    await waitFor(() => expect(scroller().style.paddingBottom).toBe(''))
-  })
-
-  it('follows the footer when it changes height', async () => {
-    let resized: (() => void) | undefined
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          resized = callback
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
+  it('keeps Compare out of the violet while a promotion is running', async () => {
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/promote', async () => {
+        await delay('infinite')
+        return HttpResponse.json({})
+      }),
     )
-    footerIs(96)
     await compare()
-    await waitFor(() => expect(scroller().style.paddingBottom).toBe('96px'))
+    await userEvent.click(screen.getByRole('button', { name: 'Select' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Select all changed' }))
+    await userEvent.click(await screen.findByRole('button', { name: copy.promote.promoteCount(2) }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: copy.promote.confirm }))
 
-    // A narrow window wraps the footer onto a second line.
-    footerIs(140)
-    act(() => resized?.())
-    expect(scroller().style.paddingBottom).toBe('140px')
+    await screen.findByRole('progressbar', { name: copy.promote.promotingOf(0, 2) })
+    // The run is the next step, so nothing on the page is violet.
+    expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute(
+      'data-variant',
+      'outline',
+    )
+    expect(violet()).toEqual([])
   })
 
-  it('keeps recent promotions in a card under the setup', async () => {
-    await renderRoute(ALL)
+  it('puts the footer last in the comparison’s own section, inside the page’s column', async () => {
+    await compare()
 
-    const recent = await screen.findByRole('region', { name: copy.promote.recentInto('main') })
+    const pinned = footer()!
+    expect(pinned).toHaveClass('sticky', 'bottom-0')
+    // Bounded by the section that holds the table: it rests in the flow under
+    // the last row when scrolled to the end, rather than over anything after.
+    const section = pinned.parentElement!
+    expect(section.tagName).toBe('SECTION')
+    expect(section.lastElementChild).toBe(pinned)
+    expect(within(section).getByRole('table')).toBeInTheDocument()
+    // And that section is a child of the page's capped column, which the
+    // heading's container is.
+    const column = screen.getByRole('heading', { level: 1, name: 'Promote' }).closest('.max-w-5xl')
+    expect(column).not.toBeNull()
+    expect(section.parentElement).toBe(column)
+  })
+
+  it('keeps a row reached with Tab clear of the footer', async () => {
+    await compare()
+
+    // jsdom does no scrolling, so the rule is what is asserted: everything in
+    // the table's body keeps a bottom scroll margin taller than the footer.
+    expect(footer()!.parentElement).toHaveClass('[&_tbody_*]:scroll-mb-40')
+  })
+
+  it('keeps recent promotions in a card under the comparison, named for the environment', async () => {
+    await compare()
+
+    // The environment's name, as the switcher and To show it, not its key.
+    const recent = screen.getByRole('region', { name: copy.promote.recentInto('Main') })
     expect(recent).toHaveClass('rounded-xl', 'border', 'bg-card')
     const setup = screen.getByRole('form', { name: 'What to compare' })
-    expect(setup.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const section = footer()!.parentElement!
+    // Setup, then the comparison, then the trail; and the trail is outside
+    // the section the sticky footer is bounded by.
+    expect(setup.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(section.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(section.contains(recent)).toBe(false)
+  })
+
+  it('shows the folder field’s example as its placeholder', async () => {
+    await renderRoute(ALL)
+
+    expect(await screen.findByLabelText('Folder')).toHaveAttribute(
+      'placeholder',
+      'Everything, or a folder like landing/',
+    )
   })
 })

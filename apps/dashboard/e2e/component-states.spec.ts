@@ -2318,7 +2318,7 @@ test.describe('the promote screen', () => {
     await shot(page, 'promote-recent-empty')
     await axeIsClean(page)
 
-    const panel = page.getByRole('region', { name: 'Recent promotions into prod' })
+    const panel = page.getByRole('region', { name: 'Recent promotions into Prod' })
     const waiting = panel.getByRole('status', { name: 'Loading the recent promotions' })
     await stall(page, promotions, { loading: waiting })
     await page.goto(`/p/${slug}/promote`)
@@ -2350,7 +2350,7 @@ test.describe('the promote screen', () => {
 
     // One record's entries, in the sheet §9.7 opens them in.
     await panel.getByRole('listitem').first().getByRole('button').click()
-    const sheet = page.getByRole('dialog', { name: 'Recent promotions into prod' })
+    const sheet = page.getByRole('dialog', { name: 'Recent promotions into Prod' })
     await expect(sheet.getByText('landing/hero (en-US)')).toBeVisible()
     await settle(sheet)
     await expectBoxToFit(page, sheet)

@@ -147,7 +147,12 @@ export const copy = {
     compareAndPromote: 'Compare & promote',
 
     // ── the setup (§9.2) ───────────────────────────────────────────────────
-    folderHelp: 'A folder path like landing/, or leave it empty for everything.',
+    /**
+     * The folder field's placeholder, which is all the help it needs (spec
+     * §5.6): an empty field means everything, and the example is the shape
+     * of a folder path.
+     */
+    folderPlaceholder: 'Everything, or a folder like landing/',
     keepOneLocale: 'Choose at least one locale, or leave them all on.',
     /** Why "Add folder" stops, on the button itself rather than after a refusal. */
     maxFolders: `A compare covers at most ${MAX_SCOPE_ENTRIES} folders.`,

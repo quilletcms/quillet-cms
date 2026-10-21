@@ -225,15 +225,11 @@ function FolderRow({ row, locales, error, removable, onChange, onRemove }: Folde
         {/* Each field keeps its own label, "Folder", for whoever is told which
             field they are in; on screen the column's "Folders" says it once. */}
         <div className="min-w-0 flex-1 [&_[data-slot=field-label]]:sr-only">
-          <FieldLayout
-            label="Folder"
-            help={copy.promote.folderHelp}
-            helpPlacement="below"
-            error={error}
-          >
+          <FieldLayout label="Folder" error={error}>
             {(wiring) => (
               <Input
                 {...wiring}
+                placeholder={copy.promote.folderPlaceholder}
                 autoComplete="off"
                 spellCheck={false}
                 value={row.prefix}
