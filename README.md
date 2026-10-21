@@ -119,31 +119,31 @@ key a step above prints once.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
-5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). **Environments** below it already holds one chip, **Prod** — type `staging` into the box beside it and press **Add** for a second, and leave **Default environment** on `Prod (prod)`. Press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Prod" and **Staging** in its list, the sections Documents, Media, Components and Settings, and "No documents yet" beside a **New document** button.
-6. **New document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/docs/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), the breadcrumb reads "Handbook / landing / hero", and the top bar holds `v1`, **Save**, a **Draft** pill, **Publish** and **History**.
-7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
-8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
-9. **Press Pretty-print**, then delete the colon after `"title"` — a red sentence above the editor, "Line 2, column 11: a colon was expected after the property name.", a marker under the spot in the text, and Save unavailable. Put the colon back and press **Save** — "Saved.", and still `v2`: reformatting is not a change to the content, so no version is added.
+5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). **Environments** below it already holds one chip, **Prod** — type `staging` into the box beside it and press **Add** for a second, and leave **Default environment** on `Prod (prod)`. Press **Create project** — `/p/handbook/content`. Across the top is the project header: the mark (a link to **All projects**), the project switcher reading **Handbook**, the **Environment** select on **Prod** with **Staging** in its list, **Search content** (Ctrl/Cmd+K), the theme toggle and a round button with your initials, the **Account menu**, which holds your name and email, **Account** and **Sign out**. Under it are the section tabs **Content**, **Media**, **Components**, **Promote** and **Settings**; the left panel holds the Content tree, and the page is **Content**, with **Start here** and a **New** menu. Below 1024 px the panel folds behind a **Show Content** button at the start of the tabs and opens as a sheet; below 640 px the environments and **Search content** move into the account menu.
+6. **New → Document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/content/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), and the page bar across the top of the editor holds, left to right, the breadcrumb "landing / hero", a **Draft** pill whose tooltip reads "Version 1", the locale switcher on **en-US**, then **History**, **Preview**, **Save** and **Publish**. Below 1280 px History and Preview show only their icons, with their names as tooltips.
+7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor, and the pill's tooltip reads "Version 2" (version 1 is the empty document the dialog created).
+8. **Press Publish**, then **Publish** in **Publish this document?** — the pill reads **Published**, and a ⋮ button before Publish (**Publishing actions**) holds **Unpublish**.
+9. **Press Pretty-print**, then delete the colon after `"title"` — a red sentence above the editor, "Line 2, column 11: a colon was expected after the property name.", a marker under the spot in the text, and Save unavailable. Put the colon back and press **Save** — "Saved.", and the tooltip still reads "Version 2": reformatting is not a change to the content, so no version is added.
 10. **A Markdown document:** press **Up one level**, then **New document**: Key `guides/intro`, Type **Markdown**, **Create document** — a **Visual** editor with a formatting toolbar, and a **Source** tab beside it. Type `# Introduction` and press Enter: the `#` becomes a heading as you type. Press **Image** to put a picture in from the media library or to upload one into it. Switch to **Source** to see the Markdown that will be stored — a **Preview** pane sits beside it (two tabs of the same names on a window 1024 px wide or narrower), and **Expand** gives either the whole width. **Save**.
 11. **A plain-text document:** **Up one level**, **New document**: Key `notes/plain`, Type **Plain text** — a monospaced text area and nothing else; type a line and **Save**.
-12. **Open `landing/hero` again and press the locale switcher** in the top bar (it reads **en-US**), then choose **de-DE (not translated)** — "This document has no de-DE translation yet." over the en-US document, read-only.
+12. **Open `landing/hero` again and press the locale switcher** in the page bar (it reads **en-US**), then choose **de-DE (not translated)** — "This document has no de-DE translation yet." over the en-US document, read-only.
 13. **Press "Start the de-DE translation"** — the editor opens on `{}` and the panel **2 fields inherited from en-US** lists `title` and `cta`, each with an **Inherited from en-US** badge.
 14. **Press `title` in that panel** — it leaves the list (**1 field inherited from en-US**) and `"title": "Hello"` is in the text; change it to `"Hallo"` and **Save** — "Saved."
 15. **Open `guides/intro` in `de-DE`** the same way — the same offer, this time with an **Inherited from en-US** badge over the read-only body: a Markdown or text document falls back as a whole.
-16. **Press Components** in the sidebar — "No components yet", "A component is a reusable shape of content — a hero, a call to action, a page made of sections. Build one with a form and use it anywhere.", and a **New component** link. Press it: the builder opens at `/p/handbook/components/new` on an empty field list under the component's own settings, with the **Name** box enabled and focused. Type `cta` and **Save** — nothing was written until then, and the address is now `/p/handbook/components/cta` on `v1`.
-17. **Build the CTA:** Title `CTA`. **Add field** — Name `label`, Type **Text**, tick **Required**. **Add field** — Name `link`, Type **Link**, tick **Required**. **Preview field** `label`. **Save** — "Saved." and `v2` in the top bar (`v1` is the empty component the first **Save** wrote). **Publish** — **Published v2**.
-18. **Build the hero:** **Components** → **New component**, Name `hero`, **Save** — `v1` at `/p/handbook/components/hero`. Title `Hero`. **Add field** `title` (Text, **Required**), `cta` (Text), `blurb` (**Rich text**), `image` (**Image**, Accept `image/*` then **Add type**), `sku` (Text, **untick Translatable**). Preview field `title`. **Save**, **Publish** — **Published v2**.
-19. **Press Versions** in the builder's top bar — **Versions of Hero** over `_schemas/hero (en-US)`, a **From / To** pair already reading "From v1 to v2": _Settings: title "" → "Hero" · preview none → title_, _Added `title` (Text)_, _Added `cta` (Text)_, _Added `blurb` (Rich text)_, _Added `image` (Image)_, _Added `sku` (Text)_, with **Show JSON** under them. Each row has the same disclosure — **What changed in v2** — and **Restore as new draft** is at the foot. Close it.
+16. **Press the Components tab** — "No components yet", "A component is a reusable shape of content — a hero, a call to action, a page made of sections. Build one with a form and use it anywhere.", and a **New** menu. Choose **Component**: the builder opens at `/p/handbook/components/new` on an empty field list under the component's own settings, with the **Name** box enabled and focused. Type `cta` and **Save** — nothing was written until then, and the address is now `/p/handbook/components/cta`, at version 1.
+17. **Build the CTA:** Title `CTA`. **Add field** — Name `label`, Type **Text**, tick **Required**. **Add field** — Name `link`, Type **Link**, tick **Required**. **Preview field** `label`. **Save** — "Saved.", and the page bar's pill has "Version 2" in its tooltip (version 1 is the empty component the first **Save** wrote). **Publish** — **Published**.
+18. **Build the hero:** **Components** → **New** → **Component**, Name `hero`, **Save** — version 1 at `/p/handbook/components/hero`. Title `Hero`. **Add field** `title` (Text, **Required**), `cta` (Text), `blurb` (**Rich text**), `image` (**Image**, Accept `image/*` then **Add type**), `sku` (Text, **untick Translatable**). Preview field `title`. **Save**, **Publish** — **Published**, at version 2.
+19. **Press Versions** in the builder's page bar — **Versions of Hero** over `_schemas/hero (en-US)`, a **From / To** pair already reading "From v1 to v2": _Settings: title "" → "Hero" · preview none → title_, _Added `title` (Text)_, _Added `cta` (Text)_, _Added `blurb` (Rich text)_, _Added `image` (Image)_, _Added `sku` (Text)_, with **Show JSON** under them. Each row has the same disclosure — **What changed in v2** — and **Restore as new draft** is at the foot. Close it.
 20. **Bind from the Details panel:** open `landing/hero` (en-US). Under **Details** the **Schema** select reads **None** and lists `cta` and `hero`; choose `hero` and **Save** — the editor gains a **Form / JSON** toggle and opens on **Form**, with a `title` box, a `cta` box, a rich text area for `blurb`, an `image` field reading **Choose an image**, and a `sku` box. The version does not move: a binding is not a change to the content.
-21. **Fill the shared field:** type `HB-001` in `sku` and **Save** — `v3`, and the pill reads **Published v2 · Unpublished changes**. **Publish** — **Published v3**.
+21. **Fill the shared field:** type `HB-001` in `sku` and **Save** — the pill reads **Changed since published**, its tooltip "Version 3 · version 2 is published". **Publish** — **Published**, at version 3.
 22. **Bind from the folder:** press `landing` in the breadcrumb, then **New document** — the Key box is pre-filled with `landing/`; make it `landing/_index`, **Create document** — the editor says "Folder settings. Set `defaultSchema` to a schema name to validate every JSON document in this folder."; type `{"title": "Landing", "defaultSchema": "hero"}` and **Save** — at the root of the tree the folder is now called **Landing**. Back in `landing/hero`, the Schema select's first option reads **Inherit from folder**; choose it and **Save** — it reads **Inherited from folder: hero** and the form is still there.
 23. **Press Components** — the `hero` row reads **5 fields**, **2 instances** and **Published**. Press the count — the builder opens on its **Instances** tab, "Every document this component is in force for, and whether it still matches.", with a **Draft / Published** toggle and both rows of `landing/hero` — `en-US` labelled **Hello** by its preview field, `de-DE` labelled by its key because its body was written before the component existed — each **Valid**.
 24. **Problems in the JSON view:** back in `landing/hero`, press **JSON** and delete the `"title"` line — **1 problem** under the editor: `title` "Missing `title`.", with a marker in the text; press the row and the cursor goes to it. Press **Save** anyway — the API refuses it and the same sentence stays in the list, with no banner.
 25. **Problems in the form view:** put the line back and press **Form** (while the text is not JSON the tab is unavailable and says "Fix the JSON first."); clear the `title` box and **Save** — "Missing `title`." under the box. Type the title back.
-26. **Build the page:** **Components** → **New component**, Name `page`, **Save**. Title `Page`. **Add field** `title` (Text, **Required**); **Add field** `hero`, Type **Reference**, Target **Hero** (the select also offers **Any component**, and `page` itself — a reference is a pointer, so it may point at its own kind); **Add field** `sections`, Type **Block list**, **Allowed components** **Hero** then **CTA**, **Maximum items** `20`. Preview field `title`. **Save**, **Publish** — the library lists three components and the `page` row reads **3 fields**, **Not used yet** and **Published**.
+26. **Build the page:** **Components** → **New** → **Component**, Name `page`, **Save**. Title `Page`. **Add field** `title` (Text, **Required**); **Add field** `hero`, Type **Reference**, Target **Hero** (the select also offers **Any component**, and `page` itself — a reference is a pointer, so it may point at its own kind); **Add field** `sections`, Type **Block list**, **Allowed components** **Hero** then **CTA**, **Maximum items** `20`. Preview field `title`. **Save**, **Publish** — the library lists three components and the `page` row reads **3 fields**, **Not used yet** and **Published**.
 27. **A page to put them in:** **Documents** → **New document** `pages/_index` (Structured), type `{"defaultSchema": "page"}`, **Save**. **Up one level**, **New document** `pages/home` — it opens on the **Form** rather than on `{}`, because the dialog seeded it from the folder's component: the JSON tab reads `{"title": ""}`. Type `Home` in `title`, press the `hero` picker and choose `landing/hero`.
 28. **Add two blocks:** press **Add block** — a menu of **Hero** and **CTA**. Choose **Hero**: the block draws `title`, `cta`, `blurb`, `image` and `sku`. Type `Everything is 20% off` and `Shop now`, write a line in `blurb`, press **Choose an image** → **Upload**, pick a PNG and press **Choose**, and type `SPR-2026` in `sku`. Press **Add block** → **CTA**: `label` `Questions?`, then **Link to** **A document in this project** and choose `landing/hero` (the picker lists json documents only — a link's `ref` has to name one the API can check). **Save**, **Publish** — the JSON tab shows each block carrying `_component`, the image as `{"$asset": "…"}` and the link as `{"ref": "landing/hero"}`.
-29. **A shared field is not translated:** open `landing/hero` and switch the locale to **de-DE** — the form draws `title`, `cta`, `blurb` and `image`, and where `sku` would be it says **Shared across locales.** The panel beside it reads **1 field inherited from en-US** and lists `cta` alone: `sku` is not untranslated, it is shared. **Publish** — **Published v1**.
+29. **A shared field is not translated:** open `landing/hero` and switch the locale to **de-DE** — the form draws `title`, `cta`, `blurb` and `image`, and where `sku` would be it says **Shared across locales.** The panel beside it reads **1 field inherited from en-US** and lists `cta` alone: `sku` is not untranslated, it is shared. **Publish** — **Published**, at version 1.
 30. **Switch back to en-US** — the **Used by** panel lists `pages/home` with `hero` and `sections.1.link` under it: the slot the page holds it in, and the block whose link points at it. Hover the `hero` row in the tree and press its ⋮ (**Actions for hero**) — **Rename (F2)** and **Delete (Del)** are unavailable, each carrying the reason "Used by 1 document"; a rename is a copy and a delete, and the API refuses both with a 409 rather than leave a page pointing at nothing.
 31. **A delivery key:** **Settings** → **Keys** → **New key**: Name `Website`, Kind **Delivery**, Environment `Prod (prod)`, press **Create key** — **Your new key** shows the **Secret** once, with `Website · qk_…` under it. Copy both halves, then press **I have copied the secret** — the key is in the table with a **Revoke** button and no secret.
 32. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/prod/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go","sku":"HB-001"}`, and `_meta.refs[0].key` is `landing/hero`; each section carries `_component`, the image is inlined with its `url` and `variants` and is listed in `_meta.assets` as `sections.0.image`, and the CTA block's `link.ref` is still the plain key `landing/hero` — a link wants the target's address, so delivery leaves it alone and keeps it out of `_meta.refs`. Add `?locale=de-DE` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de-DE`, while the page itself reports `"fallbackLocale":"en-US"` and `"fallbacks":["*"]`: it has no de-DE version of its own.
@@ -152,11 +152,11 @@ key a step above prints once.
 35. **Press Reload** — **Discard your changes?** names `landing/hero`; press **Discard and reload** — the first tab's text, and a notice "Your previous edits were discarded." with **Restore them** beside it; press that — your text is back, unsaved, and **Save** now lands.
 36. **Press History** — a sheet lists v5 down to v1, **Published** on v3, each with who wrote it ("you") and the note it was saved with, if any. Press **View** on `v1` — "Viewing v1 — the current draft is v5" with **Back to draft** and **Restore as new draft**; press Restore — refused, "Could not restore this version — title: Missing `title`.": v1 is the empty document the dialog created, and the folder's schema now requires a title.
 37. **Open History again and press View on `v2`** — "Viewing v2 — the current draft is v5"; press **Restore as new draft** — back on the draft at `v6`, whose History entry reads "Restored v2".
-38. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Tab on through the sidebar until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
-39. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
+38. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Reload and Tab on instead, past the header and the section tabs into the left panel, until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
+39. **A locale the project does not have:** change the address to `…/content/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
 40. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** in the Settings panel, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 41. **Locales from the list:** as the owner again, **Settings** → **Project**. The **Locales** box holds the two chips the project was created with; type `fr-` — the list narrows to the sixteen French regions (the bare `fr` also matches a few names that contain those letters, such as "Suid-Afrika" and "Frysk", because the search reads English name, native name and tag) — choose **French (France)** and press **Save changes** — "Saved." above the form, and `GET /api/v1/projects/handbook` now lists `fr-FR`. Then press the ✕ on the **German (Germany)** chip and **Save changes** again — refused under the box, "Remove the 1 document in de-DE first. Among them: landing/hero." (the translation of step 14), with no banner and nothing changed; choose **German (Germany)** from the list again to put the chip back (no save needed: the refused save changed nothing, so the form is back to what the API holds).
-42. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=prod`, the select reads **Prod**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
+42. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the header's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=prod`, the select reads **Prod**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
 
 ## The first project, end to end
 
@@ -587,15 +587,15 @@ leave a page pointing at nothing.
 
 The **Media** page (`/p/<project>/media`) is a project's files — shared by every
 environment, so the page ignores the environment switcher. Files are organized
-into folders, whose whole structure sits in the sidebar — the same place the
-Content page puts its document tree — with the folder being viewed marked and
-the content area holding only files. A breadcrumb above the grid shows the
+into folders, whose whole structure sits in the left panel — the same place the
+Content page puts its document tree — with the folder being viewed lifted as a
+card and the content area holding only files. A breadcrumb above the grid shows the
 current path as well, and each crumb navigates back up.
 Files and folders already in the library are filed by dragging them onto a
-sidebar folder or a breadcrumb, and into any folder rather than only the one
+folder in the panel or a crumb, and into any folder rather than only the one
 being viewed, because the whole structure is on screen. Dragging works on the
 Media page alone, not in the asset picker, and every drag gesture has a
-keyboard equivalent. Uploading is deliberate: the Upload button opens an empty
+keyboard equivalent. Uploading is deliberate: **Upload files** opens an empty
 dialog and the files go in there, dropped onto it or chosen with its Add files
 button. Nothing on the page itself
 takes a dropped file. In the dialog you choose a destination folder from a tree
@@ -614,11 +614,12 @@ row), **Review file visibility**, which opens that file's details on the Media
 page, and **Cancel**. Inside the editor's picker, where a second dialog has
 nowhere to go, Review is a link to the Media page in a new tab. A
 project with no files yet still offers the upload controls, above an empty
-grid. A folder's ⋯ menu in the sidebar offers **Rename**, **Move to…** — which
+grid. A folder's ⋯ menu in the panel offers **Rename**, **Move to…** — which
 opens a tree picker that disables the folder itself, its descendants, and any
 moves that would breach the depth cap — and **Delete**, which is refused if the
-folder holds files or child folders, naming what is inside. **New folder** sits
-at the head of the sidebar, beside the folders it makes. A file tile opens
+folder holds files or child folders, naming what is inside. **New folder** is a
+quiet button under the folders it makes. Below 1024 px the panel folds behind
+**Show Media** and opens as a sheet. A file tile opens
 a sheet: the preview, the name, the description and the visibility (the three
 things about a file that change), the size and dimensions, the URL with a copy of it
 and of `{ "$asset": "<id>" }`, and **Used by** — every document in every
@@ -711,13 +712,13 @@ shows, the dashboard moves to the project's default environment, which is
 **Previewing a draft on your own site.** Set **Website preview URL** on an
 environment — Settings › Environments › **Edit** — to the address on your site
 that turns a preview token into a page, such as
-`https://www.example.com/api/preview`. Then **Preview on website**, beside
-Publish in the document editor, opens a new tab on that address with a
-fifteen-minute token for the document and locale you are looking at. Without a
-URL the button is disabled and says so. The built-in pane beside the editor is
-**Content preview**: it draws the body from its schema, in the dashboard, with
-no site involved — the two are different things and are named differently for
-that reason.
+`https://www.example.com/api/preview`. Then **Preview** → **On website**, in
+the editor's page bar, opens a new tab on that address with a fifteen-minute
+token for the document and locale you are looking at. Without a URL the item is
+unavailable and the menu says why under it. The same menu's other item,
+**Content preview**, opens the built-in pane beside the editor: it draws the
+body from its schema, in the dashboard, with no site involved — the two are
+different things and are named differently for that reason.
 
 Four things the v1 follow-ups changed are visible on these screens:
 
@@ -809,10 +810,10 @@ its filters, remembered per project and environment for the life of the tab.
 white on a violet-to-cyan tile, and it is one shape rather than a folder of
 them: `apps/dashboard/src/components/brand/mark.ts` holds the geometry and the
 two colours, and `logo.tsx` draws it on screen from the palette's `--brand`
-tokens, which carry that same pair. It sits at the head of the sidebar, on the
-projects list, over both auth forms and on the chrome-less status pages — the
-only screens in the dashboard with nothing else on them to say what failed to
-open.
+tokens, which carry that same pair. It starts every header, inside a project
+and outside one, and sits over both auth forms and on the chrome-less status
+pages — the only screens in the dashboard with nothing else on them to say what
+failed to open.
 
 The files a browser asks for are committed, and there is nothing to run to get
 them: `apps/dashboard/public/` holds `favicon.svg`, a three-size `favicon.ico`,
@@ -824,7 +825,7 @@ pages — and a real file there is what stops the SPA fallback answering that
 address with HTML.
 
 `npm run icons -w apps/dashboard` is how those five images are _redrawn_, from
-the same constants the screen uses, so the tab and the sidebar cannot drift. It
+the same constants the screen uses, so the tab and the header cannot drift. It
 is the one thing to remember after changing the mark, and deliberately not a
 build step: it rasterises five files that change about as often as the company
 name, and paying for that on every `npm run build` would put a rasteriser on
@@ -833,7 +834,7 @@ the deploy path to no end. Forgetting it is caught rather than shipped —
 in the committed `favicon.svg`.
 
 The palette's dark half — every token, every `dark:` variant — is now reachable:
-the foot of the sidebar and the projects list carry a **Theme** control offering
+every header, inside a project and outside one, carries a **Theme** menu offering
 Light, Dark and System, System being the default and a live subscription to
 `prefers-color-scheme` rather than a reading taken once. The choice is kept in
 `localStorage` under `quillet.theme`, `system` being stored as the absence of a
@@ -1035,21 +1036,23 @@ curl -s "http://localhost:3000/d/v1/handbook/prod/content/_singletons/settings" 
 
 ### The builder
 
-Nobody writes the JSON above by hand. **Components** in the sidebar opens the
-library (`/p/<project>/components?env=`), and **New component** opens the
-builder itself at `/p/<project>/components/new` with nothing in it — the
+Nobody writes the JSON above by hand. The **Components** tab opens the library
+(`/p/<project>/components?env=`), and **New** → **Component** opens the builder
+itself at `/p/<project>/components/new` with nothing in it — the
 **Name** box enabled and focused, "Lowercase letters, digits and dashes; this
 becomes the type name." under it. Nothing is written until **Save**, which is
 the point of a route rather than a dialog: the whole shape is built first and
-then decided on. That save creates `v1` at `/p/<project>/components/<name>` and
-takes you there. It is a form throughout: the component's own settings, then a
-list of fields, then **Add field**. A name this environment already holds is
+then decided on. That save creates version 1 at
+`/p/<project>/components/<name>` and takes you there. It is a form throughout:
+the component's own settings, then a list of fields, then **Add field**. A name this environment already holds is
 refused under the box — "A component with this name already exists in this
 environment." — and **Save** is unavailable while it is, because `PUT` is an
 upsert: a save that went through would replace that component rather than make
-this one. The top bar is the document
-editor's — the draft version, **Save**, the **Draft** / **Published v2** pill,
-**Publish** — with **Versions** in place of History.
+this one. The page bar is the document editor's — the breadcrumb, a **Draft**, **Published** or **Changed since
+published** pill with the version in its tooltip, then **Versions** in place of
+History, the ⋮ **Publishing actions** menu once there is something published,
+**Save** and **Publish**. On New component there is nothing to publish yet, so
+there is no pill and **Save** is the one primary button.
 
 The settings are **Name** (fixed once the component exists: "A component keeps
 the name it was created with." — a rename is a different operation, because
@@ -2200,9 +2203,9 @@ not bound to.
 
 ### In the dashboard
 
-**Promote** in the project navigation, between Components and Settings, opens
-`/p/<project>/promote`. The environment switcher is the **target**, and the
-screen never changes it behind your back; **From** is the source, and the two
+The **Promote** tab, between Components and Settings, opens
+`/p/<project>/promote`. The header's environment switcher is the **target**, and
+the screen never changes it behind your back; **From** is the source, and the two
 selects hide each other's environment rather than offering a swap.
 
 Under **Folders** you name what to compare — a folder path like `landing/`, or
@@ -2384,7 +2387,7 @@ The suite is twelve files:
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen — the Webhooks tab included, in both themes — plus the keyboard path through the document tree to Save, and exactly one settings section marked as the current page across five links.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen — the Webhooks page included, in both themes — plus the keyboard path through the document tree to Save, and exactly one settings section marked as the current page across five links.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `components.spec.ts`       | The Components library's own gestures: the old `/schemas` address redirecting, a component's instances listed in a sheet and linked into the editor, the types file handed to the browser as a download and a failed one reported on the page, a name the API would refuse said before the request, an instance seeded from the component and opened as a form, a duplicate made as a draft of its own, a delete refused while an instance exists and taken after the confirmation names it.                                                                                                                                                           |
 | `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
