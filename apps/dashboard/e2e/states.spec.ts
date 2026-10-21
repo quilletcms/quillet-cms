@@ -122,9 +122,10 @@ test.describe('the document tree', () => {
   test('empty', async ({ page, seed }) => {
     await page.goto(`/p/${seed.empty}/content`)
     // A line per empty section, and the New button on the index beside them
-    // rather than three of it in the sidebar.
+    // rather than three of it in the sidebar. Exact, because the empty index
+    // also offers Start here's "New page", which "New" matches by substring.
     await expect(page.getByText('None here')).toHaveCount(3)
-    await expect(page.getByRole('button', { name: 'New' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible()
     await shot(page, 'tree-empty')
   })
 

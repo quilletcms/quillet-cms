@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
@@ -92,6 +92,57 @@ describe('/login', () => {
     await renderRoute('/login')
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the divider only when a provider is on', async () => {
+    state.me = null
+    await renderRoute('/login')
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText('or with email')).toBeNull()
+
+    cleanup()
+    state.authOptions = { registration: 'open', github: true, google: false }
+    await renderRoute('/login')
+    expect(await screen.findByText('or with email')).toBeInTheDocument()
+  })
+
+  it('puts a refused provider sign-in above the provider buttons', async () => {
+    state.me = null
+    state.authOptions = { registration: 'open', github: true, google: false }
+    await renderRoute('/login?error=oauth_denied&provider=github')
+    const link = await screen.findByRole('link', { name: 'Continue with GitHub' })
+    const alert = screen.getByRole('alert')
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(alert, link)).toBe(true)
+    // And the providers above the password form, which the sentence is not about.
+    expect(follows(link, screen.getByLabelText('Email'))).toBe(true)
+  })
+
+  it('says which version is running', async () => {
+    state.me = null
+    await renderRoute('/login')
+    expect(await screen.findByText(/Quillet \d+\.\d+\.\d+ · Self-hosted/)).toBeInTheDocument()
+  })
+
+  it('reveals the password on request', async () => {
+    state.me = null
+    await renderRoute('/login')
+    const password = await screen.findByLabelText('Password')
+    await userEvent.type(password, 'correct horse battery')
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(password).toHaveAttribute('type', 'text')
+  })
+
+  it('gives the two logos their own gradients', async () => {
+    state.me = null
+    await renderRoute('/login')
+    await screen.findByRole('button', { name: 'Sign in' })
+    // One of the two is always hidden with CSS, and a gradient inside a hidden
+    // subtree paints nothing: a shared id would blank whichever tile is shown.
+    const ids = [...document.querySelectorAll('linearGradient')].map((g) => g.id)
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
   })
 
   it.each([

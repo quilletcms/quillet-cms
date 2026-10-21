@@ -73,12 +73,20 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await expect(environments).toHaveValue('prod')
   await expect(environments.locator('option')).toHaveText(['Prod', 'Staging'])
 
-  // --- An empty document tree ---------------------------------------------
-  await expect(page.getByText('No documents yet')).toBeVisible()
+  // --- An empty project ---------------------------------------------------
+  // Said once, on arrival: what was made, and the slug the CLI will want —
+  // which is the one typed into Slug above, not one derived from the name.
+  const ready = page.getByRole('status').filter({ hasText: 'Acme is ready' })
+  await expect(ready).toBeVisible()
+  await expect(ready).toContainText(`The CLI calls it ${slug}.`)
+  await expect(page.getByRole('heading', { name: 'Start here' })).toBeVisible()
   await shot(page, 'flow-docs-empty')
 
   // --- A new structured document ------------------------------------------
-  await page.getByRole('button', { name: 'New document' }).click()
+  // Exact: Start here's "New page" is a button too, and "New" matches it by
+  // substring.
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Document' }).click()
   await page.getByLabel('Key').fill('landing/hero')
   await page.getByRole('button', { name: 'Create document' }).click()
 

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { fx } from '../msw/fixtures'
+import { gate } from '../msw/gate'
 import { copy } from '@/lib/copy'
 import { environmentCopy } from '@/components/settings/environment-fields'
 
@@ -35,6 +37,15 @@ describe('the project list', () => {
       'href',
       '/projects/new',
     )
+  })
+
+  it('keeps the header the list has always had', async () => {
+    await renderRoute('/')
+    const header = within(screen.getByRole('banner'))
+    expect(await header.findByText(fx.user.email)).toBeInTheDocument()
+    expect(header.getByRole('link', { name: 'Account' })).toBeInTheDocument()
+    expect(header.getByRole('button', { name: /theme/i })).toBeInTheDocument()
+    expect(header.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
   it('says what went wrong when the list cannot be loaded', async () => {
@@ -94,6 +105,7 @@ describe('the environments a project is created with', () => {
   /** Everything but the environments, so each test only says its own part. */
   async function fillTheRest(slug: string) {
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), slug)
     await pick('en-US', 'engl')
   }
@@ -226,6 +238,7 @@ describe('creating a project', () => {
     const { router } = await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Acme')
     // The fixture project already holds this slug.
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'acme')
     await pick('en-US', 'engl')
     await pick('de-DE', 'germ')
@@ -254,6 +267,7 @@ describe('creating a project', () => {
   it('makes the first locale picked the default, without being told', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
     await pick('en-US', 'engl')
     // The second one is a locale, not a new default.
@@ -268,6 +282,7 @@ describe('creating a project', () => {
   it('moves that default on when the chip it names goes', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
     await pick('en-US', 'engl')
     await pick('de-DE', 'germ')
@@ -286,6 +301,7 @@ describe('creating a project', () => {
   it('refuses a default locale the project does not have, without asking the server', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
     await pick('en-US', 'engl')
     await pick('de-DE', 'germ')
@@ -307,6 +323,7 @@ describe('creating a project', () => {
   it('refuses to create a project with no locale, without asking the server', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
@@ -321,9 +338,10 @@ describe('creating a project', () => {
   it('says how a slug may be spelled, under the slug', async () => {
     await renderRoute('/projects/new')
     expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription(
-      'Used in URLs and the CLI; cannot be changed later.',
+      'Filled in from the name. It cannot be changed later.',
     )
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
     await userEvent.type(screen.getByLabelText('Slug'), 'Not A Slug')
     await pick('en-US', 'engl')
     await userEvent.selectOptions(screen.getByLabelText('Default locale'), 'en-US')
@@ -332,5 +350,133 @@ describe('creating a project', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription(/lowercase letters/),
     )
+  })
+
+  it('fills the slug in from the name until it is typed in', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Acme Marketing')
+    expect(screen.getByLabelText('Slug')).toHaveValue('acme-marketing')
+    expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription(/Filled in from the name/)
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Slug'), 'acme')
+    await userEvent.type(screen.getByLabelText('Name'), ' Two')
+    expect(screen.getByLabelText('Slug')).toHaveValue('acme')
+    expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription('Cannot be changed later.')
+  })
+
+  it('follows the name again once the slug is cleared', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Slug'), 'acme')
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta Site')
+
+    expect(screen.getByLabelText('Slug')).toHaveValue('beta-site')
+    expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription(
+      'Filled in from the name. It cannot be changed later.',
+    )
+  })
+
+  it('leaves the slug empty for a name with nothing to derive', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Проект')
+    expect(screen.getByLabelText('Slug')).toHaveValue('')
+
+    await userEvent.type(screen.getByLabelText('Slug'), 'proekt')
+    await pick('en-US', 'engl')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(state.projects).toHaveLength(2))
+    expect(lastCreateBody()).toMatchObject({ name: 'Проект', slug: 'proekt' })
+  })
+
+  it('clears the default-locale error as soon as a locale is picked', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Default locale')).toHaveAttribute('aria-invalid', 'true'),
+    )
+    await pick('en-US', 'engl')
+    await waitFor(() =>
+      expect(screen.getByLabelText('Default locale')).not.toHaveAttribute('aria-invalid'),
+    )
+  })
+
+  it('clears the slug error as soon as the name fills the slug in', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Slug')).toHaveAttribute('aria-invalid', 'true'),
+    )
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await waitFor(() => expect(screen.getByLabelText('Slug')).not.toHaveAttribute('aria-invalid'))
+  })
+
+  it('sends one request however many times the button is pressed', async () => {
+    // Held in flight, so the second press lands while the first is still out;
+    // a resolver that returns nothing hands the request on to the seeded one.
+    const { held, release } = gate()
+    server.use(
+      http.post('/api/v1/projects', async () => {
+        await held
+      }),
+    )
+    const { router } = await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    const busy = await screen.findByRole('button', { name: 'Creating…' })
+    expect(busy).toBeDisabled()
+    await userEvent.click(busy)
+    release()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/beta/content'))
+    expect(sent).toHaveLength(1)
+  })
+
+  it('stays creating between the answer and the new page', async () => {
+    const { router } = await renderRoute('/projects/new')
+    // The route change held at the history, so the page is still here after
+    // the create has answered: that gap is where a second press used to land.
+    const { held, release } = gate()
+    let leaving = false
+    router.history.block({
+      blockerFn: async () => {
+        leaving = true
+        await held
+        return false
+      },
+      enableBeforeUnload: false,
+    })
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(leaving).toBe(true))
+    expect(state.projects).toHaveLength(2)
+    const busy = screen.getByRole('button', { name: 'Creating…' })
+    expect(busy).toBeDisabled()
+    await userEvent.click(busy)
+    expect(sent).toHaveLength(1)
+
+    release()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/beta/content'))
+    expect(sent).toHaveLength(1)
+  })
+
+  it('arrives in the new project and says it is ready', async () => {
+    const { router } = await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.clear(screen.getByLabelText('Slug'))
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/beta/content'))
+    expect(await screen.findByText('Beta is ready')).toBeInTheDocument()
   })
 })

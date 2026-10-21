@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { CircleAlert } from 'lucide-react'
 import {
   Controller,
   type Control,
@@ -26,6 +27,17 @@ export interface FieldWiring {
 
 export type FieldControlProps<T extends FieldValues> = ControllerRenderProps<T, Path<T>> &
   FieldWiring
+
+/**
+ * Where the help sits: `'above'` the control is today's order, `'below'` is the
+ * one the redesigned screens use — label, control, error, help — so a failure
+ * shows right under the box it is about (spec §6.2, §6.3).
+ *
+ * Opt-in rather than a new default: thirty-odd forms are laid out the old way,
+ * and they move together when the rollout does, not one by one as a side
+ * effect of whichever screen happened to be redesigned first.
+ */
+export type HelpPlacement = 'above' | 'below'
 
 /**
  * Deliberately *not* `ComponentProps<'div'>` and friends: nothing here is
@@ -58,13 +70,14 @@ interface FieldProps<T extends FieldValues, TOut> {
    * could legally nest block content.
    */
   help?: string
+  helpPlacement?: HelpPlacement
   children: (field: FieldControlProps<T>) => ReactNode
 }
 
 /**
  * The one way a form field is laid out: label, help, control, error — in that
- * order, with the error wired as the control's accessible description
- * (spec §9.2, §9.3).
+ * order, or label, control, error, help where `helpPlacement` says so — with
+ * the error wired as the control's accessible description (spec §9.2, §9.3).
  *
  * shadcn's `ui/field` primitives are styling only: `Field` is a `<div
  * role="group">`, `FieldLabel` carries no `htmlFor`, and the description and
@@ -77,6 +90,7 @@ export function Field<T extends FieldValues, TOut = T>({
   name,
   label,
   help,
+  helpPlacement,
   children,
 }: FieldProps<T, TOut>) {
   return (
@@ -84,7 +98,12 @@ export function Field<T extends FieldValues, TOut = T>({
       control={control}
       name={name}
       render={({ field, fieldState }) => (
-        <FieldLayout label={label} help={help} error={fieldState.error?.message}>
+        <FieldLayout
+          label={label}
+          help={help}
+          helpPlacement={helpPlacement}
+          error={fieldState.error?.message}
+        >
           {(wiring) => children({ ...field, ...wiring })}
         </FieldLayout>
       )}
@@ -95,6 +114,7 @@ export function Field<T extends FieldValues, TOut = T>({
 interface FieldLayoutProps {
   label: string
   help?: string
+  helpPlacement?: HelpPlacement
   /** What is wrong with the value, from wherever this form's verdicts come. */
   error?: string
   /**
@@ -123,7 +143,14 @@ interface FieldLayoutProps {
  * accessibility contract, to the letter — so that contract lives here, in one
  * place, and `Field` above is a react-hook-form adapter for it.
  */
-export function FieldLayout({ label, help, error, required, children }: FieldLayoutProps) {
+export function FieldLayout({
+  label,
+  help,
+  helpPlacement = 'above',
+  error,
+  required,
+  children,
+}: FieldLayoutProps) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
@@ -131,9 +158,14 @@ export function FieldLayout({ label, help, error, required, children }: FieldLay
   // error with no message, and pointing `aria-describedby` at an element that
   // was never rendered is worse than saying nothing.
   const invalid = Boolean(error)
+  const below = helpPlacement === 'below'
   // Both ids when there is an error: the help still applies, and a screen
-  // reader should read the constraint and the failure, not just one.
-  const describedBy = [help ? helpId : null, invalid ? errorId : null].filter(Boolean).join(' ')
+  // reader should read the constraint and the failure, not just one. In the
+  // order they are drawn, so what is heard matches what is seen.
+  const helpRef = help ? helpId : null
+  const errorRef = invalid ? errorId : null
+  const describedBy = (below ? [errorRef, helpRef] : [helpRef, errorRef]).filter(Boolean).join(' ')
+  const description = help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null
 
   return (
     <FieldRoot data-invalid={invalid ? 'true' : undefined}>
@@ -154,14 +186,26 @@ export function FieldLayout({ label, help, error, required, children }: FieldLay
       ) : (
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
       )}
-      {help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null}
+      {below ? null : description}
       {children({
         id,
         'aria-describedby': describedBy || undefined,
         'aria-invalid': invalid || undefined,
         'data-invalid': invalid ? 'true' : undefined,
       })}
-      {invalid ? <FieldError id={errorId}>{error}</FieldError> : null}
+      {invalid ? (
+        below ? (
+          // The icon is for whoever scans a long form for what went wrong; the
+          // sentence is the message, so it is the only thing read out.
+          <FieldError id={errorId} className="flex items-start gap-1.5">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            <span>{error}</span>
+          </FieldError>
+        ) : (
+          <FieldError id={errorId}>{error}</FieldError>
+        )
+      ) : null}
+      {below ? description : null}
     </FieldRoot>
   )
 }

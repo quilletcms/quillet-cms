@@ -1,6 +1,7 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
+import { useMyRole } from '@/api/hooks/members'
 import { useSchemas } from '@/api/hooks/schemas'
 import { useWorkQueue } from '@/api/hooks/work-queue'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
@@ -19,6 +20,8 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { ContentTable } from '@/components/content/content-table'
+import { ProjectReady, useProjectCreated } from '@/components/content/project-ready'
+import { StartHere } from '@/components/content/start-here'
 import { QueueTable } from '@/components/content/queue-table'
 import { ViewSelect } from '@/components/content/view-select'
 import { indexSearchSchema, rememberIndexAddress } from '@/lib/index-address'
@@ -215,12 +218,15 @@ function ViewRow({ view }: { view: WorkQueueView | undefined }) {
 }
 
 function AllContent() {
-  const { project, env } = shell.useLoaderData()
+  const { project, environments, env } = shell.useLoaderData()
   const { env: urlEnv } = docs.useSearch()
   const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
   const set = useSetSearch()
   const documents = useAllDocuments(project.slug, env.key, '')
   const schemas = useSchemas(project.slug, env.key)
+  const { role } = useMyRole(project.slug)
+  const created = useProjectCreated()
+  const heading = useRef<HTMLHeadingElement>(null)
   const [shown, setShown] = useState(PAGE)
 
   const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
@@ -234,11 +240,35 @@ function AllContent() {
   const matches = useMemo(() => narrow(rows, needle, type ?? null), [rows, needle, type])
   const ordered = useMemo(() => order(matches, sort, dir), [matches, sort, dir])
   const visible = ordered.slice(0, shown)
+  // Nothing to write in yet, for somebody who could write it (spec §8).
+  // Component definitions do not count: a page needs a page component first,
+  // so making one is the first step rather than the end of the checklist —
+  // and the ones already made are still listed under it.
+  const startHere =
+    !documents.isPending &&
+    !documents.isError &&
+    (role === 'owner' || role === 'editor') &&
+    rows.every((row) => row.kind === 'schema')
 
   return (
     <div className="flex min-h-0 flex-col gap-4">
+      {created.shown ? (
+        <ProjectReady
+          project={project}
+          environments={environments}
+          // The Dismiss button leaves with the banner, and focus would leave
+          // with it for the top of the document. The heading is what the
+          // banner sat above, so it is where somebody picks up from.
+          onDismiss={() => {
+            created.dismiss()
+            heading.current?.focus()
+          }}
+        />
+      ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-heading text-lg font-medium">Content</h1>
+        <h1 ref={heading} tabIndex={-1} className="font-heading text-lg font-medium outline-none">
+          Content
+        </h1>
         <NewDocumentDialog
           project={project}
           env={env.key}
@@ -295,6 +325,9 @@ function AllContent() {
         </div>
       </div>
 
+      {startHere ? (
+        <StartHere project={project} env={env.key} urlEnv={urlEnv} isOwner={role === 'owner'} />
+      ) : null}
       {documents.isPending ? (
         <LoadingState label="Loading content" rows={4} />
       ) : documents.isError ? (
@@ -302,10 +335,12 @@ function AllContent() {
       ) : rows.length === 0 ? (
         // Read off the unfiltered rows, not the rendered ones: those are empty
         // for both reasons, and the two are different facts.
-        <EmptyState
-          title="No content yet"
-          description="Nothing has been created in this environment. Make a page, a document or a component instance to start."
-        />
+        startHere ? null : (
+          <EmptyState
+            title="No content yet"
+            description="Nothing has been created in this environment. Make a page, a document or a component instance to start."
+          />
+        )
       ) : ordered.length === 0 ? (
         <EmptyState title="No content matches" description={describeFilter(needle, type)} />
       ) : (
