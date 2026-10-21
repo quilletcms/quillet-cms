@@ -6,6 +6,7 @@ import { environmentsQuery } from '@/api/hooks/environments'
 import { useUpdateProject } from '@/api/hooks/projects'
 import { useReindexSearch } from '@/api/hooks/search'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SettingsRow } from '@/components/form/settings-row'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -47,6 +48,11 @@ function enabledOf(project: ProjectView): boolean {
  * a site is almost always reading; the route is per environment because the
  * index is, and an owner who needs another one calls it directly. That is
  * named on screen rather than implied.
+ *
+ * A settings row of its own, after the project's form and outside it
+ * (dashboard redesign §5.7's ruling): the switch keeps saving the moment it
+ * changes, so it must not sit where Save changes looks like what sends it. The
+ * row says as much in its description.
  */
 export function SearchPanel({ project }: { project: ProjectView }) {
   const router = useRouter()
@@ -69,11 +75,10 @@ export function SearchPanel({ project }: { project: ProjectView }) {
   }
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`} className="text-lg font-medium">
-        Search
-      </h2>
-
+    <SettingsRow
+      title="Search"
+      description="Lets sites ask the delivery API which published pages answer a question. Saves as soon as you change it."
+    >
       {indexed !== null ? <Banner tone="success">{copy.search.indexed(indexed)}</Banner> : null}
       {failure !== null ? <Banner tone="error">{failure}</Banner> : null}
 
@@ -157,6 +162,6 @@ export function SearchPanel({ project }: { project: ProjectView }) {
           }
         }}
       />
-    </section>
+    </SettingsRow>
   )
 }

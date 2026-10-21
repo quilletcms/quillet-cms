@@ -54,6 +54,50 @@ describe('/settings (the project itself)', () => {
     )
   })
 
+  // Settings rows with one save bar (dashboard redesign §5.7): a button that
+  // could be pressed with nothing changed would save nothing and say "Saved.".
+  it('holds Save changes until something changes, and says so beside it', async () => {
+    await renderRoute('/p/acme/settings')
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(screen.getByText('No unsaved changes.')).toBeInTheDocument()
+
+    const name = screen.getByLabelText('Name')
+    await userEvent.type(name, ' Corp')
+    expect(save).toBeEnabled()
+    expect(screen.queryByText('No unsaved changes.')).toBeNull()
+    expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
+
+    // Typed back to what it was is nothing to save.
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Acme')
+    expect(save).toBeDisabled()
+
+    await userEvent.type(name, ' Corp')
+    await userEvent.click(save)
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    // Saved is clean again.
+    await waitFor(() => expect(save).toBeDisabled())
+    expect(screen.getByText('No unsaved changes.')).toBeInTheDocument()
+  })
+
+  it('shows the slug, which cannot be changed', async () => {
+    await renderRoute('/p/acme/settings')
+    const slug = await screen.findByLabelText('Slug')
+    expect(slug).toHaveValue('acme')
+    expect(slug).toHaveAttribute('readonly')
+    expect(slug).toHaveAccessibleDescription('Cannot be changed.')
+  })
+
+  it('names the page, and groups the form into General and Locales', async () => {
+    await renderRoute('/p/acme/settings')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Project' })).toBeInTheDocument()
+    const general = screen.getByRole('region', { name: 'General' })
+    expect(within(general).getByLabelText('Name')).toBeInTheDocument()
+    const locales = screen.getByRole('region', { name: 'Locales' })
+    expect(within(locales).getByLabelText('Default locale')).toBeInTheDocument()
+  })
+
   it('shows the project’s locales as named chips, with the default chosen among them', async () => {
     await renderRoute('/p/acme/settings')
     expect(

@@ -10,6 +10,7 @@ import {
   type WebhookView,
 } from '@/api/hooks/webhooks'
 import type { Role } from '@/api/hooks/members'
+import { PageHeader } from '@/components/page-header'
 import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -61,10 +62,13 @@ interface WebhooksPanelProps {
 export function WebhooksPanel({ slug, environments, role }: WebhooksPanelProps) {
   if (role !== undefined && role !== 'owner') {
     return (
-      <EmptyState
-        title="You can't manage webhooks"
-        description="You need the owner role to manage webhooks."
-      />
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Webhooks" description={WHAT_A_WEBHOOK_IS} />
+        <EmptyState
+          title="You can't manage webhooks"
+          description="You need the owner role to manage webhooks."
+        />
+      </div>
     )
   }
   return <WebhooksTable slug={slug} environments={environments} />
@@ -82,22 +86,24 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [sheetFor, setSheetFor] = useState<WebhookView | null>(null)
 
+  // The page header (dashboard redesign §5.7), drawn above the skeletons as
+  // well as the table: New webhook needs nothing from the listing.
   const header = (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-heading text-lg font-semibold">Webhooks</h2>
-        <p className="max-w-xl text-sm text-muted-foreground">{WHAT_A_WEBHOOK_IS}</p>
-      </div>
-      <Button size="sm" onClick={() => setAction({ kind: 'create' })}>
-        <Plus aria-hidden="true" />
-        New webhook
-      </Button>
-    </div>
+    <PageHeader
+      title="Webhooks"
+      description={WHAT_A_WEBHOOK_IS}
+      actions={
+        <Button onClick={() => setAction({ kind: 'create' })}>
+          <Plus aria-hidden="true" />
+          New webhook
+        </Button>
+      }
+    />
   )
 
   if (webhooks.isPending) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         {header}
         <LoadingState label="Loading webhooks" rows={3} />
       </div>
@@ -105,7 +111,7 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
   }
   if (webhooks.isError) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         {header}
         <ErrorState error={webhooks.error} onRetry={() => void webhooks.refetch()} />
       </div>
@@ -184,7 +190,7 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {header}
 
       {/* Directly after the header, which §10.5 draws under the table: a
@@ -218,29 +224,33 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
            of a 1024 px window and gave the whole settings page a horizontal
            scrollbar, while the table it belongs to scrolled quietly inside
            this box as intended. */
-        <div className="relative overflow-x-auto rounded-xl border">
+        <div className="relative overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-left text-sm">
-            <thead className="border-b text-xs text-muted-foreground">
+            <caption className="sr-only">Webhooks</caption>
+            {/* An index table in a card (dashboard redesign §3.5), its header
+                tinted; below 640 px only the name and the row menu keep a
+                column, and `WebhookRow` puts the rest on one muted line. */}
+            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Name
                 </th>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   URL
                 </th>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Events
                 </th>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Environments
                 </th>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Status
                 </th>
-                <th scope="col" className="px-3 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Last delivery
                 </th>
-                <th scope="col" className="px-3 py-2">
+                <th scope="col" className="px-4 py-2.5">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>

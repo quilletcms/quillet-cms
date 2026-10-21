@@ -29,8 +29,6 @@ export const localeCopy = {
   chooseDefault: 'Choose the locale documents are written in first.',
   /** An empty locale list. */
   chooseOne: 'Choose at least one locale.',
-  /** Under the Locales field on both forms. */
-  localesHelp: 'Every locale this project is written in. Search the list by name or tag.',
 } as const
 
 /** A locale's English name, or its tag while the catalogue is not there to ask. */

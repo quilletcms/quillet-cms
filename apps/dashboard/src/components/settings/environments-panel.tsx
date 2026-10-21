@@ -10,6 +10,7 @@ import {
   useDeleteEnvironment,
 } from '@/api/hooks/environments'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PageHeader } from '@/components/page-header'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -61,6 +62,10 @@ interface EnvironmentsPanelProps {
  * promote in the header, which opens the promote screen on the environment the
  * dashboard is currently looking at. Both are an owner's, as creating and
  * deleting an environment are.
+ *
+ * A page header in every state (dashboard redesign §5.7), with Compare &
+ * promote and New environment — the primary, last — once there is a list for
+ * them to act beside; then the list as a table in a card.
  */
 export function EnvironmentsPanel({
   slug,
@@ -81,32 +86,48 @@ export function EnvironmentsPanel({
   // news about what just happened, not a property of the environment.
   const [clonedFrom, setClonedFrom] = useState<Record<string, string>>({})
 
-  if (environments.isPending) return <LoadingState label="Loading environments" />
+  if (environments.isPending) {
+    return (
+      <div className="flex flex-col gap-6">
+        <EnvironmentsHeader />
+        <LoadingState label="Loading environments" />
+      </div>
+    )
+  }
   if (environments.isError) {
-    return <ErrorState error={environments.error} onRetry={() => void environments.refetch()} />
+    return (
+      <div className="flex flex-col gap-6">
+        <EnvironmentsHeader />
+        <ErrorState error={environments.error} onRetry={() => void environments.refetch()} />
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {canManage ? (
-        <div className="flex flex-wrap justify-end gap-2">
-          {/* Beside New environment rather than on a row, because the screen it
-              opens is about the environment the dashboard is already on: the
-              target is `?env=`, carried the way every link in the shell carries
-              it (§9.1). */}
-          <Button asChild variant="outline" size="sm">
-            <Link
-              to="/p/$project/promote"
-              params={{ project: slug }}
-              search={{ env: currentEnv === defaultEnv ? undefined : currentEnv }}
-            >
-              <ArrowRightLeft aria-hidden="true" />
-              {copy.promote.compareAndPromote}
-            </Link>
-          </Button>
-          <NewEnvironmentDialog slug={slug} triggerRef={addEnvironment} />
-        </div>
-      ) : null}
+    <div className="flex flex-col gap-6">
+      <EnvironmentsHeader
+        actions={
+          canManage ? (
+            <>
+              {/* Beside New environment rather than on a row, because the
+                  screen it opens is about the environment the dashboard is
+                  already on: the target is `?env=`, carried the way every link
+                  in the shell carries it (§9.1). */}
+              <Button asChild variant="outline">
+                <Link
+                  to="/p/$project/promote"
+                  params={{ project: slug }}
+                  search={{ env: currentEnv === defaultEnv ? undefined : currentEnv }}
+                >
+                  <ArrowRightLeft aria-hidden="true" />
+                  {copy.promote.compareAndPromote}
+                </Link>
+              </Button>
+              <NewEnvironmentDialog slug={slug} triggerRef={addEnvironment} />
+            </>
+          ) : undefined
+        }
+      />
 
       {environments.data.length === 0 ? (
         <EmptyState
@@ -114,52 +135,105 @@ export function EnvironmentsPanel({
           description="Every project is created with a main environment. This one has none, which is a problem only an owner can fix."
         />
       ) : (
-        <ul className="divide-y rounded-xl border">
-          {environments.data.map((environment) => (
-            <li key={environment.id} className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{environment.name}</p>
-                <p className="truncate font-mono text-xs text-muted-foreground">
-                  {environment.key}
-                </p>
-                {clonedFrom[environment.key] ? (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {copy.clone.clonedFrom(clonedFrom[environment.key])}
-                  </p>
-                ) : null}
-              </div>
-              {/* One group rather than a badge *or* a control: the default
-                  environment is the one most likely to need a preview URL,
-                  and Delete is the only thing forbidden on it. */}
-              <div className="ml-auto flex items-center gap-2">
-                {environment.isDefault ? <Badge variant="secondary">Default</Badge> : null}
-                {canManage ? (
-                  <>
-                    <CloneDialog
-                      slug={slug}
-                      environment={environment}
-                      onCloned={(key, from) =>
-                        setClonedFrom((previous) => ({ ...previous, [key]: from }))
-                      }
-                    />
-                    <EnvironmentDialog slug={slug} environment={environment} />
-                  </>
-                ) : null}
-                {canManage && !environment.isDefault ? (
-                  <DeleteEnvironment
-                    slug={slug}
-                    environment={environment}
-                    current={environment.key === currentEnv}
-                    defaultEnv={defaultEnv}
-                    onGone={() => addEnvironment.current?.focus()}
-                  />
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
+        // `relative`, so the scroller is the containing block for the
+        // `sr-only` header inside it — the webhooks table's reason.
+        <div className="relative overflow-x-auto rounded-xl border bg-card">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Environments</caption>
+            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+              <tr>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Environment
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Website preview
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {environments.data.map((environment) => (
+                <tr key={environment.id}>
+                  {/* The name, with the default marked beside it; then the key
+                      as the row's one muted line, which is all a phone keeps
+                      (spec §3.6). */}
+                  <td className="px-4 py-3">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{environment.name}</span>
+                      {environment.isDefault ? <Badge variant="secondary">Default</Badge> : null}
+                    </p>
+                    <p className="font-mono text-xs text-muted-foreground">{environment.key}</p>
+                    {clonedFrom[environment.key] ? (
+                      <p className="text-xs text-muted-foreground">
+                        {copy.clone.clonedFrom(clonedFrom[environment.key])}
+                      </p>
+                    ) : null}
+                  </td>
+                  {/* Whether the editor's "On website" has somewhere to go, which
+                      is the question that sends somebody here (§5.3). */}
+                  <td className="hidden px-4 py-3 sm:table-cell">
+                    {environment.previewUrl ? (
+                      <span
+                        className="block max-w-64 truncate font-mono text-xs"
+                        title={environment.previewUrl}
+                      >
+                        {environment.previewUrl}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Not set</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      {canManage ? (
+                        <>
+                          <CloneDialog
+                            slug={slug}
+                            environment={environment}
+                            onCloned={(key, from) =>
+                              setClonedFrom((previous) => ({ ...previous, [key]: from }))
+                            }
+                          />
+                          <EnvironmentDialog slug={slug} environment={environment} />
+                        </>
+                      ) : null}
+                      {/* Every environment but the default one: Delete is the
+                          only thing forbidden on it. */}
+                      {canManage && !environment.isDefault ? (
+                        <DeleteEnvironment
+                          slug={slug}
+                          environment={environment}
+                          current={environment.key === currentEnv}
+                          defaultEnv={defaultEnv}
+                          onGone={() => addEnvironment.current?.focus()}
+                        />
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
+  )
+}
+
+/**
+ * The page's header. The sentence is the create form's, about what an
+ * environment is, since the list under it is where somebody comes to decide
+ * whether they need another.
+ */
+function EnvironmentsHeader({ actions }: { actions?: ReactNode }) {
+  return (
+    <PageHeader
+      title="Environments"
+      description="Each one is a separate copy of the content with its own delivery URL."
+      actions={actions}
+    />
   )
 }
 
@@ -181,7 +255,7 @@ function NewEnvironmentDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" ref={triggerRef}>
+        <Button ref={triggerRef}>
           <Plus aria-hidden="true" />
           New environment
         </Button>
@@ -338,7 +412,14 @@ function DeleteEnvironment({
         onGone()
       }}
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`Delete ${environment.name}`}>
+        // The destructive text colour on a quiet button (dashboard redesign
+        // §5.7); the confirmation's own button is the filled one.
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-destructive"
+          aria-label={`Delete ${environment.name}`}
+        >
           Delete
         </Button>
       }

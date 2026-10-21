@@ -161,6 +161,7 @@ describe('finding the Account page', () => {
 
   it('is what the Keys page points a person at', async () => {
     await renderRoute('/p/acme/settings/keys')
-    expect(await screen.findByText(copy.tokensAreForPeople)).toBeInTheDocument()
+    // In the page header's explanation, after the sentence saying what a key is.
+    expect(await screen.findByText(copy.tokensAreForPeople, { exact: false })).toBeInTheDocument()
   })
 })

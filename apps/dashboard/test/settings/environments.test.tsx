@@ -20,9 +20,9 @@ describe('/settings/environments', () => {
     // Scoped to the page: the sidebar's switcher names the current environment
     // too, and this is about the list rather than about what is selected.
     const page = screen.getByRole('main')
-    const row = (await within(page).findByText('Main')).closest('li') as HTMLElement
+    const row = (await within(page).findByText('Main')).closest('tr') as HTMLElement
     expect(within(row).getByText('Default')).toBeInTheDocument()
-    const staging = within(page).getByText('Staging').closest('li') as HTMLElement
+    const staging = within(page).getByText('Staging').closest('tr') as HTMLElement
     expect(within(staging).queryByText('Default')).toBeNull()
   })
 

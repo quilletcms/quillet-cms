@@ -154,7 +154,7 @@ key a step above prints once.
 37. **Open History again and press View on `v2`** — "Viewing v2 — the current draft is v5"; press **Restore as new draft** — back on the draft at `v6`, whose History entry reads "Restored v2".
 38. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Tab on through the sidebar until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
 39. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
-40. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
+40. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** in the Settings panel, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 41. **Locales from the list:** as the owner again, **Settings** → **Project**. The **Locales** box holds the two chips the project was created with; type `fr-` — the list narrows to the sixteen French regions (the bare `fr` also matches a few names that contain those letters, such as "Suid-Afrika" and "Frysk", because the search reads English name, native name and tag) — choose **French (France)** and press **Save changes** — "Saved." above the form, and `GET /api/v1/projects/handbook` now lists `fr-FR`. Then press the ✕ on the **German (Germany)** chip and **Save changes** again — refused under the box, "Remove the 1 document in de-DE first. Among them: landing/hero." (the translation of step 14), with no banner and nothing changed; choose **German (Germany)** from the list again to put the chip back (no save needed: the refused save changed nothing, so the form is back to what the API holds).
 42. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=prod`, the select reads **Prod**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
 
@@ -648,7 +648,7 @@ target of its own. The JSON view's toolbar has "Insert file…", which opens the
 same picker and writes the pointer at the cursor — on any json document except
 a `_schemas/` one, where a `$asset` is not something the API will store.
 
-The **Webhooks** tab (`/p/<project>/settings/webhooks`) is owner-only and is
+The **Webhooks** page (`/p/<project>/settings/webhooks`) is owner-only and is
 where a project says what to tell the outside world. Each row is one
 subscription: its URL, the events it wants as chips, the environments it is
 filtered to or "All", whether it is on, off or paused, and the last attempt as
@@ -723,7 +723,7 @@ Four things the v1 follow-ups changed are visible on these screens:
 
 - **The caller's role comes from the project.** `ProjectView.role` says what
   the signed-in person may do, so a settings screen answers a non-owner before
-  it asks for anything: **Keys** is absent from the Settings tabs for anybody
+  it asks for anything: **Keys** is absent from the Settings panel for anybody
   but an owner and says "You can't manage API keys" when reached by address,
   **Members** says "You can't see the member list" to a viewer, and the project
   form says "Only an owner can change this". A write is still the API's to
@@ -2251,7 +2251,7 @@ target.
 
 Every role may open the screen and compare. A viewer gets one sentence where
 the footer would be — "Viewers can compare. Ask an editor to promote." — for
-the reason the Keys tab is absent rather than disabled.
+the reason the Keys link is absent rather than disabled.
 
 ### Not in this slice
 

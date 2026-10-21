@@ -47,6 +47,13 @@ export function lastDeliveryLine(webhook: WebhookView): string {
  */
 const COLUMNS = 7
 
+/**
+ * A cell only a wide window draws. Below 640 px the row is stacked instead —
+ * the name, then the status and the last delivery on one muted line (spec
+ * §3.6) — and the name cell carries that line itself.
+ */
+const WIDE = 'hidden px-4 py-3 align-top sm:table-cell'
+
 interface WebhookRowProps {
   webhook: WebhookView
   /** True while this row's test event is in flight (§10.5). */
@@ -86,7 +93,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
         className="border-t first:border-t-0"
         aria-describedby={hidden.length > 0 ? hiddenId : undefined}
       >
-        <td className="px-3 py-2 align-top">
+        <td className="px-4 py-3 align-top">
           <Button
             variant="link"
             size="sm"
@@ -95,8 +102,15 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
           >
             {webhook.name}
           </Button>
+          {/* On a phone, what somebody comes to this row for — is it on, and
+              did the last one land — as one muted line. One string rather than
+              a span per value, so the row does not say its status twice to
+              anybody reading the cells by text. */}
+          <p data-testid="stacked" className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+            {`${status.label} · ${lastDeliveryLine(webhook)}`}
+          </p>
         </td>
-        <td className="px-3 py-2 align-top">
+        <td className={WIDE}>
           {/* The full URL in `title` as well as on screen: it may be long, it
               wraps anywhere, and a path is sometimes the only thing telling two
               of these apart. */}
@@ -107,7 +121,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
             {webhook.url}
           </span>
         </td>
-        <td className="px-3 py-2 align-top">
+        <td className={WIDE}>
           <div className="flex flex-wrap items-center gap-1">
             {shown.map((event) => (
               <Badge key={event} variant="secondary">
@@ -126,7 +140,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
             ) : null}
           </div>
         </td>
-        <td className="px-3 py-2 align-top">
+        <td className={WIDE}>
           {webhook.envs === null ? (
             <span>All</span>
           ) : (
@@ -139,13 +153,13 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
             </div>
           )}
         </td>
-        <td className="px-3 py-2 align-top">
+        <td className={WIDE}>
           <Badge variant="outline" className="gap-1">
             <Icon aria-hidden="true" className="size-3.5" />
             {status.label}
           </Badge>
         </td>
-        <td className="px-3 py-2 align-top">
+        <td className={WIDE}>
           {webhook.lastDelivery ? (
             <time dateTime={webhook.lastDelivery.at} title={webhook.lastDelivery.at}>
               {lastDeliveryLine(webhook)}
@@ -154,7 +168,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
             'Never'
           )}
         </td>
-        <td className="px-3 py-2 text-right align-top">
+        <td className="w-12 px-4 py-3 text-right align-top">
           <WebhookRowMenu webhook={webhook} testing={testing} onAction={onAction} />
         </td>
       </tr>
@@ -167,7 +181,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
            whole width it is also read the way it is written: one sentence,
            then the button that answers it. */
         <tr>
-          <td colSpan={COLUMNS} className="px-3 pt-0 pb-2 align-top">
+          <td colSpan={COLUMNS} className="px-4 pt-0 pb-3 align-top">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs text-muted-foreground">{webhook.paused.reason}</p>
               <Button

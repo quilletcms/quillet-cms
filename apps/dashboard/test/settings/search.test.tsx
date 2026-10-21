@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { state } from '../msw/state'
@@ -28,6 +28,29 @@ describe('/settings — search', () => {
     expect(await screen.findByText(copy.search.turnOff)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: copy.search.turnOffConfirm }))
     await waitFor(async () => expect(await toggle()).not.toBeChecked())
+  })
+
+  // Its own row, outside the project's form (dashboard redesign §5.7's
+  // ruling): the switch saves the moment it moves, and the form's Save changes
+  // has nothing to do with it.
+  it('saves on its own, without Save changes, and says that it does', async () => {
+    searchIs(true)
+    await renderRoute('/p/acme/settings')
+    const row = screen.getByRole('region', { name: 'Search' })
+    expect(within(row).getByText(/Saves as soon as you change it\./)).toBeInTheDocument()
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    expect(save.closest('form')).not.toContainElement(await toggle())
+
+    await userEvent.click(await toggle())
+    await userEvent.click(await screen.findByRole('button', { name: copy.search.turnOffConfirm }))
+    await waitFor(() =>
+      expect(state.projects.find((project) => project.slug === 'acme')!.settings).toEqual({
+        search: { enabled: false },
+      }),
+    )
+    // Nothing for the form to save afterwards: the switch was never its field.
+    expect(save).toBeDisabled()
+    expect(screen.getByText('No unsaved changes.')).toBeInTheDocument()
   })
 
   it('turns it back on without a confirmation', async () => {

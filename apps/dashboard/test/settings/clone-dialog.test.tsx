@@ -185,7 +185,7 @@ describe('the clone dialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const page = screen.getByRole('main')
-    const row = (await within(page).findByText('Preview')).closest('li') as HTMLElement
+    const row = (await within(page).findByText('Preview')).closest('tr') as HTMLElement
     expect(within(row).getByText(`Cloned from ${SOURCE}`)).toBeInTheDocument()
     expect(state.environments.map((environment) => environment.key)).toEqual([
       'main',
@@ -193,7 +193,7 @@ describe('the clone dialog', () => {
       'preview',
     ])
     // Only the row that was cloned carries it: the others were not.
-    const staging = within(page).getByText('Staging').closest('li') as HTMLElement
+    const staging = within(page).getByText('Staging').closest('tr') as HTMLElement
     expect(within(staging).queryByText(/^Cloned from/)).toBeNull()
   })
 
