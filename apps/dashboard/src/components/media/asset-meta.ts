@@ -29,11 +29,6 @@ export function isPrivate(asset: AssetView): boolean {
   return asset.visibility === 'private'
 }
 
-/** Whether a tile can draw the file itself: an image the browser can show. */
-export function hasPicture(asset: AssetView): boolean {
-  return asset.mime.startsWith('image/')
-}
-
 /**
  * Image types the API will store when a deployment allows them, but that most
  * browsers cannot draw: Chrome and Firefox have no TIFF decoder, and HEIC is
@@ -42,6 +37,23 @@ export function hasPicture(asset: AssetView): boolean {
  * copy to fall back on — an `<img>` of one is a broken picture.
  */
 const UNDRAWABLE = new Set(['image/tiff', 'image/heic', 'image/heif'])
+
+/**
+ * Whether the file can be drawn as a picture at all: an image of a type
+ * browsers decode. The one rule every surface asks — the tile, the picker,
+ * the form field (all through `AssetThumb`), the sheet and the full-size
+ * dialog (through `previewKind`) — so none of them draws a broken picture
+ * where another draws the glyph.
+ *
+ * "Or a usable variant exists" is not a second branch, because it cannot be
+ * true here: the API makes variants from JPEG, PNG, WebP, AVIF and GIF only
+ * (`image-probe.ts`, `variantsOf` in `views.ts`), every one of which a
+ * browser draws, and answers `variants: null` for the rest. A branch for it
+ * would be a URL path nothing feeds.
+ */
+export function hasPicture(asset: Pick<AssetView, 'mime'>): boolean {
+  return asset.mime.startsWith('image/') && !UNDRAWABLE.has(asset.mime)
+}
 
 /** The `application/*` types that are text under another name. */
 const TEXT_TYPES = new Set([
@@ -75,7 +87,10 @@ export type PreviewKind = 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'none'
  */
 export function previewKind(asset: Pick<AssetView, 'mime'>): PreviewKind {
   const { mime } = asset
-  if (mime.startsWith('image/')) return UNDRAWABLE.has(mime) ? 'none' : 'image'
+  if (hasPicture(asset)) return 'image'
+  // An image of a type nothing draws is shown the way any other type
+  // without a preview is.
+  if (mime.startsWith('image/')) return 'none'
   if (mime === 'application/pdf') return 'pdf'
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('audio/')) return 'audio'

@@ -183,6 +183,26 @@ describe('the media page', () => {
     expect(within(pdf).queryByRole('presentation')).toBeNull()
   })
 
+  it('draws the type glyph, not a broken picture, for an image no browser draws', async () => {
+    // A TIFF the API stored (a deployment can allow the type) but made no
+    // variants of: Chrome and Firefox have no decoder for the original.
+    state.assets.push(
+      fx.storedAsset({
+        name: 'scan.tiff',
+        mime: 'image/tiff',
+        width: 3000,
+        height: 2000,
+        variants: null,
+      }),
+    )
+    await renderRoute('/p/acme/media')
+    const list = await screen.findByRole('list', { name: 'Files' })
+    const tiff = within(list).getByRole('button', { name: 'scan.tiff' })
+    expect(within(tiff).queryByRole('presentation')).toBeNull()
+    expect(tiff.querySelector('img')).toBeNull()
+    expect(within(tiff).getByText('TIFF')).toBeInTheDocument()
+  })
+
   it('asks for a 320-pixel WebP for a picture that has variants, and the original otherwise', async () => {
     state.assets.push(
       fx.storedAsset({
