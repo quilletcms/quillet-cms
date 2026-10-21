@@ -22,6 +22,15 @@ export interface AssetListProps {
 /** How wide one tile may get before another fits beside it. */
 export const TILE_COLUMNS = 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3'
 
+/**
+ * The Media page's columns, which are wider than the picker's: a card there
+ * is the file's picture first (spec §5.4), and a picture is worth the room —
+ * four or five to a row on a laptop, as the mockup has them, and two on a
+ * phone rather than one tall card at a time.
+ */
+export const PAGE_COLUMNS =
+  'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-4'
+
 /** As many placeholder tiles as a first page fills at 1280 px. */
 const SKELETON_TILES = 12
 
@@ -36,18 +45,15 @@ const SKELETON_TILES = 12
 export function AssetGridSkeleton({
   label,
   count = SKELETON_TILES,
+  columns = TILE_COLUMNS,
 }: {
   label: string
   count?: number
+  /** The grid the real tiles will fill, so the wait has their shape. */
+  columns?: string
 }) {
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      aria-label={label}
-      className={TILE_COLUMNS}
-    >
+    <div role="status" aria-live="polite" aria-busy="true" aria-label={label} className={columns}>
       {Array.from({ length: count }, (_, i) => (
         <Skeleton key={i} className="aspect-[4/3] w-full" />
       ))}
@@ -72,7 +78,7 @@ export function LoadMore({
 }
 
 /**
- * The tiles (spec §9.1): a `list` of `listitem`s, each holding one button, so
+ * The Media page's tiles (spec §9.1, §5.4): a `list` of `listitem`s, each holding one button, so
  * a screen reader announces "list, 24 items" on the way in and the arrow keys
  * are the browser's own.
  */
@@ -96,7 +102,7 @@ export function AssetGrid({
       <ul
         aria-label="Files"
         aria-busy={busy || undefined}
-        className={cn(TILE_COLUMNS, 'transition-opacity', busy && 'opacity-60')}
+        className={cn(PAGE_COLUMNS, 'transition-opacity', busy && 'opacity-60')}
       >
         {assets.map((asset) => (
           <li key={asset.id}>

@@ -61,7 +61,7 @@ test('links each component to the builder, and keeps the old address working', a
   // Three properties on the draft, and a live version under it.
   const hero = table.getByRole('row', { name: /^hero/ })
   await expect(hero).toContainText('3 fields')
-  await expect(hero).toContainText('v1 · draft ahead')
+  await expect(hero).toContainText('Changed')
 })
 
 /**
@@ -125,11 +125,11 @@ test.describe('the instances of one component', () => {
     await page.goto(`/p/${seed.full}/components`)
     const table = page.getByRole('table', { name: 'Components' })
     const row = table.getByRole('row', { name: /^cta/ })
-    await expect(row).toContainText('No instances')
+    await expect(row).toContainText('Not used yet')
 
     // The dead end this closes: the one moment somebody goes looking for
     // instances is when they have none and wonder why.
-    await row.getByRole('link', { name: 'No instances' }).click()
+    await row.getByRole('link', { name: 'Not used yet' }).click()
     await expect(page).toHaveURL(/tab=instances/)
     await expect(page.getByRole('tabpanel', { name: /Instances/ })).toContainText(
       'No instances yet',
@@ -917,7 +917,8 @@ test('a singleton has one instance, and no way to make another', async ({ page }
   await page.goto(`/p/${slug}/components`)
 
   const row = page.getByRole('row', { name: /^Settings/ })
-  await expect(row.getByText('Singleton · not created yet')).toBeVisible()
+  // The link rather than the words: a phone's stacked line repeats them.
+  await expect(row.getByRole('link', { name: 'Singleton · not created yet' })).toBeVisible()
   await row.getByRole('button', { name: 'Actions for Settings' }).click()
   await expect(page.getByRole('menuitem', { name: 'New instance' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: 'Open instance' }).click()

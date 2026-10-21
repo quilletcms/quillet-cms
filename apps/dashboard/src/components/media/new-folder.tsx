@@ -62,8 +62,15 @@ export function NewFolder({ slug, parentId }: NewFolderProps) {
         setOpen(next)
       }}
     >
+      {/* Quiet, under the folders in the panel (spec §3.3): it adds to the
+          list it sits under, and the page's one primary is Upload files. */}
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="justify-start self-start text-muted-foreground"
+        >
           <FolderPlus aria-hidden="true" />
           New folder
         </Button>

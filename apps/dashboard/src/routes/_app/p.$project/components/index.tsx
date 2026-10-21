@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import { useSchemas } from '@/api/hooks/schemas'
 import { ComponentsTable } from '@/components/components/components-table'
 import { DownloadTypesButton } from '@/components/components/download-types-button'
+import { PageHeader } from '@/components/page-header'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,6 +36,9 @@ export const Route = createFileRoute('/_app/p/$project/components/')({
  * with no components is the ordinary state of a new one, so it says what a
  * component is *for* rather than drawing an empty table with a heading row and
  * nothing under it.
+ *
+ * No panel (spec §5.5): there is nothing to navigate by but the table, so the
+ * page takes the width and caps it, as every narrow-content page does.
  */
 function ComponentsPage() {
   const { project, env } = shell.useLoaderData()
@@ -59,7 +63,9 @@ function ComponentsPage() {
   const newComponent = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm">
+        {/* The page's one primary (spec §5.5): Download types beside it is
+            outline, and New is last, where the eye ends the row. */}
+        <Button>
           <Plus aria-hidden="true" />
           New
         </Button>
@@ -89,21 +95,20 @@ function ComponentsPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold">Components</h1>
-          <p className="max-w-prose text-sm text-muted-foreground">
-            Reusable shapes of content in {env.name}. An instance is a document made from one; a
-            page embeds them, or holds one by reference.
-          </p>
-        </div>
-        {schemas.isSuccess && items.length > 0 ? (
-          <div className="flex items-center gap-2">
-            <DownloadTypesButton slug={project.slug} env={env.key} onFailure={setFailure} />
-            {newComponent}
-          </div>
-        ) : null}
-      </div>
+      <PageHeader
+        title="Components"
+        description="Reusable shapes of content. An instance is a document made from one; a page component makes pages."
+        // Only over a table: an empty library offers New from its empty state,
+        // and a failed one has nothing to download the types of.
+        actions={
+          schemas.isSuccess && items.length > 0 ? (
+            <>
+              <DownloadTypesButton slug={project.slug} env={env.key} onFailure={setFailure} />
+              {newComponent}
+            </>
+          ) : undefined
+        }
+      />
 
       {failure ? <Banner tone="error">{failure}</Banner> : null}
 

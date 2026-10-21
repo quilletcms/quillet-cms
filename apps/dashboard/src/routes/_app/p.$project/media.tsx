@@ -4,7 +4,12 @@ import { Upload } from 'lucide-react'
 import { z } from 'zod'
 import { useAsset, useAssets, type AssetView } from '@/api/hooks/assets'
 import { useFolders } from '@/api/hooks/folders'
-import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
+import {
+  AssetGrid,
+  AssetGridSkeleton,
+  PAGE_COLUMNS,
+  type AssetListProps,
+} from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
@@ -12,6 +17,7 @@ import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderNav } from '@/components/media/folder-nav'
 import { LayoutToggle } from '@/components/media/layout-toggle'
 import { MoveAlert } from '@/components/media/move-alert'
+import { PageHeader } from '@/components/page-header'
 import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
@@ -25,7 +31,6 @@ import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { formatBytes } from '@/lib/format-bytes'
 import { TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
 
@@ -185,18 +190,16 @@ function MediaPage() {
    */
   const listable = !assets.isError && !(empty && !filtered && !inFolder)
 
+  // The page's one primary (spec §5.4). Built once, used wherever an upload is
+  // offered — the header while `listable` and the empty state when not — so
+  // the choice is reachable before a project's first upload rather than being
+  // penned inside the filter row, which a brand-new project never renders.
   const uploadButton = (
     <Button onClick={() => setUploadInto(folderId)}>
       <Upload aria-hidden="true" />
       Upload files
     </Button>
   )
-
-  // Built once, used wherever an upload is offered — the header while
-  // `listable` and the empty state when not — so the choice is reachable
-  // before a project's first upload rather than being penned inside the
-  // filter row, which a brand-new project never renders.
-  const uploadControls = <div className="flex items-end gap-3">{uploadButton}</div>
 
   const listProps: AssetListProps = {
     assets: assets.items,
@@ -211,32 +214,35 @@ function MediaPage() {
     // `min-h-full` is 100% of the page area's content box inside `main`,
     // which is exactly what fits inside its padding — so it never adds a
     // scrollbar of its own.
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold">Media</h1>
-          <p className="text-sm text-muted-foreground">
-            Files shared by every environment of this project.
-          </p>
-          {/* Reserved while the number is in flight: leaving the line out and
-              putting it back is the whole header, the filters and the grid
-              moving down a line the moment the listing lands. */}
-          {assets.isError ? null : assets.usage ? (
-            <p
-              data-testid="media-usage"
-              className="mt-1 text-sm text-muted-foreground tabular-nums"
-            >
-              {usageLine(assets.usage)}
-            </p>
-          ) : (
-            <Skeleton data-testid="media-usage" className="mt-2 h-4 w-40" />
-          )}
-        </div>
-        {/* The header offers the upload whenever there is a list — or a filter
-            hiding one; the empty state below is the only offer when the
-            project holds nothing at all, and the error state offers none. */}
-        {listable ? uploadControls : null}
-      </div>
+    <div className="flex min-h-full w-full flex-col gap-6">
+      <PageHeader
+        title="Media"
+        description={
+          <>
+            Files shared by every environment.
+            {/* The usage finishes the sentence (spec §5.4). Held by a
+                placeholder while the number is in flight, so the line does
+                not change length under somebody reading it. The skeleton's
+                own look on a `<span>`, because the primitive is a `<div>` and
+                this sits inside the header's paragraph. */}
+            {assets.isError ? null : assets.usage ? (
+              <span data-testid="media-usage" className="tabular-nums">
+                {` ${usageLine(assets.usage)}.`}
+              </span>
+            ) : (
+              <span
+                data-testid="media-usage"
+                data-slot="skeleton"
+                className="ml-1 inline-block h-3.5 w-32 animate-pulse rounded-md bg-muted align-middle"
+              />
+            )}
+          </>
+        }
+        // The header offers the upload whenever there is a list — or a filter
+        // hiding one; the empty state below is the only offer when the
+        // project holds nothing at all, and the error state offers none.
+        actions={listable ? uploadButton : undefined}
+      />
 
       {/* Only once the project has a folder: until somebody makes one there is
           a single place for a file to be, and a "Folder path" landmark whose
@@ -314,21 +320,25 @@ function MediaPage() {
               ))}
             </NativeSelect>
           </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="media-shown" className="text-xs font-medium text-muted-foreground">
-              Show
-            </label>
-            <NativeSelect
-              id="media-shown"
-              value={shown}
-              onChange={(event) => setShown(event.target.value as 'all' | AssetVisibility)}
-            >
-              <option value="all">All files</option>
-              <option value="public">Public</option>
-              <option value="private">Private</option>
-            </NativeSelect>
+          {/* What is shown and how, kept together on the right (spec §5.4),
+              where they stay when the row wraps. */}
+          <div className="ml-auto flex items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="media-shown" className="text-xs font-medium text-muted-foreground">
+                Show
+              </label>
+              <NativeSelect
+                id="media-shown"
+                value={shown}
+                onChange={(event) => setShown(event.target.value as 'all' | AssetVisibility)}
+              >
+                <option value="all">All files</option>
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </NativeSelect>
+            </div>
+            <LayoutToggle value={layout} onChange={setLayout} />
           </div>
-          <LayoutToggle value={layout} onChange={setLayout} />
         </div>
       ) : null}
 
@@ -344,7 +354,7 @@ function MediaPage() {
       />
 
       {assets.isPending ? (
-        <AssetGridSkeleton label="Loading files" />
+        <AssetGridSkeleton label="Loading files" columns={PAGE_COLUMNS} />
       ) : assets.isError ? (
         <ErrorState error={assets.error} onRetry={assets.refetch} />
       ) : empty && filtered ? (
@@ -380,7 +390,7 @@ function MediaPage() {
         <EmptyState
           title="No files yet"
           description="Upload images, PDFs and other files here, then place them in documents from the editor. Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires."
-          action={uploadControls}
+          action={uploadButton}
         />
       ) : layout === 'grid' ? (
         <AssetGrid {...listProps} draggable />

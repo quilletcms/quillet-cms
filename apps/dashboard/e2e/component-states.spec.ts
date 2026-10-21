@@ -221,16 +221,15 @@ test.describe('the components library', () => {
     await page.goto(`/p/${seed.full}/components`)
     const table = page.getByRole('table', { name: 'Components' })
 
-    // Published once and edited since: a draft over a live version, which is
-    // the one column that is a sentence rather than a number.
+    // Published once and edited since: a draft over a live version, which the
+    // Status column calls Changed, as the content index does (spec §5.5).
     const hero = table.getByRole('row', { name: /^hero/ })
     await expect(hero.getByRole('link', { name: 'hero' })).toBeVisible()
     await expect(hero).toContainText('3 fields')
-    await expect(hero).toContainText('v2')
-    await expect(hero).toContainText('v1 · draft ahead')
+    await expect(hero).toContainText('Changed')
 
     // And one nobody has published, which says so rather than showing a dash.
-    await expect(table.getByRole('row', { name: /^cta/ })).toContainText('Not published')
+    await expect(table.getByRole('row', { name: /^cta/ })).toContainText('Draft')
 
     await expectFitsWhenNarrow(page)
     await shot(page, 'components-populated')
@@ -1319,8 +1318,8 @@ test.describe('the instances tab', () => {
     // A component nobody has made an instance of says so on the row — and the
     // row is a link at that count too, which is the dead end the tab closed.
     const row = page.getByRole('row', { name: /^Hero/ })
-    await expect(row).toContainText('No instances')
-    await row.getByRole('link', { name: 'No instances' }).click()
+    await expect(row).toContainText('Not used yet')
+    await row.getByRole('link', { name: 'Not used yet' }).click()
     const panel = page.getByRole('tabpanel', { name: /Instances/ })
     await expect(panel).toContainText('No instances yet')
     await expect(panel.getByRole('button', { name: 'New instance' })).toBeVisible()

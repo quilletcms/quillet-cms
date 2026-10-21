@@ -94,8 +94,11 @@ export function UploadPanel({
                 )}
                 {row.status === 'mismatch' && existing ? (
                   <>
+                    {/* Outline: the page's one primary is Upload files
+                        (spec §4), and this settles one row of the queue. */}
                     <Button
                       size="sm"
+                      variant="outline"
                       aria-label={`Use existing ${existing.visibility} file for ${row.name}`}
                       onClick={() => onUseExisting(row.id)}
                     >

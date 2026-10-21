@@ -112,7 +112,7 @@ test('the README still describes the builder and the library', async ({ page }) 
     content: { ...cta, description: 'A call to action.' },
   })
   await publishDocuments(page.request, slug, [{ key: '_schemas/cta', locale: 'en-US' }])
-  // A third save, so the row reads "v2 · draft ahead" rather than "v2".
+  // A third save, so the row reads "Changed" rather than "Published".
   await putDocument(page.request, {
     slug,
     key: '_schemas/cta',

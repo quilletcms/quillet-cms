@@ -238,10 +238,13 @@ export function FieldRow({
 
           {/* The visible words are Save and Cancel; the accessible name carries
               the field, because a dozen open rows are a dozen Saves otherwise
-              — and the page's own Save is a different button entirely. */}
+              — and the page's own Save is a different button entirely.
+              Outline, because the page bar's Publish is the screen's one
+              primary (spec §4), and this Save only closes the row. */}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
+              variant="outline"
               size="sm"
               aria-label={`Save ${field.name || 'the new field'}`}
               onClick={() => {

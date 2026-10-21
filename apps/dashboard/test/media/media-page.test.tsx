@@ -42,26 +42,62 @@ async function openUploadDialog(...chosen: File[]) {
 }
 
 describe('the media page', () => {
-  it('says what it is and how much is used', async () => {
+  it('says what it is and how much is used, in one sentence under the heading', async () => {
     await renderRoute('/p/acme/media')
-    expect(await screen.findByRole('heading', { name: 'Media' })).toBeInTheDocument()
-    expect(
-      screen.getByText('Files shared by every environment of this project.'),
-    ).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Media', level: 1 })
     // What the seed adds up to, spelled by the one formatter the page uses.
     // `waitFor` rather than `findBy`: the element is there from the first
     // frame, holding the line's height, and it is the number that arrives.
     await waitFor(() =>
       expect(screen.getByTestId('media-usage')).toHaveTextContent(
-        `${formatBytes(state.assetBytes)} of 5 GB used`,
+        `${formatBytes(state.assetBytes)} of 5 GB used.`,
       ),
     )
+    // The page header's one line (spec §5.4), not a second paragraph.
+    expect(heading.nextElementSibling).toHaveTextContent(
+      `Files shared by every environment. ${formatBytes(state.assetBytes)} of 5 GB used.`,
+    )
+  })
+
+  it('keeps its folders in the panel, titled Media, starting at All files', async () => {
+    await openMedia()
+    const panel = screen.getByRole('complementary', { name: 'Project' })
+    expect(panel.firstElementChild).toHaveTextContent(/^Media$/)
+    const tree = within(panel).getByRole('tree', { name: 'Folders' })
+    expect(within(tree).getAllByRole('treeitem')[0]).toHaveAccessibleName('All files')
+    expect(within(tree).getByRole('treeitem', { name: 'All files' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    // New folder under the folders it makes, as the mockup has it.
+    const add = within(panel).getByRole('button', { name: 'New folder' })
+    expect(tree.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The panel's own title says where this is; no second heading inside it.
+    expect(within(panel).queryByRole('heading')).toBeNull()
+  })
+
+  it('makes Upload files the one primary action on the page', async () => {
+    await openMedia()
+    const violet = Array.from(document.querySelectorAll('button.bg-action'))
+    expect(violet).toEqual([screen.getByRole('button', { name: 'Upload files' })])
+  })
+
+  it('draws each file as a card with a 4:3 preview above its name', async () => {
+    await openMedia()
+    const tile = within(files()).getAllByRole('button')[0]
+    expect(tile).toHaveClass('rounded-xl', 'border', 'bg-card', 'overflow-hidden')
+    const preview = tile.firstElementChild!
+    expect(preview).toHaveClass('aspect-[4/3]')
+    // The name under the preview rather than inside its frame.
+    const name = document.getElementById(tile.getAttribute('aria-labelledby')!)!
+    expect(preview).not.toContainElement(name)
+    expect(preview.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('says "used" alone when the quota is unlimited', async () => {
     state.quotaBytes = null
     await renderRoute('/p/acme/media')
-    expect(await screen.findByText(`${formatBytes(state.assetBytes)} used`)).toBeInTheDocument()
+    expect(await screen.findByText(`${formatBytes(state.assetBytes)} used.`)).toBeInTheDocument()
   })
 
   it('draws twelve skeleton tiles under the real header while the listing is in flight', async () => {

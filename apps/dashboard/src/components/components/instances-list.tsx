@@ -115,10 +115,13 @@ export function InstancesList({ project, env, urlEnv, name, item }: InstancesLis
           className="m-4"
           // The action where the emptiness is. A singleton has no second
           // instance to make, so it is offered nothing here — its one instance
-          // is reached from the library's own cell.
+          // is reached from the library's own cell. Outline, because the
+          // builder's Publish above is the screen's one primary (spec §4).
           action={
             item === undefined || item.singleton ? undefined : (
-              <Button onClick={() => setCreating(true)}>New instance</Button>
+              <Button variant="outline" onClick={() => setCreating(true)}>
+                New instance
+              </Button>
             )
           }
         />
