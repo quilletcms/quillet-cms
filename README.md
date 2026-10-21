@@ -137,10 +137,10 @@ key a step above prints once.
 20. **Bind from the Details panel:** open `landing/hero` (en-US). Under **Details** the **Schema** select reads **None** and lists `cta` and `hero`; choose `hero` and **Save** — the editor gains a **Form / JSON** toggle and opens on **Form**, with a `title` box, a `cta` box, a rich text area for `blurb`, an `image` field reading **Choose an image**, and a `sku` box. The version does not move: a binding is not a change to the content.
 21. **Fill the shared field:** type `HB-001` in `sku` and **Save** — `v3`, and the pill reads **Published v2 · Unpublished changes**. **Publish** — **Published v3**.
 22. **Bind from the folder:** press `landing` in the breadcrumb, then **New document** — the Key box is pre-filled with `landing/`; make it `landing/_index`, **Create document** — the editor says "Folder settings. Set `defaultSchema` to a schema name to validate every JSON document in this folder."; type `{"title": "Landing", "defaultSchema": "hero"}` and **Save** — at the root of the tree the folder is now called **Landing**. Back in `landing/hero`, the Schema select's first option reads **Inherit from folder**; choose it and **Save** — it reads **Inherited from folder: hero** and the form is still there.
-23. **Press Components** — the `hero` row reads **5 fields**, draft `v2`, published `v2` and **2 instances**. Press the count — **Instances of Hero**, "Every document this component is in force for, and whether it still matches.", with a **Draft / Published** toggle and both rows of `landing/hero` — `en-US` labelled **Hello** by its preview field, `de-DE` labelled by its key because its body was written before the component existed — each **Valid**. Close it.
+23. **Press Components** — the `hero` row reads **5 fields**, **2 instances** and **Published**. Press the count — the builder opens on its **Instances** tab, "Every document this component is in force for, and whether it still matches.", with a **Draft / Published** toggle and both rows of `landing/hero` — `en-US` labelled **Hello** by its preview field, `de-DE` labelled by its key because its body was written before the component existed — each **Valid**.
 24. **Problems in the JSON view:** back in `landing/hero`, press **JSON** and delete the `"title"` line — **1 problem** under the editor: `title` "Missing `title`.", with a marker in the text; press the row and the cursor goes to it. Press **Save** anyway — the API refuses it and the same sentence stays in the list, with no banner.
 25. **Problems in the form view:** put the line back and press **Form** (while the text is not JSON the tab is unavailable and says "Fix the JSON first."); clear the `title` box and **Save** — "Missing `title`." under the box. Type the title back.
-26. **Build the page:** **Components** → **New component**, Name `page`, **Save**. Title `Page`. **Add field** `title` (Text, **Required**); **Add field** `hero`, Type **Reference**, Target **Hero** (the select also offers **Any component**, and `page` itself — a reference is a pointer, so it may point at its own kind); **Add field** `sections`, Type **Block list**, **Allowed components** **Hero** then **CTA**, **Maximum items** `20`. Preview field `title`. **Save**, **Publish** — the library lists three components and the `page` row reads "Embeds cta, hero".
+26. **Build the page:** **Components** → **New component**, Name `page`, **Save**. Title `Page`. **Add field** `title` (Text, **Required**); **Add field** `hero`, Type **Reference**, Target **Hero** (the select also offers **Any component**, and `page` itself — a reference is a pointer, so it may point at its own kind); **Add field** `sections`, Type **Block list**, **Allowed components** **Hero** then **CTA**, **Maximum items** `20`. Preview field `title`. **Save**, **Publish** — the library lists three components and the `page` row reads **3 fields**, **Not used yet** and **Published**.
 27. **A page to put them in:** **Documents** → **New document** `pages/_index` (Structured), type `{"defaultSchema": "page"}`, **Save**. **Up one level**, **New document** `pages/home` — it opens on the **Form** rather than on `{}`, because the dialog seeded it from the folder's component: the JSON tab reads `{"title": ""}`. Type `Home` in `title`, press the `hero` picker and choose `landing/hero`.
 28. **Add two blocks:** press **Add block** — a menu of **Hero** and **CTA**. Choose **Hero**: the block draws `title`, `cta`, `blurb`, `image` and `sku`. Type `Everything is 20% off` and `Shop now`, write a line in `blurb`, press **Choose an image** → **Upload**, pick a PNG and press **Choose**, and type `SPR-2026` in `sku`. Press **Add block** → **CTA**: `label` `Questions?`, then **Link to** **A document in this project** and choose `landing/hero` (the picker lists json documents only — a link's `ref` has to name one the API can check). **Save**, **Publish** — the JSON tab shows each block carrying `_component`, the image as `{"$asset": "…"}` and the link as `{"ref": "landing/hero"}`.
 29. **A shared field is not translated:** open `landing/hero` and switch the locale to **de-DE** — the form draws `title`, `cta`, `blurb` and `image`, and where `sku` would be it says **Shared across locales.** The panel beside it reads **1 field inherited from en-US** and lists `cta` alone: `sku` is not untranslated, it is shared. **Publish** — **Published v1**.
@@ -1113,19 +1113,20 @@ control for. Edit it as JSON." — and while the text is not JSON at all it says
 
 The **Components** page (`/p/<project>/components`, and `/p/<project>/schemas`
 redirects to it keeping `?env=`) is the `_schemas/` folder as a table:
-"Reusable shapes of content in Prod. An instance is a document made from one; a
-page embeds them, or holds one by reference." Each row is a component's title
-over its name in mono, with "Embeds cta, hero" and "Singleton" under it where
-they apply; then how many fields it declares, the version of its draft, the
-version that is published — or "Not published", or "v2 · draft ahead" — and how
-many instances it has, which counts the documents bound to it directly and
-through a folder alike, in every locale. "2 instances" is a button: it opens
-**Instances of Hero**, "Every document this component is in force for, and
-whether it still matches.", one row per document and locale, each labelled by
-its preview field (and by its key where the row has no preview value of its own,
-which is what a body written before the component existed has), badged **Valid**
-or with a count of problems, and each a link into the editor. A **Draft /
-Published** toggle says which bodies are being measured.
+"Reusable shapes of content. An instance is a document made from one; a page
+component makes pages." Each row is a component's title over its name in mono —
+`name · makes pages` for a page component; then how many fields it declares;
+what uses it, counting the documents bound to it directly and through a folder
+alike, in every locale — "2 instances", pages for a page component, or "Not used
+yet"; and where it stands, as the content index says it: "Published", "Changed"
+once the draft has moved on past the published version, or "Draft" while
+nothing is published. The count is a link to the component's **Instances** tab:
+"Every document this component is in force for, and whether it still matches.",
+one row per document and locale, each labelled by its preview field (and by its
+key where the row has no preview value of its own, which is what a body written
+before the component existed has), badged **Valid** or with a count of
+problems, and each a link into the editor. A **Draft / Published** toggle says
+which bodies are being measured.
 
 Each row's ⋮ holds **Open**, **New instance**, **Duplicate**, **Versions** and
 **Delete**. **New instance** asks for a **Folder** and a **Key** — "A document
@@ -1134,7 +1135,7 @@ the component, every required field at its default or the emptiest value of its
 type, so the first save is not a refusal; the folder list is made of the folders
 the environment's documents make, so a folder holding nothing but its `_index`
 is not yet one of them. A **singleton**'s row offers **Open instance** instead,
-its Instances column reads "Singleton · not created yet" until there is one, and
+its Used by column reads "Singleton · not created yet" until there is one, and
 its instance is `_singletons/<name>` — whose editor says, where the Schema
 select would be, "This is the one instance of the Site settings component."
 

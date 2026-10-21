@@ -6,6 +6,7 @@ import { REASONS } from '@/lib/schema-form/simple-schema'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { renderRoute } from '../render'
+import { statusPill } from '../routes/status-pill'
 import { builderPath, ENV, give, HERO, retype } from './world'
 
 const SCHEMAS = '/api/v1/projects/:project/envs/:env/schemas'
@@ -21,7 +22,7 @@ describe('the two views of one component', () => {
     expect(heading.nextElementSibling).toHaveTextContent('hero')
     expect(screen.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument()
-    expect(screen.getByText('Published v1')).toBeInTheDocument()
+    expect(statusPill()).toHaveTextContent('Changed since published')
   })
 
   it('says the same thing in both tabs', async () => {

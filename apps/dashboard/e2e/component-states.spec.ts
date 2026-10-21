@@ -735,7 +735,7 @@ test.describe('the media page', () => {
       /2400 × 1350$/,
     )
     // The quota this suite runs with (`api.env`), not the default one.
-    await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used$/)
+    await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used\.$/)
     await expectFitsWhenNarrow(page)
     await shot(page, 'media-grid')
     await axeIsClean(page)

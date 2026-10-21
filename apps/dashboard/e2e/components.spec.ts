@@ -458,7 +458,7 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   // --- hero: a headline, an image, the embedded cta, and a shared field ---
   await newComponent(page, slug, 'hero')
@@ -508,7 +508,7 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   // --- page: a title and a block list of the other two --------------------
   await newComponent(page, slug, 'page')

@@ -3,8 +3,9 @@ import { Ban } from 'lucide-react'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { useSchemas } from '@/api/hooks/schemas'
 import { isApiError } from '@/api/errors'
+import { DocumentStatus } from '@/components/editor/document-status'
 import { UnsavedGuard } from '@/components/editor/unsaved-guard'
-import { TopBarActions } from '@/components/shell/slots'
+import { PageBarMeta, TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
@@ -189,6 +190,15 @@ export function ComponentBuilder({
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
+      {/* Where the component stands, as the editor says it (spec §5.3): the
+          dot pill after the breadcrumb, with the version in its tooltip
+          rather than as a bare `v2` among the actions. Nothing on a new
+          component, which has no version to stand anywhere yet. */}
+      {doc === null ? null : (
+        <PageBarMeta>
+          <DocumentStatus version={doc.version} publishedVersion={doc.publishedVersion} />
+        </PageBarMeta>
+      )}
       {/* The editor's arrangement (spec §5.3): the list of versions is the
           quiet one and comes first, and the two that change the component
           come last — Save, then Publish, the screen's one primary (spec §4).
@@ -207,9 +217,6 @@ export function ComponentBuilder({
             onRestored={() => onRestored?.()}
           />
         )}
-        {doc?.version === null || doc === null ? null : (
-          <span className="text-xs text-muted-foreground tabular-nums">v{doc.version}</span>
-        )}
         {doc === null ? (
           save
         ) : (
@@ -219,6 +226,8 @@ export function ComponentBuilder({
             document={doc}
             dirty={draft.dirty}
             defaultLocale={project.defaultLocale}
+            // Said on the bar's left instead, by `DocumentStatus`.
+            status={false}
             // Awaited, both of them: the confirmation stays open until the
             // call lands and closes only if it worked. The publish carries
             // the version the confirmation summarised, so a schema saved by

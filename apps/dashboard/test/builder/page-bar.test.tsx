@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
 import { renderRoute } from '../render'
+import { expectBarVersion, statusPill } from '../routes/status-pill'
 import { builderPath, give, HERO } from './world'
 
 /** The sticky bar at the top of `main` (spec §3.4): the breadcrumb's row. */
@@ -10,6 +11,10 @@ const pageBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).par
 
 /** Default-variant buttons are the violet ones (spec §4), and a view has one. */
 const violet = () => Array.from(document.querySelectorAll<HTMLElement>('button.bg-action'))
+
+/** Whether `a` comes before `b` in the document. */
+const before = (a: Node, b: Node) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 describe('the builder’s page bar', () => {
   it('holds the builder’s actions, with Publish the one primary and last', async () => {
@@ -30,6 +35,35 @@ describe('the builder’s page bar', () => {
     expect(violet()).toEqual([publish])
     // Components has no panel, the builder included (spec §3.3, §5.5).
     expect(screen.queryByRole('complementary', { name: 'Project' })).toBeNull()
+  })
+
+  it('says where the component stands as the editor does: a pill after the breadcrumb', async () => {
+    give('hero', HERO)
+    await renderRoute(builderPath('hero'))
+    await screen.findByRole('heading', { name: 'Hero', level: 1 })
+
+    const bar = pageBar()
+    // `_schemas/hero` is v2 over a published v1 (the seed).
+    const pill = statusPill()
+    expect(pill).toHaveTextContent('Changed since published')
+    const versions = within(bar).getByRole('button', { name: 'Versions' })
+    expect(before(screen.getByRole('navigation', { name: 'Breadcrumb' }), pill)).toBe(true)
+    expect(before(pill, versions)).toBe(true)
+    // The version is in the pill's tooltip, not beside it as a bare `v2`, and
+    // the old "Published v1" pill among the actions is gone.
+    expect(within(bar).queryByText('v2')).toBeNull()
+    expect(within(bar).queryByText(/^Published v/)).toBeNull()
+    await expectBarVersion('Version 2 · version 1 is published')
+  })
+
+  it('draws Versions quiet, with the history icon, as the editor draws History', async () => {
+    give('hero', HERO)
+    await renderRoute(builderPath('hero'))
+    await screen.findByRole('heading', { name: 'Hero', level: 1 })
+
+    const versions = within(pageBar()).getByRole('button', { name: 'Versions' })
+    expect(versions).toHaveAttribute('data-variant', 'ghost')
+    expect(versions.querySelector('svg.lucide-history')).not.toBeNull()
   })
 
   it('keeps a field’s own Save quiet beside the bar’s Publish', async () => {
@@ -77,7 +111,11 @@ describe('version mode’s page bar', () => {
 
     const bar = pageBar()
     expect(screen.getByRole('main')).toContainElement(bar)
-    expect(within(bar).getByRole('button', { name: 'Versions' })).toBeInTheDocument()
+    const versions = within(bar).getByRole('button', { name: 'Versions' })
+    // Version mode's own trigger keeps its outline, and no status is drawn:
+    // a past version is not where the component stands.
+    expect(versions).toHaveAttribute('data-variant', 'outline')
+    expect(within(bar).queryByText(/^(Draft|Published|Changed since published)$/)).toBeNull()
     expect(within(bar).queryByRole('button', { name: 'Save' })).toBeNull()
     expect(violet()).toEqual([restore])
   })

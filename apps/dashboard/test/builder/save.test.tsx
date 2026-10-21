@@ -6,6 +6,7 @@ import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { renderRoute } from '../render'
+import { statusPill } from '../routes/status-pill'
 import { builderPath, give, HERO } from './world'
 
 const bodyOf = (name: string) =>
@@ -159,7 +160,7 @@ describe('saving a component', () => {
     await waitFor(() => expect(confirm).toBeEnabled())
     await user.click(confirm)
 
-    await waitFor(() => expect(screen.getByText('Published v1')).toBeInTheDocument())
+    await waitFor(() => expect(statusPill()).toHaveTextContent('Published'))
   })
 
   // The builder used to answer a refused publish with a page-level banner, and
@@ -199,7 +200,11 @@ describe('saving a component', () => {
     expect(screen.queryByText('Could not change what is published')).toBeNull()
     expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
     // And nothing went live: the version line says what the API last reported.
-    expect(screen.queryByText('Published v1')).toBeNull()
+    // `hidden: true` again: the bar is behind the modal too.
+    const bar = screen.getByRole('navigation', { name: 'Breadcrumb', hidden: true }).parentElement!
+    expect(within(bar).getByText(/^(Draft|Published|Changed since published)$/)).toHaveTextContent(
+      'Draft',
+    )
   })
 
   it('opens the history from the address the library’s Versions item links to', async () => {

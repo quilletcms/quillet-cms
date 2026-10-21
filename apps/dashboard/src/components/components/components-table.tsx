@@ -143,22 +143,38 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
                   >
                     {label}
                   </Link>
-                  {detail === '' ? null : (
-                    <p className="mt-0.5 font-mono text-xs text-muted-foreground">{detail}</p>
-                  )}
-                  {/* On a phone, the three columns that are not drawn join the
-                      name as one muted line. Words rather than the Used by
-                      link: one way to the Instances tab per row, and the row
-                      menu's Open is a tap away. */}
+                  {/* One muted line under the name, as the content index has
+                      it: the mono detail, and on a phone the three columns
+                      that are not drawn after it. Words rather than the Used
+                      by link: one way to the Instances tab per row, and the
+                      row menu's Open is a tap away. A wide window with no
+                      detail to show draws no line at all. */}
                   <p
                     data-testid="stacked"
-                    className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground sm:hidden"
+                    className={cn(
+                      'mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground',
+                      detail === '' && 'sm:hidden',
+                    )}
                   >
-                    <span>{fieldsText(item.fields)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{usedBy}</span>
-                    <span aria-hidden="true">·</span>
-                    <ContentStatus status={status} />
+                    {detail === '' ? null : (
+                      <>
+                        <span className="font-mono">{detail}</span>
+                        <span aria-hidden="true" className="sm:hidden">
+                          ·
+                        </span>
+                      </>
+                    )}
+                    <span className="sm:hidden">{fieldsText(item.fields)}</span>
+                    <span aria-hidden="true" className="sm:hidden">
+                      ·
+                    </span>
+                    <span className="sm:hidden">{usedBy}</span>
+                    <span aria-hidden="true" className="sm:hidden">
+                      ·
+                    </span>
+                    <span className="sm:hidden">
+                      <ContentStatus status={status} />
+                    </span>
                   </p>
                 </td>
                 <td className={WIDE}>{fieldsText(item.fields)}</td>

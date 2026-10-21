@@ -379,9 +379,10 @@ function MediaPage() {
         // A sentence about this folder rather than about the project, which
         // holds whatever is filed elsewhere: "No files yet" here would be
         // false the moment any other folder had a file in it. No action of its
-        // own — `listable` is true here, so the header above is already
-        // offering Upload and New folder, and a second copy would give a
-        // screen reader two identically named buttons for one job.
+        // own — `listable` is true here, so the page header is already
+        // offering Upload files and the panel New folder, and a second copy
+        // would give a screen reader two identically named buttons for one
+        // job.
         <EmptyState
           title="Nothing in this folder"
           description="Upload files while this folder is open and they land in it, or drop them anywhere on this page. Everything filed elsewhere is still under All files."

@@ -29,8 +29,8 @@ export const Route = createFileRoute('/_app/p/$project/components/')({
  *
  * Its own screen rather than a folder in the tree, even though a component *is*
  * a document underneath: the questions asked here are about the set of them —
- * which are published, what embeds what, how much content is already in each —
- * and none of those can be answered one document at a time.
+ * which are published, what each is made of, how much content already uses
+ * each — and none of those can be answered one document at a time.
  *
  * The four states of §9.2 in order. Empty is the interesting one: a project
  * with no components is the ordinary state of a new one, so it says what a

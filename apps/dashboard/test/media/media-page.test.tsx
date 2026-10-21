@@ -275,6 +275,26 @@ describe('the media page', () => {
     expect(window.localStorage.getItem('quillet.media.layout.acme')).toBe('list')
   })
 
+  it('draws the table as a card that stacks each file under its name on a phone', async () => {
+    await openMedia()
+    await userEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const table = await screen.findByRole('table', { name: 'Files' })
+    expect(table.parentElement).toHaveClass('rounded-xl', 'border', 'bg-card')
+
+    const [row] = within(table).getAllByRole('row').slice(1)
+    const [name, ...rest] = within(row).getAllByRole('cell')
+    // Hidden cells rather than a re-laid row (spec §3.6): below 640 px the
+    // name cell carries the rest on one muted line.
+    for (const cell of rest) expect(cell).toHaveClass('hidden', 'sm:table-cell')
+    const line = within(name).getByTestId('stacked')
+    expect(line).toHaveClass('sm:hidden')
+    // Every value the hidden cells hold, but a dash for no dimensions, which
+    // a sentence-shaped line leaves out rather than spells.
+    for (const cell of rest) {
+      if (cell.textContent !== '—') expect(line).toHaveTextContent(cell.textContent!)
+    }
+  })
+
   it('moves between the two layouts with the arrow keys, one tab stop for both', async () => {
     await renderRoute('/p/acme/media')
     await screen.findByRole('list', { name: 'Files' })

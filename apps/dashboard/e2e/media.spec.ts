@@ -286,7 +286,7 @@ test('a project that has filled its quota is refused under the file', async ({ p
   // The one that did go up is untouched, and the counter never moved for the
   // one that did not (§5.2 step 6 reverses it).
   await expect(page.getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used$/)
+  await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used\.$/)
 })
 
 test('the JSON view inserts a pointer at the cursor', async ({ page }) => {

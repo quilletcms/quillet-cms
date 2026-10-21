@@ -47,8 +47,8 @@ interface HistorySheetProps {
   /**
    * The editor's page bar draws its trigger quiet — ghost, with the icon, the
    * words hidden below 768 px — because Save and Publish are what that bar is
-   * for (spec §5.3). The builder and version mode keep the outlined button
-   * until their own bars are redrawn.
+   * for (spec §5.3). The builder's own Versions sheet draws its trigger the
+   * same way; version mode keeps the outlined button, its bar's one action.
    */
   quiet?: boolean
 }

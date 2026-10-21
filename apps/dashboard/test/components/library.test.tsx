@@ -163,19 +163,33 @@ describe('the components page', () => {
     expect(within(cell('CTA', 'Status')).getByText('Changed')).toBeInTheDocument()
   })
 
-  it('stacks a row’s values under its name for a phone', async () => {
+  it('stacks a row’s values under its name for a phone, on one muted line', async () => {
     theMockupsThree()
     await renderRoute(path)
     await screen.findByRole('table', { name: 'Components' })
 
-    // Hidden cells rather than a re-laid row (spec §3.6): the name cell carries
-    // the rest on one muted line that only a narrow window draws.
-    const stacked = within(cell('Hero', 'Component')).getByTestId('stacked')
-    expect(stacked).toHaveClass('sm:hidden')
-    expect(stacked).toHaveTextContent(/3 fields\s*·\s*2 instances\s*·\s*Published/)
+    // Hidden cells rather than a re-laid row (spec §3.6): the name cell's one
+    // muted line carries the name, and on a phone the three columns that are
+    // not drawn join it there — one line, as the content index does it.
+    const name = cell('Hero', 'Component')
+    expect(name.querySelectorAll('p')).toHaveLength(1)
+    const line = within(name).getByTestId('stacked')
+    expect(line).not.toHaveClass('sm:hidden')
+    expect(line).toHaveTextContent(/^hero\s*·\s*3 fields\s*·\s*2 instances\s*·\s*Published$/)
+    expect(within(line).getByText('hero')).not.toHaveClass('sm:hidden')
+    expect(within(line).getByText('3 fields')).toHaveClass('sm:hidden')
     for (const column of ['Fields', 'Used by', 'Status'] as const) {
       expect(cell('Hero', column)).toHaveClass('hidden', 'sm:table-cell')
     }
+  })
+
+  it('draws the line only on a phone for a titleless component that is not a page', async () => {
+    onlyComponent({ title: null })
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Components' })
+
+    // Its name is already the link, so a wide window has nothing to add.
+    expect(within(cell('hero', 'Component')).getByTestId('stacked')).toHaveClass('sm:hidden')
   })
 
   it('shows a loading state while the list is in flight', async () => {

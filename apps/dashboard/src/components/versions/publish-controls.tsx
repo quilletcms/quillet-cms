@@ -64,9 +64,9 @@ interface PublishControlsProps {
    */
   defaultLocale?: string
   /**
-   * Whether to draw the pill saying what is live. The editor says it on the
-   * page bar's left instead, with the version in a tooltip (spec §5.3); the
-   * builder still draws it here.
+   * Whether to draw the pill saying what is live. The editor and the builder
+   * both say it on the page bar's left instead, with the version in a tooltip
+   * (spec §5.3, §5.5), so both pass `false`.
    */
   status?: boolean
   /**
