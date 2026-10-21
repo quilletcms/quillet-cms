@@ -25,7 +25,7 @@ describe('the tree while a document is open', () => {
     // (spec §5.3), and it is not a link: it is the page being looked at. The
     // browser tab follows the same crumb.
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    await waitFor(() => expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*Intro$/))
+    await waitFor(() => expect(breadcrumb).toHaveTextContent(/^docs\s*\/\s*Intro$/))
     expect(document.title).toBe('Intro · Acme · Quillet')
     expect(screen.getByRole('link', { name: 'docs' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Intro' })).toBeNull()

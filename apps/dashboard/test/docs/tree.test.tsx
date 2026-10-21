@@ -262,7 +262,7 @@ describe('the document tree', () => {
     state.documents.clear()
     await renderRoute('/p/acme/content')
     // A line per empty section, and the New button on the summary beside them
-    // rather than four of it in the sidebar.
+    // rather than four of it in the left panel.
     await waitFor(() => expect(screen.getAllByText('None here')).toHaveLength(4))
     expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
     // Four trees, each holding nothing: the sections are a stable structure
@@ -280,15 +280,15 @@ describe('the document tree', () => {
     listingFails()
     await renderRoute('/p/acme/content')
 
-    // Scoped to the sidebar: the summary beside it reads the same listing and
+    // Scoped to the left panel: the summary beside it reads the same listing and
     // says so too, and an unscoped query would not know which one it found.
-    const sidebar = within(screen.getByRole('complementary', { name: 'Project' }))
+    const panel = within(screen.getByRole('complementary', { name: 'Project' }))
     // One per section: each owns its own query, and Schemas reads a different
     // prefix from the other three, so a section that can still answer is not
     // silenced by one that cannot.
-    const alerts = await sidebar.findAllByRole('alert')
+    const alerts = await panel.findAllByRole('alert')
     expect(alerts[0]).toHaveTextContent('The document store is unreachable.')
-    expect(sidebar.getAllByRole('button', { name: copy.tryAgain }).length).toBeGreaterThan(0)
+    expect(panel.getAllByRole('button', { name: copy.tryAgain }).length).toBeGreaterThan(0)
   })
 
   // The index draws no page bar (spec §3.4's ruling), so there the folder in
@@ -302,7 +302,7 @@ describe('the document tree', () => {
   it('draws the folders as crumbs over a document open in them', async () => {
     await renderRoute('/p/acme/content/docs/guides/setup')
     const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides\s*\/\s*setup$/)
+    expect(breadcrumb).toHaveTextContent(/^docs\s*\/\s*guides\s*\/\s*setup$/)
     expect(within(breadcrumb).getByRole('link', { name: 'docs' })).toHaveAttribute(
       'href',
       '/p/acme/content?prefix=docs%2F',

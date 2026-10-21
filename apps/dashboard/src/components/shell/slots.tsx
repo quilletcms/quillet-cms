@@ -22,8 +22,8 @@ import type { Crumb } from './breadcrumb'
  * with it and no cleanup can be forgotten.
  *
  * The breadcrumb is the exception, and is data. The shell decides how a trail
- * is drawn and always draws the project as its first crumb; a route only says
- * what comes after. So is the panel's title.
+ * is drawn, and a route says what is in it — from inside the project, which
+ * the header already names (spec §3.4). So is the panel's title.
  *
  * Each portal also counts itself in while it is mounted, because the panel and
  * the page bar are drawn only while something is in them (spec §3.3, §3.4) —

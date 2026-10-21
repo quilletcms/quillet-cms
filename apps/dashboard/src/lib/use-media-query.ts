@@ -25,12 +25,16 @@ import { useCallback, useSyncExternalStore } from 'react'
 export const NARROW = '(max-width: 1024px)'
 
 /**
- * Below Tailwind's `md`, where the editor's page bar draws History and
- * Preview as icons alone (`max-md:sr-only` on their words), and each gets a
+ * Below Tailwind's `xl`, where the page bar draws History, Preview and
+ * Versions as icons alone (`max-xl:sr-only` on their words), and each gets a
  * tooltip saying what the words said. The same width as that class, so the
  * tooltip appears exactly when the words go.
+ *
+ * `xl` rather than `md`: at 1024 px with the left panel open, the bar holds
+ * the breadcrumb, the status, the locale and five actions in what is left of
+ * the window, and the words were what pushed the breadcrumb to an ellipsis.
  */
-export const BELOW_MD = '(max-width: 767.98px)'
+export const BELOW_XL = '(max-width: 1279.98px)'
 
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(

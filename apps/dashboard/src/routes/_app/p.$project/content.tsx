@@ -95,8 +95,8 @@ function DocumentsLayout() {
   // folder that document lives in, and the tree should say so.
   const prefix = urlPrefix ?? (openDocumentKey === undefined ? '' : folderOf(openDocumentKey))
 
-  // One caller for the whole tree, as the shell requires — and only what comes
-  // after the project, because the page bar always draws the project itself.
+  // One caller for the whole tree, as the shell requires — and starting inside
+  // the project, which the header's switcher already names (spec §3.4).
   // The open document is the last crumb and carries no link: it is the page
   // being looked at, and the shell draws the final crumb as plain text. It is
   // called by its title (spec §5.3), as quick open and the index call it, and

@@ -40,13 +40,13 @@ interface HistorySheetProps {
    *
    * A component's history is **Versions** everywhere the builder says it — the
    * library's row action, the builder's own sheet — and pressing View in that
-   * sheet used to land on a screen whose top bar called the same list History.
+   * sheet used to land on a screen whose page bar called the same list History.
    * One list, two names, two screens apart.
    */
   label?: string
   /**
    * The editor's page bar draws its trigger quiet — ghost, with the icon, the
-   * words hidden below 768 px — because Save and Publish are what that bar is
+   * words hidden below 1280 px — because Save and Publish are what that bar is
    * for (spec §5.3). The builder's own Versions sheet draws its trigger the
    * same way; version mode keeps the outlined button, its bar's one action.
    */
@@ -94,7 +94,7 @@ export function HistorySheet({
             <Button variant="ghost" size="sm">
               <History aria-hidden="true" />
               {/* `sr-only` rather than gone: the button keeps its name. */}
-              <span className="max-md:sr-only">{label}</span>
+              <span className="max-xl:sr-only">{label}</span>
             </Button>
           </SheetTrigger>
         </IconNameTip>

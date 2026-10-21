@@ -62,10 +62,10 @@ export function PreviewMenu({ contentPreview, ...target }: PreviewMenuProps) {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm">
               <Eye aria-hidden="true" />
-              {/* `sr-only` rather than gone below 768 px: the button is still
+              {/* `sr-only` rather than gone below 1280 px: the button is still
                   called Preview by anything that reads names, and the bar
                   keeps room for Save and Publish (spec §3.6). */}
-              <span className="max-md:sr-only">Preview</span>
+              <span className="max-xl:sr-only">Preview</span>
             </Button>
           </DropdownMenuTrigger>
         </IconNameTip>

@@ -1,8 +1,5 @@
 import { Breadcrumb } from './breadcrumb'
 import { useShellChrome } from './use-shell-slots'
-import type { components } from '@/api/schema'
-
-type ProjectView = components['schemas']['ProjectView']
 
 /**
  * Where you are on the left, what you can do about it on the right — for the
@@ -24,6 +21,12 @@ type ProjectView = components['schemas']['ProjectView']
  * banner (spec §3.1), and a second would leave a screen reader two landmarks of
  * the same name to choose between.
  *
+ * The breadcrumb is the route's trail and nothing before it. It used to open
+ * with the project's name, which the header's switcher already shows a few
+ * pixels above; at 1024 px with the panel open, that spare crumb was what
+ * squeezed the rest to "A… / / H…". The tab still names the project
+ * (`ShellDocumentTitle` reads the trail and the project separately).
+ *
  * Between the breadcrumb and the actions, what the page says about itself
  * (`PageBarMeta`): the editor's status and locale. The breadcrumb is what
  * gives way when the row is short — it truncates, and the actions never
@@ -36,7 +39,7 @@ type ProjectView = components['schemas']['ProjectView']
  * there is not. The hosts hide while empty, so a screen with nothing to say
  * about itself, or nothing to do yet, adds no blank row.
  */
-export function PageBar({ project }: { project: ProjectView }) {
+export function PageBar() {
   const { setActions, setMeta, trail, actionFillers } = useShellChrome()
   if (actionFillers === 0) return null
 
@@ -46,13 +49,7 @@ export function PageBar({ project }: { project: ProjectView }) {
         // The whole first row on a phone: shared with the status and the
         // locale, it was squeezed to an ellipsis and a slash.
         className="max-sm:basis-full"
-        items={[
-          {
-            label: project.name,
-            link: { to: '/p/$project/content', params: { project: project.slug } },
-          },
-          ...trail,
-        ]}
+        items={trail}
       />
       <div ref={setMeta} className="flex shrink-0 items-center gap-3 empty:hidden" />
       <div ref={setActions} className="ml-auto flex shrink-0 items-center gap-2 empty:hidden" />

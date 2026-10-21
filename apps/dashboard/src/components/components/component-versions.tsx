@@ -141,13 +141,13 @@ export function ComponentVersions({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {/* Quiet, as the editor's History is (spec §5.3): Save and Publish are
-          what the builder's bar is for. The icon alone below 768 px, keeping
+          what the builder's bar is for. The icon alone below 1280 px, keeping
           its name, which the tooltip then shows. */}
       <IconNameTip name="Versions">
         <SheetTrigger asChild>
           <Button variant="ghost" size="sm">
             <History aria-hidden="true" />
-            <span className="max-md:sr-only">Versions</span>
+            <span className="max-xl:sr-only">Versions</span>
           </Button>
         </SheetTrigger>
       </IconNameTip>

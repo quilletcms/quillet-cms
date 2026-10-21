@@ -53,7 +53,9 @@ export function useShellChrome() {
 }
 
 /**
- * Adds crumbs after the project's own, for as long as the caller is mounted.
+ * Sets the page's crumbs, from inside the project, for as long as the caller is
+ * mounted. They are the page bar's breadcrumb and, with the project after
+ * them, the browser tab's title.
  *
  * The effect depends on the crumbs' *content* rather than the array's identity:
  * a caller writing `useBreadcrumb([{ label: key }])` builds a new array every

@@ -5,12 +5,13 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
+import { windowWidth } from '../window-width'
 
 const HERO = '/p/acme/content/landing/hero?locale=en-US'
 const INTRO = '/p/acme/content/docs/intro?locale=en-US'
 
 /** The bar the breadcrumb opens, as every editor test finds it. */
-const topBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
+const pageBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 
 /** Whether `a` comes before `b` in the document, which is the order on screen. */
@@ -35,13 +36,13 @@ function countSaves(): { count: number; bodies: unknown[] } {
 
 /** Opens the Preview menu and hands back what is in it. */
 async function openPreviewMenu() {
-  await userEvent.click(await within(topBar()).findByRole('button', { name: 'Preview' }))
+  await userEvent.click(await within(pageBar()).findByRole('button', { name: 'Preview' }))
   return screen.findByRole('menu')
 }
 
 /** The status pill: the word is on it, the version is in its tooltip. */
 async function versionTip(word: string) {
-  const pill = within(topBar()).getByText(word).closest('[tabindex]') as HTMLElement
+  const pill = within(pageBar()).getByText(word).closest('[tabindex]') as HTMLElement
   act(() => pill.focus())
   return (await screen.findByRole('tooltip')).textContent
 }
@@ -54,7 +55,7 @@ beforeEach(() => {
 describe("the editor's page bar", () => {
   it('says where the document stands and in which locale, after the breadcrumb and before the actions', async () => {
     await renderRoute(HERO)
-    const bar = topBar()
+    const bar = pageBar()
     const pill = await within(bar).findByText('Draft')
     const locale = within(bar).getByRole('combobox', { name: 'Locale' })
     const history = within(bar).getByRole('button', { name: 'History' })
@@ -75,8 +76,8 @@ describe("the editor's page bar", () => {
 
   it('keeps the version number in the pill’s tooltip', async () => {
     await renderRoute(HERO)
-    await within(topBar()).findByText('Draft')
-    expect(within(topBar()).queryByText('v1')).toBeNull()
+    await within(pageBar()).findByText('Draft')
+    expect(within(pageBar()).queryByText('v1')).toBeNull()
     expect(await versionTip('Draft')).toContain('Version 1')
   })
 
@@ -85,37 +86,53 @@ describe("the editor's page bar", () => {
     state.documents.set(id, { ...state.documents.get(id)!, version: 3, publishedVersion: 2 })
     await renderRoute(HERO)
 
-    expect(await within(topBar()).findByText('Changed since published')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Changed since published')).toBeInTheDocument()
     expect(await versionTip('Changed since published')).toContain(
       'Version 3 · version 2 is published',
     )
   })
 })
 
-describe('the page bar on a phone', () => {
-  // Below 768 px History and Preview are icons; their names stay on the
-  // buttons, and come up as tooltips for the pointer.
+describe('the page bar below 1280 px', () => {
+  // Below 1280 px History and Preview are icons — at 1024 with the panel
+  // open, the bar has no room for their words beside the breadcrumb, Save and
+  // Publish (spec §5.3). Their names stay on the buttons, and come up as
+  // tooltips for the pointer.
   it('names the icon-only buttons in tooltips', async () => {
-    const wide = window.matchMedia
-    window.matchMedia = ((query: string) =>
-      ({
-        matches: query.includes('767.98px'),
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => false,
-      }) as MediaQueryList) as typeof window.matchMedia
-    onTestFinished(() => {
-      window.matchMedia = wide
-    })
-
+    windowWidth(1024)
     await renderRoute(HERO)
-    const history = await within(topBar()).findByRole('button', { name: 'History' })
+    const history = await within(pageBar()).findByRole('button', { name: 'History' })
+    expect(within(history).getByText('History')).toHaveClass('max-xl:sr-only')
+    expect(within(pageBar()).getByText('Preview')).toHaveClass('max-xl:sr-only')
     act(() => history.focus())
     expect(await screen.findByRole('tooltip')).toHaveTextContent('History')
+  })
+
+  it('shows no tooltip where the words are on the button', async () => {
+    windowWidth(1440)
+    await renderRoute(HERO)
+    const history = await within(pageBar()).findByRole('button', { name: 'History' })
+    act(() => history.focus())
+    // Long enough for a tooltip with no delay to have opened, had it been going to.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  // The tooltip is always there and only its opening depends on the width: a
+  // trigger wrapped and unwrapped as the window crossed 1280 px was a new
+  // button each time, and the focus on the old one was lost with it.
+  it('keeps focus on the button as the window crosses 1280 px', async () => {
+    const resize = windowWidth(1440)
+    await renderRoute(HERO)
+    const history = await within(pageBar()).findByRole('button', { name: 'History' })
+    act(() => history.focus())
+
+    resize(1024)
+    expect(history).toBeInTheDocument()
+    expect(history).toHaveFocus()
+    resize(1440)
+    expect(history).toBeInTheDocument()
+    expect(history).toHaveFocus()
   })
 })
 

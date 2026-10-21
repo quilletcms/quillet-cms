@@ -24,7 +24,10 @@ describe('the builder’s page bar', () => {
 
     const bar = pageBar()
     expect(screen.getByRole('main')).toContainElement(bar)
-    expect(bar).toHaveTextContent(/Acme\s*\/\s*Components\s*\/\s*hero/)
+    // No project crumb: the header's switcher names the project (spec §3.4).
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      /^Components\s*\/\s*hero$/,
+    )
     const save = within(bar).getByRole('button', { name: 'Save' })
     const publish = within(bar).getByRole('button', { name: 'Publish' })
     expect(within(bar).getByRole('button', { name: 'Versions' })).toBeInTheDocument()

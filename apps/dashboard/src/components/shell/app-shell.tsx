@@ -72,7 +72,7 @@ export function AppShell({ project, environments, env, children }: AppShellProps
             tabIndex={-1}
             className="relative flex min-w-0 flex-1 flex-col overflow-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
           >
-            <PageBar project={project} />
+            <PageBar />
             <PageArea>{children}</PageArea>
           </main>
         </div>

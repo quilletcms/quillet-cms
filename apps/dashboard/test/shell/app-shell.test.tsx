@@ -75,8 +75,12 @@ describe('the project shell', () => {
     const save = await screen.findByRole('button', { name: 'Save' })
     const bar = screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
     expect(bar).toContainElement(save)
-    // The document by its title, once it has loaded (spec §5.3).
-    await waitFor(() => expect(bar).toHaveTextContent(/Acme\s*\/\s*landing\s*\/\s*Hero/))
+    // The document by its title, once it has loaded (spec §5.3) — and no
+    // project crumb before it: the header's switcher already names the
+    // project, and at 1024 px with the panel open the bar could not hold both
+    // (spec §3.4).
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
+    await waitFor(() => expect(breadcrumb).toHaveTextContent(/^landing\s*\/\s*Hero$/))
     // At the top of the page and staying there as the page scrolls under it:
     // 56 px from 640 up, and at least that below, where the actions take a
     // row of their own rather than pushing the page sideways.
@@ -246,9 +250,11 @@ describe('the shell slots', () => {
     // one Save, not one in the bar and another in the page under it.
     expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1)
 
-    // The shell always draws the project first; a route only says what follows.
+    // The route's trail and nothing before it: the project is the header's to
+    // name (spec §3.4), and the tab still says it (`ShellDocumentTitle`).
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*landing\/hero$/)
+    expect(breadcrumb).toHaveTextContent(/^landing\/hero$/)
+    expect(document.title).toBe('landing/hero · Acme · Quillet')
   })
 
   it('clears them when the route that filled them goes away', async () => {
