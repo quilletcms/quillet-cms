@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { copy } from '@/lib/copy'
 import { initials } from '@/lib/initials'
+import { BELOW_SM, useMediaQuery } from '@/lib/use-media-query'
 
 /**
  * The person, in the corner people look for themselves: a round button with
@@ -22,11 +23,12 @@ import { initials } from '@/lib/initials'
  * project or outside one (`AppHeader`, §5.1).
  *
  * `children` is what the header has no room for on a phone — the environment
- * switcher, today — drawn at the top of the menu below 640 px and hidden above
- * it, where the header shows it itself (spec §3.6). CSS rather than a media
- * query in script, so the two never disagree for a frame about which one is
- * there. `onSearch` is the other thing that moves, quick open, as an item
- * above them.
+ * switcher, today — drawn at the top of the menu below 640 px, where the
+ * header hides its own (spec §3.6). `onSearch` is the other thing that moves,
+ * quick open, as an item above them. Rendered only below 640 px rather than
+ * hidden with CSS above it: a hidden item is still an item, and typing a
+ * letter in a wide window's menu landed on "Search content" or on an
+ * environment nobody could see.
  *
  * Quick open's dialog is opened once the menu has closed and handed focus back
  * to its button, not from the item itself: a dialog remembers what was focused
@@ -68,6 +70,7 @@ export function AccountMenu({
   const logout = useLogout()
   const trigger = useRef<HTMLButtonElement>(null)
   const searchOnClose = useRef(false)
+  const phone = useMediaQuery(BELOW_SM)
 
   return (
     <div className="relative">
@@ -83,7 +86,10 @@ export function AccountMenu({
             variant="ghost"
             size="icon"
             aria-label="Account menu"
-            className="rounded-full bg-foreground text-xs font-semibold text-background hover:bg-foreground/85 hover:text-background aria-expanded:bg-foreground/85 aria-expanded:text-background dark:hover:bg-foreground/85"
+            // Dark on light, as the mockups draw it, and a muted fill with a
+            // hairline on dark: the foreground there is near white, and a white
+            // disc was the brightest thing in the header (content-dark.png).
+            className="rounded-full bg-foreground text-xs font-semibold text-background hover:bg-foreground/85 hover:text-background aria-expanded:bg-foreground/85 aria-expanded:text-background dark:bg-muted dark:text-foreground dark:ring-1 dark:ring-border dark:hover:bg-muted/70 dark:hover:text-foreground dark:aria-expanded:bg-muted/70 dark:aria-expanded:text-foreground"
           >
             <span aria-hidden="true">{initials(me?.name || me?.email || '')}</span>
           </Button>
@@ -99,8 +105,8 @@ export function AccountMenu({
             onSearch?.()
           }}
         >
-          {children || onSearch ? (
-            <div className="sm:hidden">
+          {phone && (children || onSearch) ? (
+            <>
               {onSearch ? (
                 <DropdownMenuItem onSelect={() => (searchOnClose.current = true)}>
                   <Search aria-hidden="true" />
@@ -109,7 +115,7 @@ export function AccountMenu({
               ) : null}
               {children}
               <DropdownMenuSeparator />
-            </div>
+            </>
           ) : null}
           <DropdownMenuLabel className="flex min-w-0 flex-col gap-0.5">
             {me?.name ? <span className="truncate text-sm text-foreground">{me.name}</span> : null}

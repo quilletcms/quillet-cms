@@ -36,6 +36,14 @@ export const NARROW = '(max-width: 1024px)'
  */
 export const BELOW_XL = '(max-width: 1279.98px)'
 
+/**
+ * Below Tailwind's `sm`, where the header gives quick open and the
+ * environment switcher to the account menu (spec §3.6). The menu draws its
+ * copies only then, so a wider window's menu has no hidden items for typeahead
+ * to land on.
+ */
+export const BELOW_SM = '(max-width: 639.98px)'
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {

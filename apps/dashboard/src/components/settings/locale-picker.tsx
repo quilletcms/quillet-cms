@@ -59,7 +59,6 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
   const listId = `${baseId}-listbox`
   const failedId = `${baseId}-failed`
   const [open, setOpen] = useState(false)
-  const popup = useKeepInView<HTMLDivElement>(open)
   const [typed, setTyped] = useState('')
   /** Which option the keyboard is on, or `null` for none — where an opened list starts. */
   const [active, setActive] = useState<number | null>(null)
@@ -82,6 +81,7 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
   // `aria-controls` at, and saying otherwise would announce a listbox that is
   // not there. The panel still says why it is empty.
   const expanded = open && matches.length > 0
+  const popup = useKeepInView<HTMLDivElement>(open, matches.length)
   const at = active === null ? null : Math.min(active, matches.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 

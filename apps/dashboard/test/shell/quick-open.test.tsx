@@ -5,6 +5,7 @@ import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
+import { windowWidth } from '../window-width'
 
 /** The one header a project page has (spec §3.1). */
 const header = () => screen.getByRole('banner')
@@ -146,9 +147,9 @@ describe('quick open', () => {
   })
 
   // Below 640 px the header has no room for the button, so the account menu
-  // carries it (spec §3.6). CSS decides which one shows; the menu's has to
-  // work on its own.
+  // carries it (spec §3.6).
   it('opens from the account menu for a narrow window', async () => {
+    windowWidth(390)
     await renderRoute('/p/acme/content')
     await userEvent.click(within(header()).getByRole('button', { name: 'Account menu' }))
     const menu = await screen.findByRole('menu')

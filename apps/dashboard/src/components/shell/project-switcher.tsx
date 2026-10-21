@@ -25,7 +25,8 @@ type ProjectView = components['schemas']['ProjectView']
  *
  * The open project is a checked radio rather than a highlighted link: there is
  * nowhere to go by choosing it, and "checked" is what a screen reader already
- * knows how to say. Another project opens at its content with no `?env=`: its
+ * knows how to say, and choosing it again does nothing. Another project opens
+ * at its content with no `?env=`: its
  * environments are its own, a key from this one could name nothing there, and
  * a bare address lands on that project's default.
  *
@@ -60,7 +61,11 @@ export function ProjectSwitcher({ project }: { project: ProjectView }) {
           aria-label="Projects"
           value={project.slug}
           onValueChange={(slug) => {
-            void navigate({ to: '/p/$project/content', params: { project: slug } })
+            // Radix reports choosing the checked item as a change too; going
+            // "to" the open project would drop `?env=` and the page under it.
+            if (slug !== project.slug) {
+              void navigate({ to: '/p/$project/content', params: { project: slug } })
+            }
           }}
         >
           {list.map((candidate) => (

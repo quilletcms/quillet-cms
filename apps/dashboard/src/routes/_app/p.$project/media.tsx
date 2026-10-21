@@ -71,7 +71,7 @@ export const Route = createFileRoute('/_app/p/$project/media')({
 const MAX_QUERY = 100
 
 /** `1.2 GB of 5 GB used`, or `1.2 GB used` where nothing bounds it (spec §9.1). */
-export function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
+function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
   return usage.quotaBytes === null
     ? `${formatBytes(usage.bytes)} used`
     : `${formatBytes(usage.bytes)} of ${formatBytes(usage.quotaBytes)} used`

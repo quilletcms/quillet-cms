@@ -68,7 +68,6 @@ export function RefPicker({
   const listId = `${baseId}-listbox`
   const hintId = `${baseId}-hint`
   const [open, setOpen] = useState(false)
-  const popup = useKeepInView<HTMLDivElement>(open)
   /**
    * What has been typed, or `null` for "nothing yet": the box then shows the
    * document that is chosen. One state rather than two, so closing the list
@@ -98,6 +97,7 @@ export function RefPicker({
   // `aria-controls` at, and saying otherwise would announce a listbox that is
   // not there. The panel below still says why it is empty.
   const expanded = open && matches.length > 0
+  const popup = useKeepInView<HTMLDivElement>(open, matches.length)
   const at = active === null ? null : Math.min(active, matches.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 

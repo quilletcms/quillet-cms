@@ -343,6 +343,9 @@ describe('the reference picker', () => {
       renderField(spec())
       await userEvent.click(screen.getByRole('combobox', { name: 'Target' }))
       const list = await screen.findByRole('listbox')
+      // Capped, with its own scrolling, so the box is never taller than the
+      // window can show and `nearest` never pushes the field out of sight.
+      expect(list).toHaveClass('max-h-60', 'overflow-y-auto')
       const popup = scrolled.mock.contexts.at(-1) as Element | undefined
       expect(popup?.contains(list)).toBe(true)
       expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' })

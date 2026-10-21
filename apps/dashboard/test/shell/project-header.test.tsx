@@ -7,6 +7,7 @@ import { server } from '../msw/server'
 import { fx } from '../msw/fixtures'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
+import { windowWidth } from '../window-width'
 
 /** The one header a project page has (spec §3.1). */
 const header = () => screen.getByRole('banner')
@@ -103,6 +104,18 @@ describe('the project switcher', () => {
     expect(container).not.toHaveAttribute('aria-hidden')
   })
 
+  // The open project is a checked radio, and Radix reports choosing it again
+  // as a change: going "to" it dropped `?env=` and left the page the person
+  // was on for the content index's default environment.
+  it('stays put when the open project is chosen again', async () => {
+    const { router } = await renderRoute('/p/acme/content/landing/hero?env=staging')
+    const menu = await openProjects()
+    await userEvent.click(within(menu).getByRole('menuitemradio', { name: 'Acme' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
+    expect(router.state.location.search).toEqual({ env: 'staging' })
+  })
+
   it('offers the list of projects and a new one after them', async () => {
     const { router } = await renderRoute('/p/acme/content')
     const menu = await openProjects()
@@ -120,6 +133,14 @@ describe('the account menu', () => {
     await renderRoute('/p/acme/content')
     const button = await within(header()).findByRole('button', { name: 'Account menu' })
     await waitFor(() => expect(button).toHaveTextContent('I'))
+  })
+
+  // A neutral fill rather than the foreground colour, which in the dark theme
+  // is near white: the mockups' circle is dark on both (content-dark.png).
+  it('draws the circle in a fill that reads in both themes', async () => {
+    await renderRoute('/p/acme/content')
+    const button = within(header()).getByRole('button', { name: 'Account menu' })
+    expect(button).toHaveClass('rounded-full', 'dark:bg-muted', 'dark:text-foreground')
   })
 
   it('says who is signed in and leads to the Account page', async () => {
@@ -198,9 +219,9 @@ describe('the account menu', () => {
   })
 
   // Below 640 px the header has no room for the select, so the menu carries
-  // the environments at its top (spec §3.6). CSS decides which one shows; the
-  // menu's copy has to work on its own.
+  // the environments at its top (spec §3.6).
   it('carries the environments for a narrow window', async () => {
+    windowWidth(390)
     const { router } = await renderRoute('/p/acme/content')
     const menu = await openAccount()
     const group = within(menu).getByRole('group', { name: 'Environment' })
@@ -208,5 +229,21 @@ describe('the account menu', () => {
     await userEvent.click(within(group).getByRole('menuitemradio', { name: 'Staging' }))
     await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
     expect(router.state.location.pathname).toBe('/p/acme/content')
+  })
+
+  // From 640 px the header shows both itself, and the menu's copies are not
+  // drawn at all — hidden with CSS, they were still items, and typeahead
+  // landed on "Search content" or an environment nobody could see.
+  it('holds only the person from 640 px up', async () => {
+    windowWidth(640)
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    expect(within(menu).queryByRole('group', { name: 'Environment', hidden: true })).toBeNull()
+    expect(within(menu).queryByText('Search content')).toBeNull()
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([copy.account, copy.signOut])
   })
 })

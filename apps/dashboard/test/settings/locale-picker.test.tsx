@@ -173,6 +173,9 @@ describe('the locale picker', () => {
       renderPicker()
       await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'french')
       const list = await screen.findByRole('listbox', { name: 'Locales' })
+      // Capped, with its own scrolling, so the box is never taller than the
+      // window can show and `nearest` never pushes the field out of sight.
+      expect(list).toHaveClass('max-h-60', 'overflow-y-auto')
       const popup = scrolled.mock.contexts.at(-1) as Element | undefined
       expect(popup?.contains(list)).toBe(true)
       expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' })
