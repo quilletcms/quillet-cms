@@ -357,7 +357,10 @@ test.describe('signed in', () => {
    * something in it that is not an item. Then the same item with somewhere
    * to go, on a project of its own because setting a preview URL is a write.
    */
-  test('Preview on website has no WCAG A/AA violations in either state', async ({ page, seed }) => {
+  test('Preview › On website has no WCAG A/AA violations in either state', async ({
+    page,
+    seed,
+  }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
     await page.getByRole('button', { name: 'Preview', exact: true }).click()
     const menu = page.getByRole('menu')
@@ -635,10 +638,10 @@ test.describe('signed in', () => {
   })
 
   /**
-   * The way past the sidebar (spec §9.4). The link is invisible until it has
+   * The way past the header, the section tabs and the left panel (spec §9.4). The link is invisible until it has
    * focus, so a static audit never sees it; what has to hold is that it is the
    * first thing Tab reaches, that it can be read once it is there, that it
-   * appears over the page rather than pushing the sidebar down, and that
+   * appears over the page rather than pushing the header down, and that
    * pressing it puts a keyboard user in the content.
    */
   test('the first Tab is a skip link, and it lands in the content', async ({ page, seed }) => {
@@ -657,7 +660,7 @@ test.describe('signed in', () => {
     expect((await activeElement(page)).tag).toBe('main')
     await expect(link).not.toBeFocused()
 
-    // And from there the next Tab is the first thing on the page, not the sidebar.
+    // And from there the next Tab is the first thing on the page, not the panel.
     await page.keyboard.press('Tab')
     const next = await activeElement(page)
     expect(next.inMain, `Tab left the content for ${next.tag} "${next.name}"`).toBe(true)
@@ -778,8 +781,8 @@ test.describe('signed in', () => {
     const save = page.getByRole('button', { name: 'Save' })
     await expect(save).toBeEnabled()
 
-    // Forward from the tree, which is where somebody walking the sidebar is: the
-    // top bar comes after it in the source, so Save is downstream of a row.
+    // Forward from the tree, which is where somebody walking the left panel is:
+    // the page bar comes after it in the source, so Save is downstream of a row.
     await tree.getByRole('treeitem', { name: 'readme' }).focus()
     await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Save')
     expect((await activeElement(page)).text).toBe('Save')

@@ -23,7 +23,7 @@ describe('/settings/keys', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Website')
     await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
-    // Scoped to the dialog: the sidebar's environment switcher answers to the
+    // Scoped to the dialog: the header's environment switcher answers to the
     // same label, and the one being chosen here is the key's, not the page's.
     const dialog = screen.getByRole('dialog')
     await userEvent.selectOptions(within(dialog).getByLabelText('Environment'), 'main')
@@ -119,7 +119,7 @@ describe('/settings/keys', () => {
     await renderRoute('/p/acme/settings/keys')
     await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
     await userEvent.type(screen.getByLabelText('Name'), 'CI main')
-    // Scoped to the dialog: the sidebar switcher answers to the same label.
+    // Scoped to the dialog: the header's switcher answers to the same label.
     const dialog = screen.getByRole('dialog')
     await userEvent.selectOptions(within(dialog).getByLabelText('Environment'), 'main')
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
@@ -215,7 +215,7 @@ describe('/settings/keys', () => {
   })
 })
 
-describe('the keys tab and who may see it', () => {
+describe('the Keys page and who may see it', () => {
   it('tells a viewer which role the keys screen needs, with nothing to retry', async () => {
     state.role = 'viewer'
     await renderRoute(`/p/${fx.project.slug}/settings/keys`)

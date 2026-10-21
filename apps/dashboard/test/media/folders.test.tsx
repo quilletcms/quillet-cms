@@ -96,7 +96,7 @@ async function listedWith(query: string) {
  * The page has no file input of its own: an upload is started deliberately,
  * inside the dialog.
  */
-/** A folder's row in the shell sidebar, which is where folders live now. */
+/** A folder's row in the shell's left panel, which is where folders live now. */
 const folderRow = (name: string) => screen.getByRole('treeitem', { name })
 
 async function uploadThrough(...files: File[]) {
@@ -332,7 +332,7 @@ describe('the folders double', () => {
 })
 
 describe('browsing folders', () => {
-  it('shows the structure in the sidebar and navigates into a folder', async () => {
+  it('shows the structure in the left panel and navigates into a folder', async () => {
     await renderRoute('/p/acme/media')
     await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
 

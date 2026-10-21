@@ -7,10 +7,10 @@ import { useDocumentTitle } from '@/lib/use-document-title'
  * that could not load at all.
  *
  * The point of it is the `<main>`. When a loader throws or is still running,
- * the layout that would have drawn the sidebar and the top bar never renders —
- * so without this the document has no landmarks whatsoever, and somebody
- * arriving on a project they are not a member of gets a page a screen reader
- * cannot navigate (spec §9.4). Every route-level pending, error and not-found
+ * the shell that would have drawn the header, the section tabs and the left
+ * panel never renders — so without this the document has no landmarks
+ * whatsoever, and somebody arriving on a project they are not a member of gets
+ * a page a screen reader cannot navigate (spec §9.4). Every route-level pending, error and not-found
  * component goes through here for that reason.
  *
  * The logo is here for the sighted half of the same problem: these are the only

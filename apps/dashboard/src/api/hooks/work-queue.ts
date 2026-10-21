@@ -22,7 +22,7 @@ export type WorkQueueParams = {
  * One page of unfinished work, paged rather than drained.
  *
  * The unfiltered listing the index has always used is drained because the
- * sidebar needs every key anyway; this is the opposite case. The server decides
+ * tree needs every key anyway; this is the opposite case. The server decides
  * what matches, the answer can be long, and a view is *read* from the top — so
  * a page arrives and the next one is asked for when somebody asks for it.
  *

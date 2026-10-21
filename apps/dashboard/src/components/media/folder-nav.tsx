@@ -21,7 +21,7 @@ export interface FolderNavProps {
 }
 
 /**
- * The project's folders, in the shell's sidebar, as the structure they are.
+ * The project's folders, in the shell's left panel, as the structure they are.
  *
  * The Media page used to draw folders as tiles above the file grid, one level
  * at a time. That answered "what is in here" and never "where am I" — the
@@ -84,7 +84,7 @@ export function FolderNav({
 }
 
 /**
- * One folder in the sidebar.
+ * One folder in the left panel.
  *
  * Its own component because it owns a drop target, and a hook cannot be called
  * from inside a loop body.

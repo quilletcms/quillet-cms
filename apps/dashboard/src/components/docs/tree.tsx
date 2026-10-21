@@ -65,7 +65,7 @@ type Row =
  * The project's documents, one level at a time (spec §9.2).
  *
  * One level rather than a tree that unfolds in place, because the level in view
- * is `?prefix=` — so the sidebar, the breadcrumb, the folder summary and the
+ * is `?prefix=` — so the tree, the breadcrumb, the folder summary and the
  * address bar all say the same thing, and a folder somebody opened is a link
  * they can send. It costs a listing per folder; the listing is keyed by prefix
  * on the API's side, so that is the cheap direction.

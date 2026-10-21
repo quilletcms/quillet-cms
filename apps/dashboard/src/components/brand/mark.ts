@@ -20,7 +20,7 @@
  * places that have never heard of a CSS variable — a favicon is fetched with
  * no stylesheet, and an ICO has no stylesheet at all. `--brand` and
  * `--brand-2` in `styles.css` are the same two values to the byte, so the
- * tile in the sidebar and the tile in the browser tab are one colour pair;
+ * tile in the header and the tile in the browser tab are one colour pair;
  * this file is where they are decided and that one is the copy.
  */
 export const MARK = {

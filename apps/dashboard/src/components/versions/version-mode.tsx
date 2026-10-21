@@ -26,7 +26,7 @@ interface VersionModeProps {
    * What the list of past versions is called on this screen.
    *
    * The builder calls it **Versions** — its own sheet, and the library row that
-   * links here — so a component's past version must not arrive under a top bar
+   * links here — so a component's past version must not arrive under a page bar
    * that calls the same list History.
    */
   historyLabel?: string

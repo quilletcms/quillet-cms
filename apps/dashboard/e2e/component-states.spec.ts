@@ -1956,7 +1956,7 @@ test.describe('the environment dialog', () => {
 
   // Preview › On website (spec §5.3): the reason is written in the menu, under
   // the unavailable item, where a tooltip used to hold it.
-  test('Preview on website, with nowhere to preview', async ({ page, seed }) => {
+  test('Preview › On website, with nowhere to preview', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
     await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
     const menu = page.getByRole('menu')
@@ -1971,7 +1971,7 @@ test.describe('the environment dialog', () => {
     await axeIsClean(page)
   })
 
-  test('Preview on website, ready to press', async ({ page }) => {
+  test('Preview › On website, ready to press', async ({ page }) => {
     const slug = await createProject(page.request, { slug: `prevst-${unique()}`, name: 'Preview' })
     await putDocument(page.request, {
       slug,

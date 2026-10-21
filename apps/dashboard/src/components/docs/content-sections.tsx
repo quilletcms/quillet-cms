@@ -18,7 +18,7 @@ interface ContentSectionsProps {
 }
 
 /**
- * The sidebar, as four trees of one kind each (spec §4).
+ * The left panel's Content, as four trees of one kind each (spec §4).
  *
  * All four visible at once rather than an accordion: seeing a folder's pages,
  * its documents and its component instances side by side is the reason for
@@ -36,7 +36,7 @@ export function ContentSections({ project, env, urlEnv, prefix, openKey }: Conte
         <section key={kind} className="flex flex-col gap-0.5">
           {/* Drawn, not announced. The tree below already carries this as its
               `aria-label`, so a heading here would be the same name twice to a
-              screen reader — and a sidebar heading in the page's outline sits
+              screen reader — and a panel heading in the page's outline sits
               ahead of the document's own `h1`, which is not where it belongs. */}
           <div
             aria-hidden="true"

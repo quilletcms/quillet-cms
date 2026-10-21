@@ -61,7 +61,7 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
  */
 async function expectErrorState(page: Page, within?: Locator): Promise<void> {
   const scope = within ?? page
-  // The first of them: the sidebar's three sections each own their query, so a
+  // The first of them: the content panel's sections each own their query, so a
   // listing that failed is reported once per section rather than once.
   const alert = scope.getByRole('alert').first()
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
@@ -126,7 +126,7 @@ test.describe('the document tree', () => {
     await page.goto(`/p/${seed.empty}/content`)
     // A line per empty section — Pages, Documents, Component instances and
     // Schemas since pages became a kind of their own (`21b3849`) — and the New
-    // button on the index beside them rather than four of it in the sidebar.
+    // button on the index beside them rather than four of it in the left panel.
     // Exact, because the empty index also offers Start here's "New page",
     // which "New" matches by substring.
     await expect(page.getByText('None here')).toHaveCount(4)
@@ -436,8 +436,8 @@ test.describe('settings, members', () => {
 
   test('empty', async ({ page, seed }) => {
     // The smallest a real list gets: a project always has its owner on it.
-    // Scoped to the content, because the signed-in person's name is also at the
-    // foot of the sidebar — and whether that has arrived yet is a race.
+    // Scoped to the content, because the signed-in person's name is also in the
+    // header's account menu — and whether that has arrived yet is a race.
     await page.goto(`/p/${seed.empty}/settings/members`)
     const list = page.getByRole('main')
     await expect(list.getByText('Ada Lovelace')).toBeVisible()

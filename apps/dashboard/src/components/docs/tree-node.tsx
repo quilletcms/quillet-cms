@@ -120,7 +120,7 @@ interface RowProps {
  *
  * `aria-current="page"` marks the document open in the editor — one row at
  * most, because a key is unique within its level — so a screen reader reading
- * down the sidebar is told which row is the page it is on.
+ * down the tree is told which row is the page it is on.
  */
 function Row({ label, expanded, describedBy, item, active, current, children }: RowProps) {
   return (
@@ -222,7 +222,7 @@ interface DocumentRowProps {
  * The search is *merged* rather than replaced: `?env=` is which environment you
  * are reading and is never a default worth losing on a click, and `?prefix=` is
  * set to the document's own folder — which is where the tree already is, so
- * opening a document leaves the sidebar and the breadcrumb exactly as they were
+ * opening a document leaves the tree and the breadcrumb exactly as they were
  * instead of folding them back to the root.
  */
 export const DocumentRow = memo(function DocumentRow({

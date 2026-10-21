@@ -48,7 +48,7 @@ describe('kindOf, with pages', () => {
   it('falls back to instance when the page set has not arrived', () => {
     // The listing is a separate query; until it answers, a page reads as the
     // instance it also is. Never as a document — that would move rows between
-    // sidebar sections as a request settles.
+    // the tree's sections as a request settles.
     expect(kindOf({ key: 'pages/about', effectiveSchema: 'landing-page' }, new Set())).toBe(
       'instance',
     )
@@ -74,7 +74,7 @@ describe('the offered kinds', () => {
   it('are in the order a reader meets them, and every one is named', () => {
     expect(KINDS).toEqual(['page', 'document', 'instance', 'schema'])
     // "Component instance", not "Instance": the New menu already calls it that,
-    // and in the sidebar and the index — where a row could be any kind — an
+    // and in the tree and the index — where a row could be any kind — an
     // unqualified "instance" says nothing about what it is an instance of.
     expect(KINDS.map((kind) => KIND_LABEL[kind])).toEqual([
       'Page',

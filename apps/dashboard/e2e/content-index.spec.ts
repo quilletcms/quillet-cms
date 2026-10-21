@@ -3,7 +3,7 @@ import { createProject, expect, expectToFit, putDocument, signIn, test, unique }
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /**
- * The content index (spec §5) and the sidebar split by kind (§4).
+ * The content index (spec §5) and the left panel's tree split by kind (§4).
  *
  * One project of its own, holding one of each kind, because what is being
  * tested is that the three are told apart — and the worker's shared seed is
@@ -91,7 +91,7 @@ test('indexes every kind, narrows it, and opens the right editor', async ({ page
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/hero`))
 })
 
-test('the sidebar files each kind under its own section', async ({ page }) => {
+test('the left panel files each kind under its own section', async ({ page }) => {
   test.slow()
   const slug = await aProjectOfEachKind(page.request)
   await page.goto(`/p/${slug}/content`)

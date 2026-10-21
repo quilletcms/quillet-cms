@@ -10,7 +10,7 @@ interface ApiFormProps<TIn extends FieldValues, TOut> {
   /**
    * The form's DOM id, for the rare case where its submit button cannot be
    * inside it: a `<button type="submit" form={id}>` is a submit button wherever
-   * it is rendered, which is what lets the editor's Save live in the top bar
+   * it is rendered, which is what lets the editor's Save live in the page bar
    * and still be the metadata form's own button.
    */
   id?: string

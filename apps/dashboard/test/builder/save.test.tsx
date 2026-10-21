@@ -125,7 +125,7 @@ describe('saving a component', () => {
     await renderRoute(builderPath('hero'))
 
     await user.type(await screen.findByLabelText('Title'), '!')
-    // The sidebar's own link, not the breadcrumb's: both lead to the library.
+    // The section tab, not the breadcrumb's link: both lead to the library.
     const nav = screen.getByRole('navigation', { name: 'Project sections' })
     await user.click(within(nav).getByRole('link', { name: 'Components' }))
 
@@ -153,7 +153,7 @@ describe('saving a component', () => {
     await renderRoute(builderPath('cta'))
 
     await user.click(await screen.findByRole('button', { name: 'Publish' }))
-    // Two steps now: the top bar asks, and the confirmation is where it is
+    // Two steps now: the page bar asks, and the confirmation is where it is
     // agreed to (feature review F1).
     const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
     const confirm = within(dialog).getByRole('button', { name: 'Publish' })

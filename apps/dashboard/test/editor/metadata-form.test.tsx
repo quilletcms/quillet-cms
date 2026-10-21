@@ -13,7 +13,7 @@ const FORM_ID = 'document-metadata'
 
 /**
  * The form and the button that submits it, which lives outside it — in the real
- * screen it is the top bar's Save, associated by `form=` (spec §9.2).
+ * screen it is the page bar's Save, associated by `form=` (spec §9.2).
  *
  * With a query client, because the Schema select is a list of what this
  * environment holds: the schemas come from the API like everything else, and

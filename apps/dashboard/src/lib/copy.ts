@@ -212,7 +212,7 @@ export const copy = {
      * What a viewer is given in place of the footer (§9.1).
      *
      * In place of, not over: the controls are absent for a *known* viewer for
-     * the reason the Keys tab is absent rather than disabled (R31), and a role
+     * the reason the Keys link is absent rather than disabled (R31), and a role
      * nobody could work out leaves them up for the API to answer.
      */
     viewersCanCompare: 'Viewers can compare. Ask an editor to promote.',

@@ -47,7 +47,7 @@ type DocumentView = components['schemas']['DocumentView']
 const shell = getRouteApi('/_app/p/$project')
 
 /**
- * The metadata form's DOM id, and the reason Save can be in the top bar while
+ * The metadata form's DOM id, and the reason Save can be in the page bar while
  * belonging to a form in the content area (spec §9.2).
  */
 const METADATA_FORM = 'document-metadata'
@@ -129,7 +129,7 @@ export function DocumentEditor({
   const unpublish = useUnpublish(slug, env)
 
   // This document and no other. Publishing takes a batch — a release is many
-  // documents at once — but the top bar is about the one that is open, and a
+  // documents at once — but the page bar is about the one that is open, and a
   // button that quietly published its neighbours would be the worst kind of
   // surprise. Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
@@ -194,7 +194,7 @@ export function DocumentEditor({
   // Offered for *any* document with a component — the renderer
   // does not care whether it is a page's — never by re-reading a schema body
   // or a key prefix, which is why the kind comes from `kindOf` over the same
-  // schema listing the sidebar and the content index already read it from.
+  // schema listing the tree and the content index already read it from.
   const schemas = useSchemas(slug, env)
   const pageNames = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
   const kind = useMemo(

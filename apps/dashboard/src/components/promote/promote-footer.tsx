@@ -59,7 +59,7 @@ export function PromoteFooter({
   const empty = count === 0
 
   // In place of the footer, not over it: a viewer is told what they may do
-  // here, for the reason the Keys tab is absent rather than disabled.
+  // here, for the reason the Keys link is absent rather than disabled.
   if (role === 'viewer') {
     return (
       <div

@@ -416,7 +416,7 @@ export async function shot(page: Page, name: string): Promise<void> {
 
 /**
  * No horizontal scrollbar, which is the failure 1024 px has and 1280 px does
- * not: a fixed sidebar beside content that will not shrink.
+ * not: a fixed left panel beside content that will not shrink.
  *
  * And, inside the project shell, no vertical one either: there the content
  * area is the only thing that scrolls (`AppShell`), and a page that scrolls
@@ -442,7 +442,7 @@ export async function expectToFit(page: Page): Promise<void> {
 /**
  * The same question as `expectToFit`, asked only where it can fail.
  *
- * 1024 px is the width the fixed sidebar and a table can push each other out
+ * 1024 px is the width the fixed left panel and a table can push each other out
  * of; at 1280 there is room for both and the assertion would prove nothing —
  * so it is made against the narrow project and skipped in the wide one. Here
  * rather than in a spec file because three of them want it. `phone` asks the
@@ -693,7 +693,7 @@ export interface ActiveElement {
   /**
    * Which section's tree it is inside, by that tree's own name, or `null`.
    *
-   * The name rather than a flag, because the sidebar holds three: Tab leaving
+   * The name rather than a flag, because the left panel holds several: Tab leaving
    * Documents lands in Component instances, which is still "inside a tree" and
    * is exactly the thing a single flag could not tell apart.
    */

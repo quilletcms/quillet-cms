@@ -73,7 +73,7 @@ export const qk = {
   /**
    * A project's folders: one flat list, not filtered or paged — a project's
    * folders are made by hand and number in the dozens, and every screen that
-   * shows them (a picker, a sidebar tree) wants the whole thing.
+   * shows them (a picker, the left panel's tree) wants the whole thing.
    */
   folders: (slug: string) => ['folders', slug] as const,
   /**

@@ -173,7 +173,7 @@ interface MetadataFormProps {
   defaultLocale: string
   document: DocumentView
   /**
-   * The form's DOM id. The Save button is in the top bar and nowhere else
+   * The form's DOM id. The Save button is in the page bar and nowhere else
    * (spec §9.2), so it reaches this form through `form={formId}` rather than by
    * being inside it.
    */
@@ -221,7 +221,7 @@ interface MetadataFormProps {
  *
  * A form of its own, with its own validation, but not its own Save: metadata
  * and content are one document and one `PUT`, so there is one button for both
- * and it is in the top bar.
+ * and it is in the page bar.
  *
  * One form drawn as three cards of the details column (dashboard redesign
  * §5.3): Details (what the document is called and where it sorts), Publishing

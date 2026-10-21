@@ -75,7 +75,7 @@
  *
  * `--brand-2` is the second stop and nothing else. The two are
  * `MARK.gradient.from` and `MARK.gradient.to` from `mark.ts`, to the byte:
- * the tile in the sidebar and the tile in the browser tab are the same two
+ * the tile in the header and the tile in the browser tab are the same two
  * colours, and holding them side by side is the whole point — the icons in
  * `public/` are fetched with no stylesheet to read and an ICO has no
  * stylesheet at all, so they cannot reach these properties and the pair has

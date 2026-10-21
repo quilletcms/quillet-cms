@@ -33,7 +33,7 @@ interface Options {
   /**
    * What the root row is called. Defaults to `ROOT_LABEL`.
    *
-   * The sidebar overrides it with "All files", because there the root means
+   * The left panel overrides it with "All files", because there the root means
    * *show me everything* — the unfiltered view the Media page has always
    * called that — while in the dialogs it means *this file is in no folder*.
    * Same row, two honestly different claims; see `ROOT_LABEL`.

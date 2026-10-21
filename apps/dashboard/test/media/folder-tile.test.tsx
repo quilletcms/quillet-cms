@@ -64,7 +64,7 @@ describe('FolderTile', () => {
    *
    * It used to carry a `⋯` menu, a drop target and a drag source, back when
    * the Media page drew folders as tiles. That page shows the structure in
-   * the shell's sidebar now, where all three live and are covered by
+   * the shell's left panel now, where all three live and are covered by
    * `folder-nav.test.tsx`; the asset picker is the only caller left, and it
    * never wanted any of them. This pins the absence, because a capability
    * that creeps back onto a "choose a file" dialog is exactly the kind of

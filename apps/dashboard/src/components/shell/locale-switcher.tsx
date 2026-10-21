@@ -39,7 +39,7 @@ interface LocaleSwitcherProps {
  * whichever match is current.
  *
  * Which locales exist is read off the tree's own listing, already in the cache
- * because the sidebar drew it — the same collapsed `locales` a document row
+ * because the left panel's tree drew it — the same collapsed `locales` a document row
  * shows. So the switcher costs nothing, and it cannot disagree with the tree
  * about what has been translated.
  *

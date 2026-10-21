@@ -123,7 +123,7 @@ export function prefixSegments(prefix: string): { name: string; prefix: string }
  *
  * `prefix` is not decoration: it is the folder the tree, the breadcrumb and the
  * summary are all showing, so a link to a document that dropped it would fold
- * the sidebar back to the root the moment somebody opened one. It is always the
+ * the tree back to the root the moment somebody opened one. It is always the
  * document's own folder — `folderOf(key)` — so the two answers cannot disagree.
  */
 export interface DocumentSearch {

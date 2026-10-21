@@ -131,7 +131,7 @@ export function ComponentBuilder({
   const publish = usePublish(project.slug, env.key)
   const unpublish = useUnpublish(project.slug, env.key)
   // This document and no other. Publishing takes a batch — a release is many
-  // documents at once — but the top bar is about the one that is open.
+  // documents at once — but the page bar is about the one that is open.
   // Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => (doc === null ? [] : [{ key: doc.key, locale: doc.locale }]), [doc])
 

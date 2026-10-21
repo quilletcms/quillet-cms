@@ -5,7 +5,7 @@ import { createFileRoute, Outlet } from '@tanstack/react-router'
  *
  * A layout with nothing in it but the `<Outlet/>`: the library, the empty
  * builder and the builder over one component share an address space and
- * nothing else — no sidebar of their own, no tabs — so this exists to make
+ * nothing else — no panel of their own, no tabs — so this exists to make
  * `/components/new` a sibling of `/components` rather than a component called
  * `new`.
  */

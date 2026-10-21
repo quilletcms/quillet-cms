@@ -28,9 +28,9 @@ export interface FolderTreeProps {
  *
  * One tab stop for the whole widget, moved by the arrows — the roving
  * `tabIndex` the ARIA tree pattern asks for, in `use-tree-roving.ts` because
- * the sidebar's navigation tree asks the same keys the same question. What is
+ * the left panel's navigation tree asks the same keys the same question. What is
  * not shared is this widget: a picker marks a chosen row `aria-selected` and
- * can refuse rows, and the sidebar does neither.
+ * can refuse rows, and the panel's tree does neither.
  *
  * `docs/tree.tsx` is deliberately not reused. That tree shows one level at a
  * time keyed on a URL prefix, where the right arrow *navigates* and replaces

@@ -178,7 +178,7 @@ describe('the width of a Markdown document', () => {
     await openMarkdownDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
 
-    // The top bar is the document's, not the body's: `Escape` there is not a
+    // The page bar is the document's, not the body's: `Escape` there is not a
     // sentence about the editor, and the listener never hears it.
     saveButton().focus()
     await userEvent.keyboard('{Escape}')

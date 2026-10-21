@@ -53,7 +53,7 @@ const docs = getRouteApi('/_app/p/$project/content')
 /**
  * What the index is showing, all of it optional and all of it linkable (§5.4).
  *
- * On this route rather than the layout: the sidebar's `?prefix=` belongs to
+ * On this route rather than the layout: the tree's `?prefix=` belongs to
  * every screen under `/content`, and these belong to the one screen that has a
  * search box and a View. Declared in `lib/index-address.ts` because the editor
  * recalls the same address to offer a way back to the list, and two spellings
@@ -89,7 +89,7 @@ function ContentRoot() {
  *
  * The "New" button lives here and nowhere else. It used to move into the tree's
  * empty state when a folder had nothing in it, so that exactly one of it was
- * ever drawn; the sidebar is three sections now and would have drawn three, so
+ * ever drawn; the tree is several sections now and would have drawn one each, so
  * the tree gave it up and this is the one place. It is drawn whatever the
  * listing says — an empty folder is exactly when somebody wants it, and a
  * listing that failed is no reason to stop anybody writing.
@@ -170,7 +170,7 @@ const PAGE = 200
 /**
  * Everything the environment holds, searchable and sortable (spec §5).
  *
- * The listing is the one the sidebar already drains, so the rows cost nothing
+ * The listing is the one the tree already drains, so the rows cost nothing
  * and the narrowing is client-side. Drawing them is the expense, which is what
  * the page cap is for.
  */

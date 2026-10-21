@@ -7,7 +7,7 @@ import { isSchemaKey } from './key'
  * document; to a person a schema is a rule, an instance is a page made from
  * one, a page is the more specific case of an instance whose component is
  * itself a page (`x-quillet.page`), and a document is neither — and the
- * sidebar, the table's Type column and its filter all have to agree about
+ * tree, the table's Type column and its filter all have to agree about
  * which is which.
  */
 export type ContentKind = 'page' | 'document' | 'instance' | 'schema'
@@ -19,7 +19,7 @@ export const KINDS: readonly ContentKind[] = ['page', 'document', 'instance', 's
  * What each is called on screen.
  *
  * "Component instance" rather than "Instance", and the qualifier earns its
- * length: the New menu already calls it that, and in the sidebar and the index
+ * length: the New menu already calls it that, and in the tree and the index
  * — where the row beside it could be any of the four — an unqualified
  * "instance" does not say what it is an instance of.
  *
@@ -60,7 +60,7 @@ export function pageNamesOf(items: { name: string; page: boolean }[]): ReadonlyS
  *
  * `pages` empty is a real state, not an error: the schema listing is its own
  * query, and until it answers a page reads as the instance it also is. Never
- * as a document — that would move rows between sidebar sections as a request
+ * as a document — that would move rows between the tree's sections as a request
  * settles, which looks like the page jumping under the cursor.
  */
 export function kindOf(
