@@ -151,7 +151,7 @@ test.describe('the document tree', () => {
     const tree = page.getByRole('tree', { name: 'Documents' })
     await expect(tree.getByRole('treeitem', { name: /^landing/ })).toBeVisible()
     await expect(tree.getByRole('treeitem', { name: /^readme/ })).toBeVisible()
-    await expectFitsWhenNarrow(page)
+    await expectFitsWhenNarrow(page, { phone: true })
     await shot(page, 'tree-populated')
   })
 })
@@ -234,7 +234,7 @@ for (const editor of EDITORS) {
       await expect(page.getByRole('button', { name: 'Pretty-print' })).toHaveCount(
         editor.prettyPrint ? 1 : 0,
       )
-      await expectFitsWhenNarrow(page)
+      await expectFitsWhenNarrow(page, { phone: true })
       await shot(page, `${editor.name}-populated`)
     })
   })
@@ -345,7 +345,7 @@ test.describe('settings, general', () => {
   test('populated', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/settings`)
     await expect(page.getByLabel('Name')).toHaveValue('Demo')
-    await expectFitsWhenNarrow(page)
+    await expectFitsWhenNarrow(page, { phone: true })
     await shot(page, 'settings-general-populated')
   })
 })

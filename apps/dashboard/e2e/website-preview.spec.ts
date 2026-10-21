@@ -57,7 +57,7 @@ test.describe('website preview', () => {
     )
 
     await page.goto(`/p/${slug}/content/landing/hero?locale=en-US`)
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
     const [tab] = await Promise.all([
       page.context().waitForEvent('page'),
       page.getByRole('menuitem', { name: 'On website' }).click(),
@@ -83,7 +83,7 @@ test.describe('website preview', () => {
     })
 
     await page.goto(`/p/${slug}/content/landing/hero?locale=en-US`)
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
     const item = page.getByRole('menuitem', { name: 'On website' })
     await expect(item).toHaveAttribute('aria-disabled', 'true')
     // Written in the menu under the item, and the item's description too.

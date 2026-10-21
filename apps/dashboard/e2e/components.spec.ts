@@ -873,7 +873,7 @@ test('Versions says what changed and restores an old body as a new draft', async
   await expectStatus(page, 'Draft', 'Version 4')
   // The old body is a *version*, not a rewind: the history says where it came
   // from, and v3 is still there above it.
-  await page.getByRole('button', { name: 'Versions' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Versions' }).click()
   await expect(sheet.getByRole('listitem', { name: 'v4' })).toContainText('Restored v2')
   await expect(sheet.getByRole('listitem', { name: 'v3' })).toBeVisible()
 })

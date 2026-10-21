@@ -1958,7 +1958,7 @@ test.describe('the environment dialog', () => {
   // the unavailable item, where a tooltip used to hold it.
   test('Preview on website, with nowhere to preview', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
     const menu = page.getByRole('menu')
     const item = menu.getByRole('menuitem', { name: 'On website' })
     await expect(item).toHaveAttribute('aria-disabled', 'true')
@@ -1986,7 +1986,7 @@ test.describe('the environment dialog', () => {
       previewUrl: 'http://127.0.0.1:4599/api/preview',
     })
     await page.goto(`/p/${slug}/content/landing/hero`)
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
     const menu = page.getByRole('menu')
     await expect(menu.getByRole('menuitem', { name: 'On website' })).not.toHaveAttribute(
       'aria-disabled',

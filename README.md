@@ -2236,7 +2236,7 @@ A refusal lands where it is about: a stale base is a banner with **Compare
 again** and a mark on each row that moved, a per-entry 422 is a sentence on that
 row, and a folder policy refusal offers **Deselect them**.
 
-**Recent promotions into prod** sits under the setup, open by default: the last
+**Recent promotions into Prod** sits under the comparison, open by default: the last
 ten records, each a line with the instant in UTC, who did it, where from, the
 counts and whether it published — and a clone reading "Cloned from prod · 3 410
 documents" instead. Opening one shows its entries.

@@ -83,7 +83,7 @@ The editor, the component builder and version mode put a breadcrumb and actions 
 
 ### 3.5 Page area
 
-Index pages (content index, Media, Components, Promote, the settings pages, Projects, Account) start with a **page header**: `h1` (24 px, semibold), one line of muted explanation under it, and the page's actions on the right with the primary one last. From 640 px the actions keep that place beside however long an explanation, which wraps its own lines instead; only on a phone do they drop under the title. Content then sits in cards (`rounded-xl border bg-card`). Tables live inside a card with a muted header row. Narrow-content pages (Components, Promote, Settings, Projects, Account) cap their width (`max-w-5xl` or `max-w-4xl`, centred); Content and Media use the full width.
+Index pages (content index, Media, Components, Promote, the settings pages, Projects, Account) start with a **page header**: `h1` (24 px, semibold), one line of muted explanation under it, and the page's actions on the right with the primary one last. From 640 px the actions keep that place beside however long an explanation, which wraps its own lines instead; only on a phone do they drop under the title. Content then sits in cards (`rounded-xl border bg-card`). Tables live inside a card with a muted header row. Narrow-content pages (Components, Promote, Settings, Projects, Account) cap their width, centred: `max-w-5xl` for Components, Promote, Settings and Projects, and the narrower `max-w-4xl` for Account; Content and Media use the full width.
 
 ### 3.6 Narrow widths
 
@@ -211,6 +211,7 @@ Existing tokens, `ui/*` primitives, `cn`, Lucide icons and Tailwind utilities on
 - Unit tests are updated for moved controls (account menu, environment switcher in the header, settings in the panel, the editor's page bar and Preview menu) and added for what is new: the project switcher, quick open (filtering, Enter opens a document, the shortcut), the content status (all three states), the status filter, the settings panel hiding owner-only pages from a known non-owner, the "Sort by" select keeping every `?sort=`, and the Preview menu opening the content preview and the website preview.
 - The browser suite is updated where locators move, and its narrow-width checks (`expectFitsWhenNarrow`) gain a 390 px check on the content index, the editor and Settings.
 - Run in full before every push: `npm run lint` and both unit suites, plus the browser suite when the user's dev servers are stopped.
+- **Builder's choices (Task 11).** The 390 px check is `expectFitsWhenNarrow(page, { phone: true })`: in the narrow project only, on the populated content index, each editor and Settings' Project page, the window is set to 390 × 844, the panel's leaving is awaited as the sign the phone layout has rendered, the page must not scroll sideways, and the window is put back. `expectToFit` now tells the project shell by its "Project sections" tabs, since Projects, Account and the create-project page have a `main#content` of their own. The locale and reference pickers keep their popup in view (`useKeepInView`, `scrollIntoView({ block: 'nearest' })` after each render while open): with the header, the tabs and a page header above every form, a field low in a 768 px window opened its list past the bottom edge.
 
 ## 9. Left to the builder
 
