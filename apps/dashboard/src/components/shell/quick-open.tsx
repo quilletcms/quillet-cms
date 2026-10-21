@@ -78,6 +78,18 @@ function isTextField(target: EventTarget | null): boolean {
   ].includes(target.type)
 }
 
+/**
+ * Whether a dialog other than quick open's own is open — a confirmation, a
+ * New document form, the narrow panel's sheet.
+ */
+function otherDialogOpen(own: HTMLElement | null): boolean {
+  return [
+    ...document.querySelectorAll(
+      '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+    ),
+  ].some((dialog) => dialog !== own)
+}
+
 interface QuickOpenProps {
   project: ProjectView
   /** The environment `?env=` resolved to; what is listed and what is kept. */
@@ -98,13 +110,15 @@ interface QuickOpenProps {
  * The shortcut is the window's while the shell is mounted, and steps aside in
  * a text field that is not the dialog's own: an editor that wants Ctrl+K for
  * itself should get it, and nobody typing a title has asked to leave. Inside
- * the dialog's own field it closes the dialog again, the way it opened.
+ * the dialog's own field it closes the dialog again, the way it opened. It
+ * steps aside while another dialog is open, too.
  *
  * Neither the button nor the dialog is violet: finding is not the work the page
  * exists to move forward (spec §4).
  */
 export function QuickOpen({ project, env, open, onOpenChange }: QuickOpenProps) {
   const input = useRef<HTMLInputElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const leaving = useRef(false)
   const opener = useRef<HTMLElement | null>(null)
 
@@ -122,8 +136,12 @@ export function QuickOpen({ project, env, open, onOpenChange }: QuickOpenProps) 
   // dialog opens or closes, and still reads the `open` of the moment.
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return
-    if (event.altKey || event.shiftKey) return
+    // Held down, the key repeats; one press is one open or close, not a flicker.
+    if (event.repeat || event.altKey || event.shiftKey || event.defaultPrevented) return
     if (isTextField(event.target) && event.target !== input.current) return
+    // Not over another dialog: that one is modal, its work is unfinished, and
+    // a second layer on top of it would leave two to put away.
+    if (otherDialogOpen(content.current)) return
     event.preventDefault()
     onOpenChange(!open)
   })
@@ -153,6 +171,7 @@ export function QuickOpen({ project, env, open, onOpenChange }: QuickOpenProps) 
       </button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
+          ref={content}
           className="top-1/3 translate-y-0 sm:max-w-lg"
           bodyClassName="p-0"
           showCloseButton={false}
@@ -228,9 +247,11 @@ function QuickOpenList({
   }
 
   return (
-    <Command>
+    // No vim bindings: cmdk would take Ctrl+K as "previous item" and stop it
+    // there, and in this dialog Ctrl+K is what puts it away again.
+    <Command label="Search content" vimBindings={false}>
       <CommandInput ref={input} placeholder="Search content" />
-      <CommandList>
+      <CommandList label="Documents and sections">
         {isPending ? null : <CommandEmpty>Nothing matches.</CommandEmpty>}
         {isPending ? (
           <p className="px-3 py-2 text-sm text-muted-foreground">Reading the documents…</p>

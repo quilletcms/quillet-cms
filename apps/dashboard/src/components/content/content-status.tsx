@@ -1,30 +1,7 @@
 import { cn } from 'cn'
+import { CONTENT_STATE_LABEL, type ContentState } from './content-status-state'
 
-/** Where a document stands against what its sites are reading (spec §5.2). */
-export type ContentState = 'live' | 'changed' | 'draft'
-
-/**
- * The state, from the two numbers every listing row already carries.
- *
- * Published when the published version is the current one, Changed when it is
- * behind, Draft when nothing has been published. The API publishes a version
- * that exists, so a published version ahead of the current one cannot happen;
- * it reads as Published rather than as a fourth state nobody would see.
- */
-export function contentStatus(row: {
-  version: number | null
-  publishedVersion: number | null
-}): ContentState {
-  if (row.publishedVersion === null || row.version === null) return 'draft'
-  return row.publishedVersion < row.version ? 'changed' : 'live'
-}
-
-/** The word for each state, which is what carries the meaning (spec §4). */
-export const CONTENT_STATE_LABEL: Record<ContentState, string> = {
-  live: 'Published',
-  changed: 'Changed',
-  draft: 'Draft',
-}
+export type { ContentState }
 
 /**
  * A draft is hollow: it has no status colour because there is nothing live to

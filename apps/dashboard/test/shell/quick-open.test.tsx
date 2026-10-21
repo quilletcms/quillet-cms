@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
@@ -53,7 +53,8 @@ describe('quick open', () => {
     await userEvent.click(within(header()).getByRole('button', { name: 'Search content' }))
     const search = await dialog()
 
-    await userEvent.type(within(search).getByRole('combobox'), 'pri')
+    expect(within(search).getByRole('listbox', { name: 'Documents and sections' })).toBeVisible()
+    await userEvent.type(within(search).getByRole('combobox', { name: 'Search content' }), 'pri')
     const option = await within(search).findByRole('option', { name: /Privacy policy/ })
     // One entry per document, under the default locale's title.
     expect(within(search).getAllByRole('option', { name: /legal\/privacy/ })).toHaveLength(1)
@@ -85,6 +86,42 @@ describe('quick open', () => {
     await renderRoute('/p/acme/content')
     await userEvent.keyboard('{Control>}k{/Control}')
     expect(await dialog()).toBeInTheDocument()
+  })
+
+  // Held down, the key repeats: one press is one open, not a flicker.
+  it('ignores the repeats of a held Ctrl+K', async () => {
+    await renderRoute('/p/acme/content')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const search = await dialog()
+    // The browser's auto-repeat, landing in the dialog's own field, where a
+    // fresh press would close it.
+    fireEvent.keyDown(within(search).getByRole('combobox'), {
+      key: 'k',
+      ctrlKey: true,
+      repeat: true,
+    })
+    expect(screen.getByRole('dialog', { name: 'Search content' })).toBeInTheDocument()
+  })
+
+  it('puts itself away with Ctrl+K from its own field', async () => {
+    await renderRoute('/p/acme/content')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await dialog()
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  // Another dialog is unfinished work of its own, and a second layer over it
+  // would leave two to put away.
+  it('does not open over another dialog', async () => {
+    await renderRoute('/p/acme/content')
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Document' }))
+    const other = await screen.findByRole('dialog')
+    // On a button, so it is the open dialog that stops it and not a text field.
+    within(other).getAllByRole('button')[0].focus()
+    await userEvent.keyboard('{Control>}k{/Control}')
+    expect(screen.queryByRole('dialog', { name: 'Search content' })).toBeNull()
   })
 
   // A text field has its own use for the keys, and somebody typing in one

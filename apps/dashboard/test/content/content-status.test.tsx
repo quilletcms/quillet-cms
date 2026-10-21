@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { ContentStatus, contentStatus } from '@/components/content/content-status'
+import { ContentStatus } from '@/components/content/content-status'
+import { contentStatus } from '@/components/content/content-status-state'
 
 describe('contentStatus', () => {
   it('is live when the published version is the current one', () => {
@@ -14,6 +15,15 @@ describe('contentStatus', () => {
   it('is a draft when nothing has been published', () => {
     expect(contentStatus({ version: 1, publishedVersion: null })).toBe('draft')
     expect(contentStatus({ version: null, publishedVersion: null })).toBe('draft')
+  })
+
+  // Neither should come from the API; each still gets one of the three words.
+  it('is changed when something is live and there is no current version', () => {
+    expect(contentStatus({ version: null, publishedVersion: 3 })).toBe('changed')
+  })
+
+  it('is live when the published version is somehow ahead', () => {
+    expect(contentStatus({ version: 2, publishedVersion: 3 })).toBe('live')
   })
 })
 
