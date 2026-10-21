@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { cn } from 'cn'
 import { errorMessage } from '@/api/errors'
 import { useRevokeToken, useTokens } from '@/api/hooks/tokens'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -8,6 +9,7 @@ import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { TableHead, WIDE_CELL } from '@/components/table-card'
 import { relativeTime } from '@/lib/relative-time'
 import { NewTokenButton, NewTokenDialog } from './new-token-dialog'
 import type { components } from '@/api/schema'
@@ -77,7 +79,7 @@ function TokenList({ tokens }: { tokens: ReturnType<typeof useTokens> }) {
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Personal access tokens</caption>
           {/* Tinted, so its words are on a muted surface: `text-on-muted`. */}
-          <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+          <TableHead className="text-on-muted">
             <tr>
               <th scope="col" className="px-5 py-2.5 font-medium">
                 Name
@@ -95,7 +97,7 @@ function TokenList({ tokens }: { tokens: ReturnType<typeof useTokens> }) {
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
-          </thead>
+          </TableHead>
           <tbody className="divide-y">
             {tokens.data.map((token) => (
               <TokenRow key={token.id} token={token} />
@@ -114,7 +116,7 @@ function TokenList({ tokens }: { tokens: ReturnType<typeof useTokens> }) {
  * window's: on a phone the two dates that answer "is this token still alive?"
  * are the ones worth the room.
  */
-const WIDE = 'hidden px-4 py-3 whitespace-nowrap sm:table-cell'
+const WIDE = cn(WIDE_CELL, 'whitespace-nowrap')
 
 /**
  * One token.

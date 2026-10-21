@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { TableCard, TableHead } from '@/components/table-card'
 import { DeleteWebhook } from './delete-webhook'
 import { DeliveriesSheet } from './deliveries-sheet'
 import { RotateSecretDialog } from './rotate-secret-dialog'
@@ -217,20 +218,13 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
           description="A webhook tells a site or a build server that something was published, so it can refresh what it cached. Add one for each system that needs to know."
         />
       ) : (
-        /* `relative`, so the scroller is the containing block for the
-           `sr-only` text inside it. Those are positioned absolutely, and
-           without a positioned ancestor they are laid out against the page —
-           which put the Actions header's own label 80 px past the right edge
-           of a 1024 px window and gave the whole settings page a horizontal
-           scrollbar, while the table it belongs to scrolled quietly inside
-           this box as intended. */
-        <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <TableCard>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Webhooks</caption>
             {/* An index table in a card (dashboard redesign §3.5), its header
                 tinted; below 640 px only the name and the row menu keep a
                 column, and `WebhookRow` puts the rest on one muted line. */}
-            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+            <TableHead className="text-on-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Name
@@ -254,7 +248,7 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
-            </thead>
+            </TableHead>
             {/* No `divide-y`: a paused subscription is two `<tr>`s — the row
                 and the reason it stopped — and a rule between every sibling
                 would cut the two apart. `WebhookRow` draws its own. */}
@@ -270,7 +264,7 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
 
       {/* The gestures themselves, one branch each. */}

@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import type { components } from '@/api/schema'
 
 type MemberView = components['schemas']['MemberView']
@@ -133,10 +134,10 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
           description="A project always has at least one owner, so this list is never really empty — try loading it again."
         />
       ) : (
-        <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <TableCard>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Members</caption>
-            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+            <TableHead className="text-on-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Member
@@ -150,7 +151,7 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
                   </th>
                 ) : null}
               </tr>
-            </thead>
+            </TableHead>
             <tbody className="divide-y">
               {members.data.map((member) => (
                 <tr key={member.userId}>
@@ -161,7 +162,7 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
                       <span className="sm:hidden"> · {member.role}</span>
                     </p>
                   </td>
-                  <td className="hidden px-4 py-3 sm:table-cell">
+                  <td className={WIDE_CELL}>
                     <Badge variant="secondary">{member.role}</Badge>
                   </td>
                   {canManage ? (
@@ -173,7 +174,7 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
     </div>
   )

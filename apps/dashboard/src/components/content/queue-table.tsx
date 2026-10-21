@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
+import { TableCard, TableHead } from '@/components/table-card'
 import { folderOf } from '@/lib/key'
 import { relativeTime } from '@/lib/relative-time'
 import { documentPath } from '@/lib/tree'
@@ -48,10 +49,10 @@ interface QueueTableProps {
  */
 export function QueueTable({ items, slug, urlEnv, caption }: QueueTableProps) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <TableCard>
       <table aria-label="Unfinished work" className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="border-b bg-muted/40 text-xs text-muted-foreground max-sm:hidden">
+        <TableHead className="text-muted-foreground">
           <tr>
             <th className="px-4 py-2.5 font-medium">Title</th>
             <th className="px-4 py-2.5 font-medium">Key</th>
@@ -59,14 +60,14 @@ export function QueueTable({ items, slug, urlEnv, caption }: QueueTableProps) {
             <th className="px-4 py-2.5 font-medium">Status</th>
             <th className="px-4 py-2.5 text-right font-medium">Updated</th>
           </tr>
-        </thead>
+        </TableHead>
         <tbody className="divide-y">
           {items.map((item) => (
             <Row key={`${item.key}@${item.locale}`} item={item} slug={slug} urlEnv={urlEnv} />
           ))}
         </tbody>
       </table>
-    </div>
+    </TableCard>
   )
 }
 

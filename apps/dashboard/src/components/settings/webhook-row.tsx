@@ -1,8 +1,10 @@
 import { useId } from 'react'
+import { cn } from 'cn'
 import { CircleCheck, CirclePause, CircleSlash, type LucideIcon } from 'lucide-react'
 import { eventLabel, MAX_CHIPS } from '@/lib/webhook-events'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { WIDE_CELL } from '@/components/table-card'
 import { relativeTime } from '@/lib/relative-time'
 import { WebhookRowMenu } from './webhook-row-menu'
 import type { WebhookView } from '@/api/hooks/webhooks'
@@ -52,7 +54,7 @@ const COLUMNS = 7
  * the name, then the status and the last delivery on one muted line (spec
  * §3.6) — and the name cell carries that line itself.
  */
-const WIDE = 'hidden px-4 py-3 align-top sm:table-cell'
+const WIDE = cn(WIDE_CELL, 'align-top')
 
 interface WebhookRowProps {
   webhook: WebhookView

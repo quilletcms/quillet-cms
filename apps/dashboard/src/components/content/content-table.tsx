@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { KIND_LABEL } from '@/lib/content-kind'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { relativeTime } from '@/lib/relative-time'
@@ -21,7 +22,7 @@ const COLUMNS = ['Title', 'Type', 'Status', 'Locales', 'Updated'] as const
  * the title, then the key, status and date on one muted line (spec §3.6) — and
  * the title cell carries that line itself.
  */
-const WIDE = 'hidden px-4 py-3 sm:table-cell'
+const WIDE = WIDE_CELL
 
 interface ContentTableProps {
   rows: readonly ContentRow[]
@@ -41,10 +42,10 @@ interface ContentTableProps {
  */
 export function ContentTable({ rows, slug, urlEnv, caption }: ContentTableProps) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <TableCard>
       <table aria-label="Content" className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="hidden border-b bg-muted/40 text-xs text-muted-foreground sm:table-header-group">
+        <TableHead className="text-muted-foreground">
           <tr>
             {COLUMNS.map((label) => (
               <th
@@ -55,14 +56,14 @@ export function ContentTable({ rows, slug, urlEnv, caption }: ContentTableProps)
               </th>
             ))}
           </tr>
-        </thead>
+        </TableHead>
         <tbody className="divide-y">
           {rows.map((row) => (
             <Row key={row.key} row={row} slug={slug} urlEnv={urlEnv} />
           ))}
         </tbody>
       </table>
-    </div>
+    </TableCard>
   )
 }
 

@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { copy } from '@/lib/copy'
 import { relativeTime } from '@/lib/relative-time'
 import { NewKeyDialog } from './new-key-dialog'
@@ -80,7 +81,7 @@ export function KeysPanel({ slug, environments, role }: KeysPanelProps) {
  * Created stays a wide window's: on a phone the last use is the date that
  * answers "is this key still in use?".
  */
-const WIDE = 'hidden px-4 py-3 sm:table-cell'
+const WIDE = WIDE_CELL
 
 /**
  * The listing itself, for an owner or for a role nobody could work out.
@@ -121,14 +122,12 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
           description="A key is how the CLI pushes content and how a site reads it. Mint one when something other than a person needs to reach this project."
         />
       ) : (
-        // `relative`, so the scroller is the containing block for the
-        // `sr-only` header inside it — the webhooks table's reason.
-        <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <TableCard>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">API keys</caption>
             {/* Tinted, so its words are on a muted surface: `text-on-muted`
                 (styles.css carries the measurement). */}
-            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+            <TableHead className="text-on-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Name
@@ -152,14 +151,14 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
-            </thead>
+            </TableHead>
             <tbody className="divide-y">
               {keys.data.map((key) => (
                 <KeyRow key={key.id} slug={slug} apiKey={key} environments={environments} />
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
     </div>
   )

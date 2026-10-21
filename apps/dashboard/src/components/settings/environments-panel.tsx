@@ -30,6 +30,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { copy } from '@/lib/copy'
 import { CloneDialog } from './clone-dialog'
 import { EnvironmentDialog } from './environment-dialog'
@@ -135,12 +136,10 @@ export function EnvironmentsPanel({
           description="Every project is created with a main environment. This one has none, which is a problem only an owner can fix."
         />
       ) : (
-        // `relative`, so the scroller is the containing block for the
-        // `sr-only` header inside it — the webhooks table's reason.
-        <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <TableCard>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Environments</caption>
-            <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+            <TableHead className="text-on-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Environment
@@ -156,7 +155,7 @@ export function EnvironmentsPanel({
                   </th>
                 ) : null}
               </tr>
-            </thead>
+            </TableHead>
             <tbody className="divide-y">
               {environments.data.map((environment) => (
                 <tr key={environment.id}>
@@ -182,7 +181,7 @@ export function EnvironmentsPanel({
                   </td>
                   {/* Whether the editor's "On website" has somewhere to go, which
                       is the question that sends somebody here (§5.3). */}
-                  <td className="hidden px-4 py-3 sm:table-cell">
+                  <td className={WIDE_CELL}>
                     {environment.previewUrl ? (
                       <span
                         className="block max-w-64 truncate font-mono text-xs"
@@ -223,7 +222,7 @@ export function EnvironmentsPanel({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
     </div>
   )

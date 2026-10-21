@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { formatBytes } from '@/lib/format-bytes'
 import { extensionOf } from '@/lib/mime'
 import { relativeTime } from '@/lib/relative-time'
@@ -12,7 +13,7 @@ import { isPrivate } from './asset-meta'
  * §3.6) — and the name cell carries that line itself, as the content index's
  * does.
  */
-const WIDE = 'hidden px-4 py-3 text-on-muted sm:table-cell'
+const WIDE = cn(WIDE_CELL, 'text-on-muted')
 
 /** The dimensions, or `null` for a file that has none to state. */
 function dimensionsOf(asset: AssetListProps['assets'][number]): string | null {
@@ -30,18 +31,13 @@ function dimensionsOf(asset: AssetListProps['assets'][number]): string | null {
 export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) {
   return (
     <div className="flex flex-col gap-4">
-      <div
-        className={cn(
-          'overflow-x-auto rounded-xl border bg-card transition-opacity',
-          busy && 'opacity-60',
-        )}
-      >
+      <TableCard className={cn('transition-opacity', busy && 'opacity-60')}>
         <table aria-busy={busy || undefined} className="w-full text-left text-sm">
           <caption className="sr-only">Files</caption>
           {/* The header is tinted and the rows tint on hover, so every muted
               line in this table is on a muted surface: `text-on-muted`
               throughout (styles.css carries the measurement). */}
-          <thead className="hidden border-b bg-muted/40 text-xs text-on-muted sm:table-header-group">
+          <TableHead className="text-on-muted">
             <tr>
               <th scope="col" className="px-4 py-2.5 font-medium">
                 Name
@@ -59,7 +55,7 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
                 Uploaded
               </th>
             </tr>
-          </thead>
+          </TableHead>
           <tbody className="divide-y">
             {assets.map((asset) => {
               const dimensions = dimensionsOf(asset)
@@ -113,7 +109,7 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
             })}
           </tbody>
         </table>
-      </div>
+      </TableCard>
       <LoadMore {...paging} />
     </div>
   )

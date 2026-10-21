@@ -17,6 +17,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { componentLabel, deletionBlockedBy } from '@/lib/components'
 import { SCHEMAS_SEGMENT, singletonKeyOf, SINGLETONS_SEGMENT } from '@/lib/key'
 import { seedFor } from '@/lib/schema-seed'
@@ -76,7 +77,7 @@ function usedByText(count: number, page: boolean): string {
  * the name, then the fields, the use and the status on one muted line (spec
  * §3.6), which the name cell carries itself — the content index's pattern.
  */
-const WIDE = 'hidden px-4 py-3 sm:table-cell'
+const WIDE = WIDE_CELL
 
 /**
  * Every reusable shape this environment holds, as a table in a card (spec
@@ -95,10 +96,10 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
   const bodies = useCachedBodies(project.slug, env, project.defaultLocale, items)
 
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <TableCard>
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Components</caption>
-        <thead className="hidden border-b bg-muted/40 text-xs text-muted-foreground sm:table-header-group">
+        <TableHead className="text-muted-foreground">
           <tr>
             <th scope="col" className="px-4 py-2.5 font-medium">
               Component
@@ -116,7 +117,7 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
               <span className="sr-only">Actions</span>
             </th>
           </tr>
-        </thead>
+        </TableHead>
         <tbody className="divide-y">
           {items.map((item) => {
             const label = componentLabel(item)
@@ -208,7 +209,7 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
           })}
         </tbody>
       </table>
-    </div>
+    </TableCard>
   )
 }
 
