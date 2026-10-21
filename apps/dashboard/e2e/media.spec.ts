@@ -98,7 +98,7 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   await expect(row.getByRole('progressbar', { name: 'Uploading photo.jpg' })).toBeVisible()
   await expect(row.getByText('Uploaded')).toBeVisible()
   const list = page.getByRole('list', { name: 'Files' })
-  const tile = list.getByRole('button', { name: 'photo.jpg' })
+  const tile = list.getByRole('button', { name: 'photo.jpg', exact: true })
   await expect(tile).toBeVisible()
   // The dimensions the API read out of the bytes, which is the one thing on a
   // tile that nothing in the browser could have known.
@@ -210,7 +210,10 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   // --- Used by knows, and the delete is refused before the attempt ---------
   const chosen = (await cover.getByText(/\.(jpg|png)$/).textContent())!
   await page.goto(`/p/${slug}/media`)
-  await page.getByRole('list', { name: 'Files' }).getByRole('button', { name: chosen }).click()
+  await page
+    .getByRole('list', { name: 'Files' })
+    .getByRole('button', { name: chosen, exact: true })
+    .click()
   const open = page.getByRole('dialog', { name: chosen })
   await expect(open.getByRole('link', { name: 'prod · pages/home · en-US' })).toBeVisible()
   // The property the pointer sits in, as the API reports it: a path with no

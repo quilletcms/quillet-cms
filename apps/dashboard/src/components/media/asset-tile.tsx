@@ -5,6 +5,7 @@ import { variantUrl, type AssetView } from '@/api/hooks/assets'
 import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
 import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
+import { PreviewFileButton } from './preview-file-button'
 import { useDragSource } from './use-drag-move'
 
 const ICONS: Record<string, LucideIcon> = {
@@ -140,6 +141,8 @@ interface AssetTileProps {
   onOpen: (asset: AssetView) => void
   /** Whether this tile can be picked up and dropped into a folder. */
   draggable?: boolean
+  /** Opens the file at full size; absent, the tile has no Preview button. */
+  onPreview?: (asset: AssetView) => void
 }
 
 /**
@@ -147,11 +150,14 @@ interface AssetTileProps {
  * dimensions under it. Named by the name and described by the meta, so a
  * screen reader hears "hero.jpg, button, 471 KB · 2400 × 1350" and not the
  * three run together as one name.
+ *
+ * With `onPreview`, a second button in the picture's corner opens the file at
+ * full size; the tile itself still opens the details, as it always has.
  */
-export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) {
+export function AssetTile({ asset, onOpen, draggable = false, onPreview }: AssetTileProps) {
   const id = useId()
   const source = useDragSource({ kind: 'asset', id: asset.id })
-  return (
+  const tile = (
     <button
       type="button"
       aria-labelledby={`${id}-name`}
@@ -178,5 +184,22 @@ export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) 
         </span>
       </span>
     </button>
+  )
+  if (!onPreview) return tile
+  return (
+    // The Preview button is the tile's sibling, laid over its picture: inside
+    // the tile it would be a button in a button. The box it sits in has the
+    // picture's shape and lets every pointer through but the button's own, so
+    // a click or a drag anywhere else on the picture is still the tile's.
+    <div className="group/file relative">
+      {tile}
+      <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">
+        <PreviewFileButton
+          asset={asset}
+          onPreview={onPreview}
+          className="pointer-events-auto absolute right-2 bottom-2"
+        />
+      </div>
+    </div>
   )
 }

@@ -739,9 +739,9 @@ test.describe('the media page', () => {
     await expect(list.getByRole('listitem')).toHaveCount(3)
     // The size and the dimensions are the tile's description rather than part
     // of its name, so a file is announced once and measured after.
-    await expect(list.getByRole('button', { name: 'photo.jpg' })).toHaveAccessibleDescription(
-      /2400 × 1350$/,
-    )
+    await expect(
+      list.getByRole('button', { name: 'photo.jpg', exact: true }),
+    ).toHaveAccessibleDescription(/2400 × 1350$/)
     // The quota this suite runs with (`api.env`), not the default one.
     await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used\.$/)
     await expectFitsWhenNarrow(page)
@@ -814,7 +814,7 @@ test.describe('the detail sheet', () => {
     const loading = sheet.getByRole('status', { name: 'Checking where this file is used…' })
     await stall(page, assetReferences(slug), { ms: 3000, loading })
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     await expect(loading).toBeVisible()
     // Measured once it has finished sliding in. A `side="right"` sheet enters
     // translated 50 px past its own edge, so a box read the moment it appears
@@ -831,7 +831,7 @@ test.describe('the detail sheet', () => {
   test('used-by empty, with a PDF preview', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'note.pdf' }).click()
+    await page.getByRole('button', { name: 'note.pdf', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'note.pdf' })
     await expect(sheet.getByText('Not used by any document.')).toBeVisible()
     // Before the box is measured, for the reason the loading state gives.
@@ -864,7 +864,7 @@ test.describe('the detail sheet', () => {
     // The tile has no picture either: the icon and the extension, which is the
     // other place the same colour is drawn.
     await expect(page.getByRole('list', { name: 'Files' })).toContainText('WOFF2')
-    await page.getByRole('button', { name: 'glyphs.woff2' }).click()
+    await page.getByRole('button', { name: 'glyphs.woff2', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'glyphs.woff2' })
     await expect(sheet.getByText('No preview for this type.')).toBeVisible()
     await settle(sheet)
@@ -877,7 +877,7 @@ test.describe('the detail sheet', () => {
     const { slug } = await aProjectWithFiles(page.request)
     await serverError(page, assetReferences(slug))
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
     await expect(sheet.getByRole('alert')).toHaveText('Could not check where this file is used.')
     await expect(sheet.getByRole('button', { name: 'Retry' })).toBeVisible()
@@ -891,7 +891,7 @@ test.describe('the detail sheet', () => {
   test('populated, with the delete taken away and the refusal', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
     await expect(sheet.getByRole('img', { name: 'Preview of photo.jpg' })).toBeVisible()
     await expect(sheet.getByRole('link', { name: 'prod · pages/home · en-US' })).toBeVisible()

@@ -27,6 +27,8 @@ interface AssetSheetProps {
   asset: AssetView | null
   defaultEnv: string
   onOpenChange: (open: boolean) => void
+  /** Opens the file at full size, over the sheet and without closing it. */
+  onPreview?: (asset: AssetView) => void
 }
 
 /**
@@ -34,7 +36,13 @@ interface AssetSheetProps {
  * looks like, what it is called and what it shows, what it is, where it is
  * used, and the one way to get rid of it.
  */
-export function AssetSheet({ slug, asset: opened, defaultEnv, onOpenChange }: AssetSheetProps) {
+export function AssetSheet({
+  slug,
+  asset: opened,
+  defaultEnv,
+  onOpenChange,
+  onPreview,
+}: AssetSheetProps) {
   // Held while the sheet closes: Radix keeps the panel mounted for its
   // slide-out, and a panel whose contents went first slides out empty.
   // Adjusted during the render that opens it rather than in an effect — React
@@ -56,6 +64,7 @@ export function AssetSheet({ slug, asset: opened, defaultEnv, onOpenChange }: As
           asset={asset}
           defaultEnv={defaultEnv}
           onDeleted={() => onOpenChange(false)}
+          onPreview={onPreview}
         />
       ) : null}
     </Sheet>
@@ -70,11 +79,13 @@ function AssetSheetBody({
   asset: initial,
   defaultEnv,
   onDeleted,
+  onPreview,
 }: {
   slug: string
   asset: AssetView
   defaultEnv: string
   onDeleted: () => void
+  onPreview?: (asset: AssetView) => void
 }) {
   // The tile's copy at once, the fetched one when it lands — so the sheet
   // opens full rather than on a skeleton, and an alt text saved a moment ago
@@ -126,7 +137,9 @@ function AssetSheetBody({
           it off the top of the screen the moment somebody reached for Used by
           or Delete — both of which are below the fold on a laptop. */}
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-        <AssetPreview asset={asset} />
+        {/* The fetched copy, so the full-size view reads an alt text saved a
+            moment ago, as this preview does. */}
+        <AssetPreview asset={asset} onOpen={onPreview ? () => onPreview(asset) : undefined} />
 
         <AssetDetailsForm slug={slug} asset={asset} />
 

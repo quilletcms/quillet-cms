@@ -632,7 +632,11 @@ visibility asks first, over the list of documents that use the file — the same
 answer Used by reads — and says what the direction costs: what a private flip
 cannot recall, and what a public one exposes. Delete is taken away
 while Used by is not empty, with the reason on the button; the API's 409 is
-what refuses, and the dashboard says it early.
+what refuses, and the dashboard says it early. To see a file at full size,
+press the expand button in a tile's corner (at the end of the name in the
+list), or the preview at the top of its sheet: a dialog shows the picture, the
+PDF, the player or the opening of a text file, with **Open in new tab** and
+**Download**.
 
 In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
 is drawn as a field holding the chosen file's thumbnail, name and size, with

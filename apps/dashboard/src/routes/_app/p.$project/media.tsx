@@ -13,6 +13,7 @@ import {
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
+import { FilePreviewDialog } from '@/components/media/file-preview-dialog'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderNav } from '@/components/media/folder-nav'
 import { LayoutToggle } from '@/components/media/layout-toggle'
@@ -144,6 +145,11 @@ function MediaPage() {
     void navigate({ to: '.', search: (was) => ({ ...was, asset: undefined }), replace: true })
   }
 
+  // The file open at full size, or `null`. Component state rather than the
+  // address, unlike the sheet: a look at a file is not somewhere to send
+  // anybody, and the one dialog serves the tiles, the rows and the sheet.
+  const [previewing, setPreviewing] = useState<AssetView | null>(null)
+
   const searchRef = useRef<HTMLInputElement>(null)
   // The folder a pending upload would land in, or `null` for no dialog. Only a
   // destination: the dialog opens empty and the files are chosen inside it, so
@@ -204,6 +210,7 @@ function MediaPage() {
   const listProps: AssetListProps = {
     assets: assets.items,
     onOpen: openSheet,
+    onPreview: setPreviewing,
     hasNextPage: assets.hasNextPage,
     isFetchingNextPage: assets.isFetchingNextPage,
     onLoadMore: assets.fetchNextPage,
@@ -418,6 +425,17 @@ function MediaPage() {
         defaultEnv={defaultEnv}
         onOpenChange={(next) => {
           if (!next) closeSheet()
+        }}
+        onPreview={setPreviewing}
+      />
+
+      {/* Beside the sheet rather than inside it: the sheet keeps its file and
+          its form while this is open over it, and is as it was when this
+          closes. */}
+      <FilePreviewDialog
+        asset={previewing}
+        onOpenChange={(next) => {
+          if (!next) setPreviewing(null)
         }}
       />
     </div>

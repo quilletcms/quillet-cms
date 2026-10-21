@@ -7,6 +7,12 @@ import type { AssetView } from '@/api/hooks/assets'
 export interface AssetListProps {
   assets: AssetView[]
   onOpen: (asset: AssetView) => void
+  /**
+   * Opens a file at full size (`FilePreviewDialog`), beside `onOpen` rather
+   * than instead of it: the details and the look are two different things to
+   * want, and both layouts offer both.
+   */
+  onPreview?: (asset: AssetView) => void
   hasNextPage: boolean
   isFetchingNextPage: boolean
   onLoadMore: () => void
@@ -85,6 +91,7 @@ export function LoadMore({
 export function AssetGrid({
   assets,
   onOpen,
+  onPreview,
   busy,
   draggable,
   ...paging
@@ -106,7 +113,7 @@ export function AssetGrid({
       >
         {assets.map((asset) => (
           <li key={asset.id}>
-            <AssetTile asset={asset} onOpen={onOpen} draggable={draggable} />
+            <AssetTile asset={asset} onOpen={onOpen} onPreview={onPreview} draggable={draggable} />
           </li>
         ))}
       </ul>

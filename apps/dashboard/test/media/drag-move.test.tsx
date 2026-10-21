@@ -29,8 +29,12 @@ const folderNamed = (name: string) => state.folders.find((folder) => folder.name
  */
 const folderRow = (name: string) => screen.getByRole('treeitem', { name })
 
-/** A file's card. The tile's accessible name is the file's name plus its meta. */
-const assetTile = (name: string) => screen.getByRole('button', { name: new RegExp(name) })
+/**
+ * A file's card: named by the file's name alone, its meta being the
+ * description. Exact, because the card's Preview button beside it is named
+ * "Preview ‹name›" and is not what gets dragged.
+ */
+const assetTile = (name: string) => screen.getByRole('button', { name })
 
 /** Pick a card up, drag it over a target, and let go. Answers the transfer. */
 function dragOnto(source: Element, target: Element) {

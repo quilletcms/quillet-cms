@@ -90,7 +90,7 @@ describe('the folder panel', () => {
 
   it('files a dragged asset into any folder, without navigating to it first', async () => {
     await openMedia()
-    const asset = screen.getByRole('button', { name: new RegExp(state.assets[0].name) })
+    const asset = screen.getByRole('button', { name: state.assets[0].name })
     dragOnto(asset, row('Brand'))
     await waitFor(() => expect(state.assets[0].folderId).toBe(folderNamed('Brand').id))
   })
@@ -105,7 +105,7 @@ describe('the folder panel', () => {
   it('takes something back out of a folder by dropping it on All files', async () => {
     state.assets[0].folderId = folderNamed('Brand').id
     await openMedia()
-    const asset = screen.getByRole('button', { name: new RegExp(state.assets[0].name) })
+    const asset = screen.getByRole('button', { name: state.assets[0].name })
     dragOnto(asset, row('All files'))
     await waitFor(() => expect(state.assets[0].folderId).toBeNull())
   })

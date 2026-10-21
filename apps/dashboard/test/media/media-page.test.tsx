@@ -586,3 +586,100 @@ describe('the file in the address', () => {
     )
   })
 })
+
+describe('previewing a file', () => {
+  /** The full-size view, told from the sheet by the header link only it has. */
+  const previewOf = async (name: string) => {
+    const dialogs = await screen.findAllByRole('dialog', { name })
+    const preview = dialogs.find(
+      (dialog) => within(dialog).queryByRole('link', { name: 'Open in new tab' }) !== null,
+    )
+    expect(preview).toBeDefined()
+    return preview!
+  }
+
+  it("opens from a tile's own Preview button without opening the file's details", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'Preview dot.png' }))
+    const preview = await previewOf('dot.png')
+    expect(within(preview).getByRole('img', { name: 'Preview of dot.png' })).toHaveAttribute(
+      'src',
+      state.assets[0].url,
+    )
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(router.state.location.search).not.toHaveProperty('asset')
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Back on the button that opened it, rather than at the top of the page.
+    expect(within(files()).getByRole('button', { name: 'Preview dot.png' })).toHaveFocus()
+  })
+
+  it("keeps the tile's own click opening the details", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
+    await screen.findByRole('dialog', { name: 'dot.png' })
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) })),
+    )
+    expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull()
+  })
+
+  it('puts the Preview button beside the tile rather than inside it', async () => {
+    await openMedia()
+    const tile = within(files()).getByRole('button', { name: 'dot.png' })
+    const button = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    // A button inside a button is not a button anybody can reach.
+    expect(tile).not.toContainElement(button)
+    expect(tile.closest('li')).toContainElement(button)
+  })
+
+  it("opens from a row's Preview button in the list layout", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const table = await screen.findByRole('table', { name: 'Files' })
+    await userEvent.click(within(table).getByRole('button', { name: 'Preview note.pdf' }))
+    const preview = await previewOf('note.pdf')
+    expect(preview.querySelector('object[type="application/pdf"]')).toHaveAttribute(
+      'data',
+      state.assets[1].url,
+    )
+    expect(router.state.location.search).not.toHaveProperty('asset')
+  })
+
+  it('opens from the preview in the sheet, and closing it leaves the sheet open', async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
+    const sheet = await screen.findByRole('dialog', { name: 'dot.png' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Open preview of dot.png' }))
+    await previewOf('dot.png')
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2)
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(screen.getByRole('dialog', { name: 'dot.png' })).toBe(sheet)
+    expect(within(sheet).getByRole('button', { name: 'Open preview of dot.png' })).toHaveFocus()
+    expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) }))
+  })
+
+  it('keeps the players in the sheet usable, with their own Preview button beside them', async () => {
+    state.assets.push(
+      fx.storedAsset({
+        name: 'clip.mp4',
+        mime: 'video/mp4',
+        width: null,
+        height: null,
+        variants: null,
+      }),
+    )
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'clip.mp4' }))
+    const sheet = await screen.findByRole('dialog', { name: 'clip.mp4' })
+    const player = sheet.querySelector('video')!
+    const button = within(sheet).getByRole('button', { name: 'Open preview of clip.mp4' })
+    expect(button).not.toContainElement(player)
+    await userEvent.click(button)
+    const preview = await previewOf('clip.mp4')
+    expect(preview.querySelector('video')).toHaveAttribute('controls')
+  })
+})

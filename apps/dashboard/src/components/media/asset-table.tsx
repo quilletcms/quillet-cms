@@ -6,6 +6,7 @@ import { extensionOf } from '@/lib/mime'
 import { relativeTime } from '@/lib/relative-time'
 import { LoadMore, type AssetListProps } from './asset-grid'
 import { isPrivate } from './asset-meta'
+import { PreviewFileButton } from './preview-file-button'
 
 /**
  * A cell only a wide window draws. Below 640 px the row is stacked instead —
@@ -24,11 +25,12 @@ function dimensionsOf(asset: AssetListProps['assets'][number]): string | null {
  * The same files as rows (spec §9.1): for a library somebody scans by name
  * or sorts in their head by date, where a wall of thumbnails is slower than a
  * column. The name is the same button the tile is, so the sheet opens the
- * same way from either layout.
+ * same way from either layout, and the Preview button the tile wears over its
+ * picture sits at the end of the name cell.
  *
  * An index table in a card (spec §3.5), with a muted header row.
  */
-export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) {
+export function AssetTable({ assets, onOpen, onPreview, busy, ...paging }: AssetListProps) {
   return (
     <div className="flex flex-col gap-4">
       <TableCard className={cn('transition-opacity', busy && 'opacity-60')}>
@@ -65,40 +67,50 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
                 </time>
               )
               return (
-                <tr key={asset.id} className="hover:bg-muted/50">
+                <tr key={asset.id} className="group/file hover:bg-muted/50">
                   <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onOpen(asset)}
-                      className="rounded text-left font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-                    >
-                      {asset.name}
-                      {isPrivate(asset) ? (
-                        <Badge variant="secondary" className="ml-2">
-                          Private
-                        </Badge>
-                      ) : null}
-                    </button>
-                    {/* On a phone, the columns that are not drawn, on one muted
-                        line under the name — outside the button, so its name
-                        stays the file's. A file with no dimensions leaves them
-                        out rather than spelling a dash in a sentence. */}
-                    <p
-                      data-testid="stacked"
-                      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-on-muted tabular-nums sm:hidden"
-                    >
-                      <span>{extensionOf(asset)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatBytes(asset.size)}</span>
-                      {dimensions === null ? null : (
-                        <>
+                    {/* In the name cell rather than a column of its own, so a
+                        phone, which draws only this cell, keeps it too. */}
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpen(asset)}
+                          className="rounded text-left font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                        >
+                          {asset.name}
+                          {isPrivate(asset) ? (
+                            <Badge variant="secondary" className="ml-2">
+                              Private
+                            </Badge>
+                          ) : null}
+                        </button>
+                        {/* On a phone, the columns that are not drawn, on one
+                            muted line under the name — outside the button, so
+                            its name stays the file's. A file with no
+                            dimensions leaves them out rather than spelling a
+                            dash in a sentence. */}
+                        <p
+                          data-testid="stacked"
+                          className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-on-muted tabular-nums sm:hidden"
+                        >
+                          <span>{extensionOf(asset)}</span>
                           <span aria-hidden="true">·</span>
-                          <span>{dimensions}</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      {uploaded}
-                    </p>
+                          <span>{formatBytes(asset.size)}</span>
+                          {dimensions === null ? null : (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{dimensions}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          {uploaded}
+                        </p>
+                      </div>
+                      {onPreview ? (
+                        <PreviewFileButton asset={asset} onPreview={onPreview} className="-my-1" />
+                      ) : null}
+                    </div>
                   </td>
                   <td className={WIDE}>{extensionOf(asset)}</td>
                   <td className={cn(WIDE, 'tabular-nums')}>{formatBytes(asset.size)}</td>
