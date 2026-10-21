@@ -89,15 +89,25 @@ jobs:
       # The smoke needs a replica-set Mongo and a Redis the container can reach. On a Linux
       # runner a container cannot reach services published on the runner's 127.0.0.1, so all
       # three share one user-defined network and address each other by name.
+      # Mongo 7.0, not 8: every 8.x image refuses or crashes on Linux 6.19–7.0.13 (its vendored
+      # TCMalloc, SERVER-121912), and the ubuntu-24.04 runner moved to 7.0.0 on 2026-10-18. 7.0
+      # uses gperftools' tcmalloc and starts on any of them. The smoke is about the image, and
+      # the image talks to 7.0 as well as to 8.
       - name: Start Mongo and Redis on a private network
         run: |
           docker network create quillet-smoke
-          docker run -d --name ci-mongo --network quillet-smoke mongo:8 --replSet rs0 --bind_ip_all
+          docker run -d --name ci-mongo --network quillet-smoke mongo:7.0 --replSet rs0 --bind_ip_all
           docker run -d --name ci-redis --network quillet-smoke redis:7-alpine
           for _ in $(seq 1 60); do
             docker exec ci-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1 && break
             sleep 1
           done
+          # A Mongo that exited says why in its own log, and nowhere else.
+          if [ "$(docker inspect -f '{{.State.Running}}' ci-mongo)" != "true" ]; then
+            echo "::error::Mongo is not running. Its log:"
+            docker logs ci-mongo
+            exit 1
+          fi
           docker exec ci-mongo mongosh --quiet --eval \
             "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'ci-mongo:27017' }] })"
       - name: Build the image and run the smoke against it
