@@ -46,7 +46,13 @@ export function AppShell({ project, environments, env, children }: AppShellProps
           window then stretched the whole shell past it — the page scrolled,
           sidebar and all, which is exactly what `main`'s own scrolling is
           there to prevent. Capped at the window, the column is what shrinks
-          and `main` is what scrolls. */}
+          and `main` is what scrolls.
+
+          `relative` for the same reason, one level down: without it the
+          nearest positioned ancestor of anything absolute inside `main` is the
+          window, so it escapes `main`'s scrolling. A Radix Select's hidden
+          native `<select>` far down the Details column did exactly that and
+          stretched the page past the window at 1024 px. */}
       <div className="grid h-screen grid-cols-[280px_1fr] grid-rows-[minmax(0,1fr)]">
         <SkipLink />
         <Sidebar project={project} environments={environments} env={env} />
@@ -56,7 +62,7 @@ export function AppShell({ project, environments, env, children }: AppShellProps
             ref={content}
             id={CONTENT_ID}
             tabIndex={-1}
-            className="overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            className="relative overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
           >
             {children}
           </main>
