@@ -1118,7 +1118,7 @@ export class ImportsService {
           $or: [{ state: 'staging' }, abandonedClaim(now)],
         },
         { $set: { state: 'committing', committingSince: now } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec()
   }

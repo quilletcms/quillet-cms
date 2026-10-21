@@ -220,7 +220,7 @@ export class DeliveryRunner {
           },
           ...(!delivered && !isPing ? { $inc: { consecutiveFailures: 1 } } : {}),
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec()
 
