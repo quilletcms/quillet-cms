@@ -187,11 +187,18 @@ test('a page is made from Content, offered only page components, and opens with 
 
   const key = dialog.getByLabel('Key')
   await key.fill('pages/about')
+  // The button arms only once the key is checked, and fades from its
+  // disabled look as it does. Under load the check can land after a first
+  // settle, and axe then reads the colour halfway through the fade — so
+  // wait for it armed, then for the fade to end.
+  const create = dialog.getByRole('button', { name: 'Create instance' })
+  await expect(create).toBeEnabled()
+  await expect(create).not.toHaveAttribute('aria-disabled', 'true')
   await settle(dialog)
   await axeIsClean(page)
   await expectToFit(page)
 
-  await dialog.getByRole('button', { name: 'Create instance' }).click()
+  await create.click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/pages/about`))
 
   // Open by default: a page's own editor, not the ordinary one that offers
