@@ -36,7 +36,7 @@ Then the values — this is the whole minimal file:
 # values.yaml
 image:
   repository: registry.digitalocean.com/acme/quillet
-  tag: '1.0.0'
+  tag: '1.1.0'
 ingress:
   enabled: true
   host: cms.example.com

@@ -7,6 +7,49 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-10-21
+
+A redesigned dashboard, and a preview for every file in Media.
+
+### Added
+
+- A file preview in Media: a Preview button on every tile and list row, and the picture in a
+  file's details, open a large dialog with the full image, the PDF, the video or audio player,
+  or the first 200 KB of a text file, with Open in new tab and Download.
+- Quick open: "Search content" in the header, or ⌘K / Ctrl K, finds a document or a section.
+- A status filter (Any, Published, Changed, Draft) and a Sort by select on the content index;
+  every earlier `?sort=` address still works.
+- `AUTH_GOOGLE_ALLOWED_DOMAINS=*` admits any Google account, for instances that want Google
+  sign-in without a Workspace restriction.
+- A project says when it is ready after it is created, and where to start.
+
+### Changed
+
+- The dashboard has one shell. A header holds the project switcher, the environment, search,
+  the theme and an account menu; the sections are tabs; a left panel appears only where it
+  helps (the content tree, Media's folders, the Settings sections), and becomes a sheet below
+  1024 px. The editor, the component builder and version mode share one page bar with the
+  status, the locale, History, Preview, Save and Publish.
+- Every index page has a page header, and its list is a table card that stacks into rows on a
+  phone. The brand violet marks the one action on each screen that moves work forward.
+- The sign-in, create-account and create-project pages are redesigned; create-project is a page
+  of settings rows with a slug that follows the name.
+- "Preview on website" is now Preview › On website in the editor, beside Content preview.
+- Settings are pages in the panel: Project as settings rows with one Save changes, and Search
+  saving the moment it changes.
+- The container image is built and smoke-tested only for a release, not on every pull request.
+
+### Fixed
+
+- Minting the first personal access token from Account's empty state no longer loses the
+  one-time secret.
+- Choosing the current project in the project switcher no longer drops the environment.
+- The locale and reference pickers' lists stay in view near the bottom of a short window.
+- Images a browser cannot draw (TIFF, HEIC) show their type's icon instead of a broken picture.
+- Content positioned inside the page no longer makes the whole shell scroll at 1024 px.
+- The API asks Mongoose for the updated document with `returnDocument: 'after'`, so the dev
+  server no longer prints a deprecation warning on every webhook poll.
+
 ## [1.0.0] - 2026-10-19
 
 The first public release.
