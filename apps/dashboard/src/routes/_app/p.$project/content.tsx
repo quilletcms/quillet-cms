@@ -2,7 +2,7 @@ import { createFileRoute, getRouteApi, Outlet, useMatch } from '@tanstack/react-
 import { z } from 'zod'
 import { ContentSections } from '@/components/docs/content-sections'
 import { SidebarSlot } from '@/components/shell/slots'
-import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
 import type { Crumb } from '@/components/shell/breadcrumb'
 import { folderOf, isValidPrefix } from '@/lib/key'
 import { leafName, prefixSegments } from '@/lib/tree'
@@ -84,7 +84,7 @@ function DocumentsLayout() {
   const prefix = urlPrefix ?? (openDocumentKey === undefined ? '' : folderOf(openDocumentKey))
 
   // One caller for the whole tree, as the shell requires — and only what comes
-  // after the project, because the top bar always draws the project itself.
+  // after the project, because the page bar always draws the project itself.
   // The open document is the last crumb and carries no link: it is the page
   // being looked at, and the shell draws the final crumb as plain text.
   const folders: Crumb[] = prefixSegments(prefix).map((segment) => ({
@@ -98,6 +98,7 @@ function DocumentsLayout() {
   useBreadcrumb(
     openDocumentKey === undefined ? folders : [...folders, { label: leafName(openDocumentKey) }],
   )
+  useShellPanel('Content')
 
   return (
     <>

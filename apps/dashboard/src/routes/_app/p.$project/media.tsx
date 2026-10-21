@@ -19,7 +19,7 @@ import { useMoveInto } from '@/components/media/use-move-into'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { type AssetVisibility } from '@/components/media/visibility-toggle'
 import { SidebarSlot } from '@/components/shell/slots'
-import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
@@ -158,6 +158,7 @@ function MediaPage() {
   )
 
   useBreadcrumb([{ label: 'Media' }])
+  useShellPanel('Media')
 
   const filtered = deferredQ !== '' || type !== 'all' || shown !== 'all'
   // A folder is open — the listing is narrowed the way the search box narrows
@@ -207,9 +208,9 @@ function MediaPage() {
   }
 
   return (
-    // `min-h-full` is 100% of the scrolling `main`'s content box, which is
-    // exactly what fits inside its padding — so it never adds a scrollbar of
-    // its own.
+    // `min-h-full` is 100% of the page area's content box inside `main`,
+    // which is exactly what fits inside its padding — so it never adds a
+    // scrollbar of its own.
     <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

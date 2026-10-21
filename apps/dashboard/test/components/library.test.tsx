@@ -225,7 +225,7 @@ describe('the components page', () => {
     )
   })
 
-  it('marks Components as the page being looked at, and says so in the breadcrumb', async () => {
+  it('marks Components as the page being looked at, and names the tab after it', async () => {
     await renderRoute(path)
     await screen.findByRole('table', { name: 'Components' })
 
@@ -235,7 +235,9 @@ describe('the components page', () => {
       'aria-current',
       'page',
     )
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Components')
+    // Its own heading says where it is, so no page bar repeats it (spec §3.4).
+    expect(document.title).toBe('Components · Acme · Quillet')
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
   })
 })
 

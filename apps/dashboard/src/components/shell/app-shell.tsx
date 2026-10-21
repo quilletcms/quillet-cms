@@ -1,12 +1,14 @@
 import { useRef, type ReactNode } from 'react'
+import { cn } from 'cn'
 import { useDocumentTitle } from '@/lib/use-document-title'
+import { PageBar } from './page-bar'
 import { ProjectHeader } from './project-header'
-import { Sidebar } from './sidebar'
+import { SectionTabs } from './section-tabs'
+import { ShellPanel, ShellPanelToggle } from './shell-panel'
 import { CONTENT_ID, SkipLink } from './skip-link'
 import { ShellSlotsProvider } from './slots'
-import { TopBar } from './top-bar'
 import { useRouteFocus } from './use-route-focus'
-import { useShellSlots } from './use-shell-slots'
+import { useShellChrome, useShellSlots } from './use-shell-slots'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -22,13 +24,14 @@ interface AppShellProps {
 
 /**
  * The frame every project page is drawn in: one header across the top for
- * the project, the environment and the person (spec §3.1), and under it a
- * sidebar, a top bar and the page itself in the space that is left.
+ * the project, the environment and the person (spec §3.1), the project's
+ * sections as tabs under it (§3.2), and under those the page, with a panel
+ * beside it only where the section has something to navigate by (§3.3).
  *
- * Only the content area scrolls. The header, the tree and the document's
- * actions are always where they were a moment ago, which is what makes them
- * findable — a person switching environments mid-edit should not have to go
- * looking for the switcher first.
+ * Only the content area scrolls. The header, the tabs, the tree and the
+ * document's actions are always where they were a moment ago, which is what
+ * makes them findable — a person switching environments mid-edit should not
+ * have to go looking for the switcher first.
  *
  * The `<main>` can take focus — `tabIndex={-1}`, so it is never a tab stop —
  * because two things put it there: the skip link, and a change of route. It
@@ -43,30 +46,29 @@ export function AppShell({ project, environments, env, children }: AppShellProps
   return (
     <ShellSlotsProvider>
       <ShellDocumentTitle project={project} />
-      {/* Both rows that can grow are `minmax(0, 1fr)` rather than the implicit
+      {/* The row that can grow is `minmax(0, 1fr)` rather than the implicit
           `auto`: an auto row grows to its content, and a Details column taller
           than the window then stretched the whole shell past it — the page
-          scrolled, sidebar and all, which is exactly what `main`'s own
-          scrolling is there to prevent. Capped at the window, the column is
-          what shrinks and `main` is what scrolls. The one column is capped
-          the same way, so the header is the window's width whatever the body
-          under it needs, and its project name is what gives way on a phone. */}
-      <div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[56px_minmax(0,1fr)]">
+          scrolled, panel and all, which is exactly what `main`'s own
+          scrolling is there to prevent. Capped at the window, the row is what
+          shrinks and `main` is what scrolls. The one column is capped the
+          same way, so the header and the tabs are the window's width whatever
+          the page under them needs. */}
+      <div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[56px_44px_minmax(0,1fr)]">
         <SkipLink />
         <ProjectHeader project={project} environments={environments} env={env} />
-        <div className="grid min-h-0 grid-cols-[280px_1fr] grid-rows-[minmax(0,1fr)]">
-          <Sidebar project={project} env={env} />
-          <div className="grid min-h-0 min-w-0 grid-rows-[56px_1fr]">
-            <TopBar project={project} />
-            <main
-              ref={content}
-              id={CONTENT_ID}
-              tabIndex={-1}
-              className="overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
-            >
-              {children}
-            </main>
-          </div>
+        <SectionTabs slug={project.slug} env={env} start={<ShellPanelToggle />} />
+        <div className="flex min-h-0 min-w-0">
+          <ShellPanel />
+          <main
+            ref={content}
+            id={CONTENT_ID}
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 flex-col overflow-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          >
+            <PageBar project={project} />
+            <PageArea>{children}</PageArea>
+          </main>
         </div>
       </div>
     </ShellSlotsProvider>
@@ -89,4 +91,21 @@ function ShellDocumentTitle({ project }: { project: ProjectView }) {
   const page = trail.at(-1)?.label
   useDocumentTitle(page ? `${page} · ${project.name}` : project.name)
   return null
+}
+
+/**
+ * The page under the page bar, padded as every page is.
+ *
+ * Two kinds of page, told apart by the bar. The pages that draw one — the
+ * editor, the builder, version mode — are workspaces that fit the window and
+ * scroll inside themselves (`h-full`), so their area is capped at what the bar
+ * leaves (`min-h-0`); without the cap, a long document would stretch it and
+ * the editor's own panes would never scroll. Every other page is a document
+ * that grows and lets `main` scroll it, and keeps its bottom padding at the
+ * end of a long one, which a capped area would leave behind under the
+ * overflow.
+ */
+function PageArea({ children }: { children: ReactNode }) {
+  const { actionFillers } = useShellChrome()
+  return <div className={cn('flex-1 p-6', actionFillers > 0 && 'min-h-0')}>{children}</div>
 }

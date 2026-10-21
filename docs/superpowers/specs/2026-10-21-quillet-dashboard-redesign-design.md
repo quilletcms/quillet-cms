@@ -87,7 +87,7 @@ Index pages (content index, Media, Components, Promote, the settings pages, Proj
 
 ### 3.6 Narrow widths
 
-- **Below 1024 px:** the left panel collapses behind a "Show tree" / "Show folders" / "Show settings" button at the start of the section tabs, and opens as a sheet over the page (`ui/sheet.tsx`). The tabs row scrolls horizontally if it does not fit, never the page.
+- **Below 1024 px:** the left panel collapses behind a button at the start of the section tabs, named after the panel's title ("Show Content", "Show Media", "Show Settings"), and opens as a sheet over the page (`ui/sheet.tsx`); at exactly 1024 px it is still beside the page. **(ruling)** The sheet closes when the page changes under it (opening a document from the tree), and focus goes to the page as after any other change of page; opening a folder is the same page, so the sheet stays open to go on browsing. The tabs row scrolls horizontally if it does not fit, never the page.
 - **Below 640 px:** the header keeps the mark, the project switcher (name truncated), the theme toggle and the account menu; the environment switcher and quick open move into the account menu's top section. **(ruling)** The theme toggle stays because nothing else offers the theme: hiding it would take the choice away from a phone rather than move it. In the menu the environments are radio items under an "Environment" label rather than the select itself, since a menu holds only items. Index-page tables become stacked rows (title, then the key, status and date on one muted line).
 - No page scrolls sideways at 390 px. This fixes the existing overflow.
 

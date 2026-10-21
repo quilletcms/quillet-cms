@@ -291,10 +291,18 @@ describe('the document tree', () => {
     expect(sidebar.getAllByRole('button', { name: copy.tryAgain }).length).toBeGreaterThan(0)
   })
 
+  // The index draws no page bar (spec §3.4's ruling), so there the folder in
+  // view names the tab; the crumbs are drawn over a document open in it.
   it('names where you are, one crumb per folder', async () => {
     await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
+    await waitFor(() => expect(document.title).toBe('guides · Acme · Quillet'))
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+  })
+
+  it('draws the folders as crumbs over a document open in them', async () => {
+    await renderRoute('/p/acme/content/docs/guides/setup')
     const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides$/)
+    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides\s*\/\s*setup$/)
     expect(within(breadcrumb).getByRole('link', { name: 'docs' })).toHaveAttribute(
       'href',
       '/p/acme/content?prefix=docs%2F',
