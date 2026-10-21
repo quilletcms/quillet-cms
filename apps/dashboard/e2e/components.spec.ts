@@ -398,6 +398,11 @@ async function newComponent(page: Page, slug: string, name: string): Promise<voi
   // `8414c5a`, and "Save" matches those by substring.
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/${name}`))
+  // The saved component's own builder, and not the new-component screen it
+  // replaces: both draw a Title box and Add field, and under load a title
+  // typed into the one on its way out was lost with it. Only a saved
+  // component has a status to show.
+  await expectStatus(page, 'Draft')
   // The Add field button rather than the list it fills: a component with no
   // fields draws an `<ol>` with nothing in it, and a box with no height is not
   // something Playwright — or anybody — can see.
