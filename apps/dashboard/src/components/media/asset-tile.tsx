@@ -142,7 +142,7 @@ interface AssetTileProps {
   /** Whether this tile can be picked up and dropped into a folder. */
   draggable?: boolean
   /** Opens the file at full size; absent, the tile has no Preview button. */
-  onPreview?: (asset: AssetView) => void
+  onPreview?: (asset: AssetView, opener?: HTMLElement) => void
 }
 
 /**
@@ -163,7 +163,15 @@ export function AssetTile({ asset, onOpen, draggable = false, onPreview }: Asset
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
-      className={cn(TILE_BUTTON, draggable && source.active && 'opacity-50')}
+      // The tint again from the wrapper's group, for while the pointer is on
+      // the Preview button beside it: that button is a sibling, so hovering it
+      // is not hovering this, and the card the pointer is plainly on would
+      // otherwise go dark under it. Inert without a wrapper.
+      className={cn(
+        TILE_BUTTON,
+        'group-hover/file:border-ring/40 group-hover/file:bg-muted/50',
+        draggable && source.active && 'opacity-50',
+      )}
       {...(draggable ? source.props : {})}
     >
       {/* The thumb's shape without its rounding: the card's own corners
@@ -191,6 +199,7 @@ export function AssetTile({ asset, onOpen, draggable = false, onPreview }: Asset
     // the tile it would be a button in a button. The box it sits in has the
     // picture's shape and lets every pointer through but the button's own, so
     // a click or a drag anywhere else on the picture is still the tile's.
+    // Bottom right, clear of the private badge in the top right.
     <div className="group/file relative">
       {tile}
       <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">

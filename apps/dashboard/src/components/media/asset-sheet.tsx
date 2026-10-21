@@ -28,7 +28,7 @@ interface AssetSheetProps {
   defaultEnv: string
   onOpenChange: (open: boolean) => void
   /** Opens the file at full size, over the sheet and without closing it. */
-  onPreview?: (asset: AssetView) => void
+  onPreview?: (asset: AssetView, opener?: HTMLElement) => void
 }
 
 /**
@@ -85,7 +85,7 @@ function AssetSheetBody({
   asset: AssetView
   defaultEnv: string
   onDeleted: () => void
-  onPreview?: (asset: AssetView) => void
+  onPreview?: (asset: AssetView, opener?: HTMLElement) => void
 }) {
   // The tile's copy at once, the fetched one when it lands — so the sheet
   // opens full rather than on a skeleton, and an alt text saved a moment ago
@@ -139,7 +139,10 @@ function AssetSheetBody({
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
         {/* The fetched copy, so the full-size view reads an alt text saved a
             moment ago, as this preview does. */}
-        <AssetPreview asset={asset} onOpen={onPreview ? () => onPreview(asset) : undefined} />
+        <AssetPreview
+          asset={asset}
+          onOpen={onPreview ? (opener) => onPreview(asset, opener) : undefined}
+        />
 
         <AssetDetailsForm slug={slug} asset={asset} />
 

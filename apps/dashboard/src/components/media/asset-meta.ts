@@ -35,6 +35,54 @@ export function hasPicture(asset: AssetView): boolean {
 }
 
 /**
+ * Image types the API will store when a deployment allows them, but that most
+ * browsers cannot draw: Chrome and Firefox have no TIFF decoder, and HEIC is
+ * Safari's alone. The API makes no variants of them either (`image-probe.ts`
+ * makes them from JPEG, PNG, WebP, AVIF and GIF only), so there is no drawable
+ * copy to fall back on — an `<img>` of one is a broken picture.
+ */
+const UNDRAWABLE = new Set(['image/tiff', 'image/heic', 'image/heif'])
+
+/** The `application/*` types that are text under another name. */
+const TEXT_TYPES = new Set([
+  'application/json',
+  'application/xml',
+  'application/javascript',
+  'application/x-yaml',
+  'application/yaml',
+])
+
+/**
+ * Whether a file is text a person could read in a `<pre>`: anything `text/*`
+ * (Markdown and CSV among them), and the structured formats filed under
+ * `application/` — JSON, XML, JavaScript, YAML, and the `+json` and `+xml`
+ * dialects. Not an SVG, which is XML too, but a picture first.
+ */
+function isTextLike(mime: string): boolean {
+  const type = mime.split(';')[0].trim().toLowerCase()
+  if (type.startsWith('text/')) return true
+  if (type.startsWith('image/')) return false
+  return TEXT_TYPES.has(type) || type.endsWith('+json') || type.endsWith('+xml')
+}
+
+/** How a file is shown at full size, or `none` for a type nothing here can show. */
+export type PreviewKind = 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'none'
+
+/**
+ * Which element a file is drawn in. One answer for the sheet and the
+ * full-size dialog, so the sheet never offers to open a preview the dialog
+ * then cannot draw, and the two never disagree about the same file.
+ */
+export function previewKind(asset: Pick<AssetView, 'mime'>): PreviewKind {
+  const { mime } = asset
+  if (mime.startsWith('image/')) return UNDRAWABLE.has(mime) ? 'none' : 'image'
+  if (mime === 'application/pdf') return 'pdf'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
+  return isTextLike(mime) ? 'text' : 'none'
+}
+
+/**
  * Why a filtered listing is empty, given which filters are set (spec §9.1).
  *
  * Shared by the Media page and the picker: both empty for the same reasons and

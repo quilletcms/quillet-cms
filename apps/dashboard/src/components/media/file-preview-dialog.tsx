@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { Download, ExternalLink } from 'lucide-react'
-import { variantUrl, type AssetView } from '@/api/hooks/assets'
+import type { AssetView } from '@/api/hooks/assets'
 import { qk } from '@/api/keys'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,56 +13,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatBytes } from '@/lib/format-bytes'
+import { previewKind } from './asset-meta'
 import { AssetThumb } from './asset-tile'
 
 /**
  * How much of a text file the dialog reads. A log or a data export can be
  * megabytes, and a `<pre>` holding all of it costs the tab more than anybody
  * glancing at a file gains — the head says what the file is, and the rest is
- * one click away in a new tab.
+ * a download away.
  */
 const TEXT_CAP = 200 * 1024
-
-/**
- * Image types the API stores and makes variants of but most browsers will not
- * draw: Chrome and Firefox have no TIFF decoder, and HEIC is Safari's alone.
- * Their variants are WebP or JPEG, which everything draws.
- */
-const UNDRAWABLE = new Set(['image/tiff', 'image/heic', 'image/heif'])
-
-/** The `application/*` types that are text under another name. */
-const TEXT_TYPES = new Set([
-  'application/json',
-  'application/xml',
-  'application/javascript',
-  'application/x-yaml',
-  'application/yaml',
-])
-
-/**
- * Whether a file is text a person could read in a `<pre>`: anything `text/*`
- * (Markdown and CSV among them), and the structured formats filed under
- * `application/` — JSON, XML, JavaScript, YAML, and the `+json` and `+xml`
- * dialects. Not an SVG, which is XML too, but a picture first.
- */
-function isTextLike(mime: string): boolean {
-  const type = mime.split(';')[0].trim().toLowerCase()
-  if (type.startsWith('text/')) return true
-  if (type.startsWith('image/')) return false
-  return TEXT_TYPES.has(type) || type.endsWith('+json') || type.endsWith('+xml')
-}
-
-/**
- * The picture's address: the original, so the dialog shows the file itself
- * rather than the sheet's 960 WebP — except for a type no browser draws, where
- * the largest variant is the closest thing to the file a browser can show.
- */
-function pictureUrl(asset: AssetView): string {
-  if (!UNDRAWABLE.has(asset.mime)) return asset.url
-  const formats = asset.variants?.formats ?? []
-  const format = formats.includes('webp') ? 'webp' : formats[0]
-  return format ? variantUrl(asset, Number.POSITIVE_INFINITY, format) : asset.url
-}
 
 /** What `readHead` hands back: the text, and whether there was more of it. */
 interface Head {
@@ -115,6 +75,13 @@ async function readHead(url: string, signal: AbortSignal): Promise<Head> {
 interface FilePreviewDialogProps {
   /** The file being looked at, or `null` for a closed dialog. */
   asset: AssetView | null
+  /**
+   * The control that opened it, which gets focus back on the way out. Handed
+   * over by the caller from the click's `currentTarget` rather than read off
+   * `document.activeElement`: Safari, and Firefox on macOS, do not focus a
+   * button that is clicked, so there the active element is the page's body.
+   */
+  opener?: HTMLElement | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -131,15 +98,19 @@ interface FilePreviewDialogProps {
  * Both links use the file's own `url`, which for a private file is already
  * signed — so a private file opens and downloads exactly as a public one does.
  */
-export function FilePreviewDialog({ asset: opened, onOpenChange }: FilePreviewDialogProps) {
+export function FilePreviewDialog({
+  asset: opened,
+  opener: given = null,
+  onOpenChange,
+}: FilePreviewDialogProps) {
   // Held while the dialog closes, for the reason `AssetSheet` holds its file:
   // a frame whose contents went first fades out empty.
   const [held, setHeld] = useState(opened)
   if (opened !== null && opened !== held) setHeld(opened)
   const asset = opened ?? held
-  // Whatever had focus when the dialog opened. Radix gives focus back to a
-  // `DialogTrigger`, and this dialog has none — a tile, a row and the sheet
-  // all open it — so without this, closing it left focus on the page's body.
+  // Where focus goes back to. Radix gives it back to a `DialogTrigger`, and
+  // this dialog has none — a tile, a row and the sheet all open it — so
+  // without this, closing it left focus on the page's body.
   const opener = useRef<HTMLElement | null>(null)
 
   return (
@@ -151,9 +122,19 @@ export function FilePreviewDialog({ asset: opened, onOpenChange }: FilePreviewDi
           // where a margin is room the file could have had.
           className="h-dvh max-h-dvh w-full max-w-full rounded-none sm:h-[90vh] sm:max-h-[90vh] sm:w-[95vw] sm:max-w-6xl sm:rounded-xl"
           bodyClassName="flex flex-1 flex-col"
-          onOpenAutoFocus={() => {
+          onOpenAutoFocus={(event) => {
             opener.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null
+              given ??
+              (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+            // Close rather than the first link: Radix would land on "Open in
+            // new tab", one Enter away from a new tab nobody asked for, and a
+            // screen reader would start on a link instead of in the dialog.
+            event.preventDefault()
+            const close =
+              event.currentTarget instanceof HTMLElement
+                ? event.currentTarget.querySelector<HTMLElement>('[data-slot="dialog-close"]')
+                : null
+            close?.focus()
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
@@ -208,60 +189,106 @@ const STAGE =
   'flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-lg bg-muted'
 
 /**
- * The file itself, in the element made for its kind — the same choices
- * `AssetPreview` makes in the sheet, at the size of the window instead of a
- * strip above a form, and with text read rather than given up on.
+ * What the dialog says when the file did not arrive — a signed address that
+ * expired, a network that dropped, an origin that refused the read — rather
+ * than a broken-image icon or a player that never starts. The file itself is
+ * probably fine, so the sentence after it names the way that still reaches it.
  */
-function PreviewBody({ asset }: { asset: AssetView }) {
-  const label = `Preview of ${asset.name}`
-  if (asset.mime.startsWith('image/')) {
-    return (
-      <div className={STAGE}>
-        <img
-          src={pictureUrl(asset)}
-          alt={asset.alt || label}
-          className="size-full object-contain"
-        />
-      </div>
-    )
-  }
-  if (asset.mime === 'application/pdf') {
-    return (
-      <div className={STAGE}>
-        <object data={asset.url} type="application/pdf" aria-label={label} className="size-full">
-          {/* The sheet's fallback, pointed at what this dialog has instead of
-              a URL printed under it. */}
-          <p className="p-3 text-sm text-on-muted">Use Open in new tab to read it.</p>
-        </object>
-      </div>
-    )
-  }
-  if (asset.mime.startsWith('video/')) {
-    return (
-      <div className={cn(STAGE, 'bg-black')}>
-        <video src={asset.url} controls aria-label={label} className="size-full" />
-      </div>
-    )
-  }
-  if (asset.mime.startsWith('audio/')) {
-    return (
-      <div className={cn(STAGE, 'px-4')}>
-        <audio src={asset.url} controls aria-label={label} className="w-full max-w-xl" />
-      </div>
-    )
-  }
-  if (isTextLike(asset.mime)) return <TextPreview asset={asset} />
+function LoadFailure({ hint }: { hint: string }) {
   return (
-    <div className={STAGE}>
-      <div className="size-24">
-        <AssetThumb asset={asset} />
-      </div>
-      {/* On `bg-muted`: the token rather than `text-muted-foreground`, as in
-          the sheet and on the tile. */}
-      <p className="text-sm text-on-muted">No preview for this type.</p>
-      <DownloadLink asset={asset} />
+    <div className={cn(STAGE, 'px-4 text-center')}>
+      <p role="alert" className="text-sm font-medium">
+        This file could not be loaded here.
+      </p>
+      <p className="text-sm text-on-muted">{hint}</p>
     </div>
   )
+}
+
+/**
+ * For a picture or a player, which delivery serves inline: a new tab is the
+ * browser trying again on its own, and the download is the bytes regardless.
+ */
+const INLINE_HINT = 'Try Open in new tab, or Download it.'
+
+/**
+ * For text, which delivery serves as an attachment (`asset-headers.ts`), so a
+ * new tab would only download it too — Download is the honest name for that.
+ */
+const TEXT_HINT = 'Use Download to save it and read it on your computer.'
+
+/**
+ * The file itself, in the element made for its kind — the same choices
+ * `AssetPreview` makes in the sheet (`previewKind`), at the size of the
+ * window instead of a strip above a form, and with text read rather than
+ * given up on.
+ *
+ * A picture or a player that fails to load says so (`onError`) rather than
+ * leaving a broken image or a dead player on the stage.
+ */
+function PreviewBody({ asset }: { asset: AssetView }) {
+  const [failed, setFailed] = useState(false)
+  const label = `Preview of ${asset.name}`
+  const kind = previewKind(asset)
+  if (failed) return <LoadFailure hint={INLINE_HINT} />
+  const fail = () => setFailed(true)
+  switch (kind) {
+    case 'image':
+      return (
+        <div className={STAGE}>
+          {/* The original rather than the sheet's 960 WebP: this is where a
+              file is seen at its own size. */}
+          <img
+            src={asset.url}
+            alt={asset.alt || label}
+            onError={fail}
+            className="size-full object-contain"
+          />
+        </div>
+      )
+    case 'pdf':
+      return (
+        <div className={STAGE}>
+          <object data={asset.url} type="application/pdf" aria-label={label} className="size-full">
+            {/* The sheet's fallback, pointed at what this dialog has instead
+                of a URL printed under it. */}
+            <p className="p-3 text-sm text-on-muted">Use Open in new tab to read it.</p>
+          </object>
+        </div>
+      )
+    case 'video':
+      return (
+        <div className={cn(STAGE, 'bg-black')}>
+          <video src={asset.url} controls aria-label={label} onError={fail} className="size-full" />
+        </div>
+      )
+    case 'audio':
+      return (
+        <div className={cn(STAGE, 'px-4')}>
+          <audio
+            src={asset.url}
+            controls
+            aria-label={label}
+            onError={fail}
+            className="w-full max-w-xl"
+          />
+        </div>
+      )
+    case 'text':
+      return <TextPreview asset={asset} />
+    case 'none':
+      return (
+        <div className={STAGE}>
+          <div className="size-24">
+            <AssetThumb asset={asset} />
+          </div>
+          {/* On `bg-muted`: the token rather than `text-muted-foreground`, as
+              in the sheet and on the tile. */}
+          <p className="text-sm text-on-muted">No preview for this type.</p>
+          <DownloadLink asset={asset} />
+        </div>
+      )
+  }
 }
 
 /**
@@ -273,8 +300,8 @@ function PreviewBody({ asset }: { asset: AssetView }) {
  *
  * A failure is said in a sentence rather than as an error screen — the file
  * is fine, it is the fetch that is not (a delivery origin that sends no CORS
- * headers, a signed address that expired) — and the header's Open in new tab
- * is still the way to it.
+ * headers, a signed address that expired) — and Download is still the way to
+ * it.
  */
 function TextPreview({ asset }: { asset: AssetView }) {
   const head = useQuery({
@@ -292,16 +319,7 @@ function TextPreview({ asset }: { asset: AssetView }) {
       </div>
     )
   }
-  if (head.isError) {
-    return (
-      <div className={cn(STAGE, 'px-4 text-center')}>
-        <p role="alert" className="text-sm font-medium">
-          This file could not be loaded here.
-        </p>
-        <p className="text-sm text-on-muted">Use Open in new tab to read it in the browser.</p>
-      </div>
-    )
-  }
+  if (head.isError) return <LoadFailure hint={TEXT_HINT} />
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* A tab stop because it scrolls: a region only a mouse wheel can move

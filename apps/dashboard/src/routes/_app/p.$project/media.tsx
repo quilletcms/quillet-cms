@@ -149,6 +149,16 @@ function MediaPage() {
   // address, unlike the sheet: a look at a file is not somewhere to send
   // anybody, and the one dialog serves the tiles, the rows and the sheet.
   const [previewing, setPreviewing] = useState<AssetView | null>(null)
+  // The button that opened it, for focus to go back to — kept beside the file
+  // rather than read off `document.activeElement`, which Safari and Firefox
+  // never move to a clicked button.
+  const [previewOpener, setPreviewOpener] = useState<HTMLElement | null>(null)
+
+  /** Opens a file at full size, remembering what to give focus back to. */
+  const openPreview = (asset: AssetView, opener?: HTMLElement) => {
+    setPreviewOpener(opener ?? null)
+    setPreviewing(asset)
+  }
 
   const searchRef = useRef<HTMLInputElement>(null)
   // The folder a pending upload would land in, or `null` for no dialog. Only a
@@ -210,7 +220,7 @@ function MediaPage() {
   const listProps: AssetListProps = {
     assets: assets.items,
     onOpen: openSheet,
-    onPreview: setPreviewing,
+    onPreview: openPreview,
     hasNextPage: assets.hasNextPage,
     isFetchingNextPage: assets.isFetchingNextPage,
     onLoadMore: assets.fetchNextPage,
@@ -426,7 +436,7 @@ function MediaPage() {
         onOpenChange={(next) => {
           if (!next) closeSheet()
         }}
-        onPreview={setPreviewing}
+        onPreview={openPreview}
       />
 
       {/* Beside the sheet rather than inside it: the sheet keeps its file and
@@ -434,6 +444,7 @@ function MediaPage() {
           closes. */}
       <FilePreviewDialog
         asset={previewing}
+        opener={previewOpener}
         onOpenChange={(next) => {
           if (!next) setPreviewing(null)
         }}

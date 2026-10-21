@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { fx, type StoredAsset } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
 import { server } from '../msw/server'
@@ -52,19 +52,29 @@ describe('the file preview dialog', () => {
     expect(within(dialog).getByRole('img', { name: 'A single dark pixel' })).toBeInTheDocument()
   })
 
-  it('asks for the largest variant of an image no browser draws', () => {
-    const tiff = stored({
-      name: 'scan.tiff',
-      mime: 'image/tiff',
-      width: 3000,
-      height: 2000,
-      variants: { widths: [320, 1280, 2560], formats: ['webp', 'jpeg'] },
-    })
+  it('offers the download for an image no browser draws, rather than a broken picture', () => {
+    // The API makes no variants of a TIFF (`image-probe.ts` takes JPEG, PNG,
+    // WebP, AVIF and GIF only), so there is nothing drawable to fall back on.
+    const tiff = stored({ name: 'scan.tiff', mime: 'image/tiff', variants: null })
     const dialog = open(tiff)
-    expect(within(dialog).getByRole('img', { name: 'Preview of scan.tiff' })).toHaveAttribute(
-      'src',
-      `${tiff.url}?w=2560&f=webp`,
+    expect(within(dialog).queryByRole('img')).toBeNull()
+    const stage = within(dialog).getByText('No preview for this type.').parentElement!
+    expect(within(stage).getByRole('link', { name: 'Download' })).toHaveAttribute('download')
+  })
+
+  it('says so when the picture does not load, and names the ways that still work', () => {
+    const dialog = open(state.assets[0])
+    fireEvent.error(within(dialog).getByRole('img', { name: 'Preview of dot.png' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'This file could not be loaded here.',
     )
+    expect(within(dialog).getByText('Try Open in new tab, or Download it.')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('img')).toBeNull()
+  })
+
+  it('starts on Close rather than on the first link', () => {
+    const dialog = open(state.assets[0])
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
   })
 
   it('draws a PDF in its own element, with a way out for a browser that cannot', () => {
@@ -128,7 +138,69 @@ describe('the file preview dialog', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'This file could not be loaded here.',
     )
-    expect(within(dialog).getByText(/Open in new tab/, { selector: 'p' })).toBeInTheDocument()
+    // Delivery serves text as an attachment, so a new tab would only download
+    // it as well: the sentence names Download.
+    expect(
+      within(dialog).getByText('Use Download to save it and read it on your computer.'),
+    ).toBeInTheDocument()
+  })
+
+  it('says so when the address answers with a refusal', async () => {
+    const txt = stored({ name: 'notes.txt', mime: 'text/plain' })
+    server.use(http.get(BYTES, () => new HttpResponse('Forbidden', { status: 403 })))
+    const dialog = open(txt)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This file could not be loaded here.',
+    )
+    expect(within(dialog).queryByText('Forbidden')).toBeNull()
+  })
+
+  it('stops reading once it has 200 KB, rather than downloading the rest and cutting it', async () => {
+    // A 10 MB body handed over one 16 KB chunk at a time, on demand, so what
+    // the source was asked for is what the dialog read. msw hands the page a
+    // copy of the body, so the dialog's cancel is seen on its own reader
+    // rather than on this stream.
+    const CHUNK = 16 * 1024
+    const TOTAL = 10 * 1024 * 1024
+    let pulled = 0
+    const cancel = vi.spyOn(ReadableStreamDefaultReader.prototype, 'cancel')
+    const huge = stored({ name: 'huge.log', mime: 'text/plain', size: TOTAL })
+    server.use(
+      http.get(BYTES, () => {
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (pulled >= TOTAL) return controller.close()
+            pulled += CHUNK
+            controller.enqueue(new Uint8Array(CHUNK).fill(0x61))
+          },
+        })
+        return new HttpResponse(body, { headers: { 'content-type': 'text/plain' } })
+      }),
+    )
+    const dialog = open(huge)
+    expect(
+      await within(dialog).findByText('Showing the first 200 KB of 10 MB.'),
+    ).toBeInTheDocument()
+    expect(cancel).toHaveBeenCalled()
+    // The cap and the chunk that crossed it, give or take what the streams
+    // between buffer — and nowhere near the 10 MB a whole download would be.
+    expect(pulled).toBeLessThan(512 * 1024)
+  })
+
+  it('abandons the read when the dialog closes before it lands', async () => {
+    const txt = stored({ name: 'slow.txt', mime: 'text/plain' })
+    let signal: AbortSignal | undefined
+    server.use(
+      http.get(BYTES, async ({ request }) => {
+        signal = request.signal
+        await delay('infinite')
+      }),
+    )
+    const view = renderWithProviders(<FilePreviewDialog asset={txt} onOpenChange={() => {}} />)
+    await waitFor(() => expect(signal).toBeDefined())
+    expect(signal!.aborted).toBe(false)
+    view.rerender(<FilePreviewDialog asset={null} onOpenChange={() => {}} />)
+    await waitFor(() => expect(signal!.aborted).toBe(true))
   })
 
   it('draws the type for anything else, and offers the download', () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { assetId, fx } from '../msw/fixtures'
@@ -615,6 +615,19 @@ describe('previewing a file', () => {
     expect(within(files()).getByRole('button', { name: 'Preview dot.png' })).toHaveFocus()
   })
 
+  it('gives focus back to the button even where a click never focused it', async () => {
+    // Safari, and Firefox on macOS, leave focus where it was when a button is
+    // clicked; `fireEvent.click` does the same, where `userEvent` would focus.
+    await openMedia()
+    const button = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    fireEvent.click(button)
+    expect(button).not.toHaveFocus()
+    await previewOf('dot.png')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(button).toHaveFocus()
+  })
+
   it("keeps the tile's own click opening the details", async () => {
     const { router } = await openMedia()
     await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
@@ -660,6 +673,50 @@ describe('previewing a file', () => {
     expect(screen.getByRole('dialog', { name: 'dot.png' })).toBe(sheet)
     expect(within(sheet).getByRole('button', { name: 'Open preview of dot.png' })).toHaveFocus()
     expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) }))
+  })
+
+  it("keeps the sheet's PDF viewer usable, with its own Preview button beside it", async () => {
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'note.pdf' }))
+    const sheet = await screen.findByRole('dialog', { name: 'note.pdf' })
+    const viewer = sheet.querySelector<HTMLElement>('object[type="application/pdf"]')!
+    const button = within(sheet).getByRole('button', { name: 'Open preview of note.pdf' })
+    // Beside the viewer, not laid over it: nothing covers the PDF's own
+    // scrolling and zoom.
+    expect(button).not.toContainElement(viewer)
+    expect(viewer.parentElement!.querySelector('button')).toBeNull()
+    await userEvent.click(button)
+    await previewOf('note.pdf')
+  })
+
+  it('offers no full-size view in the sheet for a type nothing can show', async () => {
+    state.assets.push(
+      fx.storedAsset({
+        name: 'brand.woff2',
+        mime: 'font/woff2',
+        width: null,
+        height: null,
+        variants: null,
+      }),
+    )
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'brand.woff2' }))
+    const sheet = await screen.findByRole('dialog', { name: 'brand.woff2' })
+    expect(within(sheet).getByText('No preview for this type.')).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: /^Open preview/ })).toBeNull()
+  })
+
+  it('keeps the tile lit while the pointer is on its Preview button, and draws that as a solid chip', async () => {
+    await openMedia()
+    const tile = within(files()).getByRole('button', { name: 'dot.png' })
+    const chip = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    // jsdom has no :hover, so the classes are the assertion: the tint is
+    // driven from the wrapper both buttons share, not from the tile alone.
+    expect(tile.parentElement).toHaveClass('group/file')
+    expect(tile).toHaveClass('group-hover/file:bg-muted/50', 'group-hover/file:border-ring/40')
+    expect(chip).toHaveClass('bg-background/90', 'border', 'shadow-sm', 'rounded-md')
+    // Bottom right of the picture, clear of the private badge's top right.
+    expect(chip).toHaveClass('right-2', 'bottom-2')
   })
 
   it('keeps the players in the sheet usable, with their own Preview button beside them', async () => {

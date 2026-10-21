@@ -10,9 +10,10 @@ export interface AssetListProps {
   /**
    * Opens a file at full size (`FilePreviewDialog`), beside `onOpen` rather
    * than instead of it: the details and the look are two different things to
-   * want, and both layouts offer both.
+   * want, and both layouts offer both. `opener` is the button pressed, for
+   * the dialog to give focus back to.
    */
-  onPreview?: (asset: AssetView) => void
+  onPreview?: (asset: AssetView, opener?: HTMLElement) => void
   hasNextPage: boolean
   isFetchingNextPage: boolean
   onLoadMore: () => void
