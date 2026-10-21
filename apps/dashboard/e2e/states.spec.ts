@@ -61,7 +61,7 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
  */
 async function expectErrorState(page: Page, within?: Locator): Promise<void> {
   const scope = within ?? page
-  // The first of them: the sidebar's three sections each own their query, so a
+  // The first of them: the content panel's sections each own their query, so a
   // listing that failed is reported once per section rather than once.
   const alert = scope.getByRole('alert').first()
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
@@ -101,8 +101,11 @@ test.describe('the project list', () => {
 
   test('populated', async ({ page, seed }) => {
     await page.goto('/')
-    await expect(page.getByRole('link', { name: /^Demo/ })).toBeVisible()
-    await expect(page.getByRole('link', { name: new RegExp(seed.empty) })).toBeVisible()
+    // A card is named by the project alone; its slug is the address it opens.
+    await expect(page.getByRole('link', { name: 'Demo', exact: true })).toBeVisible()
+    const blank = page.getByRole('link', { name: 'Blank', exact: true })
+    await expect(blank).toBeVisible()
+    await expect(blank).toHaveAttribute('href', `/p/${seed.empty}`)
     await expectFitsWhenNarrow(page)
     await shot(page, 'projects-populated')
   })
@@ -121,10 +124,12 @@ test.describe('the document tree', () => {
 
   test('empty', async ({ page, seed }) => {
     await page.goto(`/p/${seed.empty}/content`)
-    // A line per empty section, and the New button on the index beside them
-    // rather than three of it in the sidebar. Exact, because the empty index
-    // also offers Start here's "New page", which "New" matches by substring.
-    await expect(page.getByText('None here')).toHaveCount(3)
+    // A line per empty section — Pages, Documents, Component instances and
+    // Schemas since pages became a kind of their own (`21b3849`) — and the New
+    // button on the index beside them rather than four of it in the left panel.
+    // Exact, because the empty index also offers Start here's "New page",
+    // which "New" matches by substring.
+    await expect(page.getByText('None here')).toHaveCount(4)
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible()
     await shot(page, 'tree-empty')
   })
@@ -146,7 +151,7 @@ test.describe('the document tree', () => {
     const tree = page.getByRole('tree', { name: 'Documents' })
     await expect(tree.getByRole('treeitem', { name: /^landing/ })).toBeVisible()
     await expect(tree.getByRole('treeitem', { name: /^readme/ })).toBeVisible()
-    await expectFitsWhenNarrow(page)
+    await expectFitsWhenNarrow(page, { phone: true })
     await shot(page, 'tree-populated')
   })
 })
@@ -229,7 +234,7 @@ for (const editor of EDITORS) {
       await expect(page.getByRole('button', { name: 'Pretty-print' })).toHaveCount(
         editor.prettyPrint ? 1 : 0,
       )
-      await expectFitsWhenNarrow(page)
+      await expectFitsWhenNarrow(page, { phone: true })
       await shot(page, `${editor.name}-populated`)
     })
   })
@@ -340,7 +345,7 @@ test.describe('settings, general', () => {
   test('populated', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/settings`)
     await expect(page.getByLabel('Name')).toHaveValue('Demo')
-    await expectFitsWhenNarrow(page)
+    await expectFitsWhenNarrow(page, { phone: true })
     await shot(page, 'settings-general-populated')
   })
 })
@@ -431,8 +436,8 @@ test.describe('settings, members', () => {
 
   test('empty', async ({ page, seed }) => {
     // The smallest a real list gets: a project always has its owner on it.
-    // Scoped to the content, because the signed-in person's name is also at the
-    // foot of the sidebar — and whether that has arrived yet is a race.
+    // Scoped to the content, because the signed-in person's name is also in the
+    // header's account menu — and whether that has arrived yet is a race.
     await page.goto(`/p/${seed.empty}/settings/members`)
     const list = page.getByRole('main')
     await expect(list.getByText('Ada Lovelace')).toBeVisible()

@@ -71,9 +71,15 @@ export const qk = {
   asset: (slug: string, id: string) => ['asset', slug, id] as const,
   assetReferences: (slug: string, id: string) => ['asset-references', slug, id] as const,
   /**
+   * The opening of a text file, as the preview dialog reads it. Keyed by the
+   * address rather than the id: the bytes behind an address never change, and
+   * a private file's signed address is a different one each time it is minted.
+   */
+  assetText: (url: string) => ['asset-text', url] as const,
+  /**
    * A project's folders: one flat list, not filtered or paged — a project's
    * folders are made by hand and number in the dozens, and every screen that
-   * shows them (a picker, a sidebar tree) wants the whole thing.
+   * shows them (a picker, the left panel's tree) wants the whole thing.
    */
   folders: (slug: string) => ['folders', slug] as const,
   /**

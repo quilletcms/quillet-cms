@@ -343,7 +343,9 @@ export function ConflictRecovery({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void saveResolved()} disabled={!canSave}>
+        {/* Outline: Publish on the page bar is the editor's one primary
+            action (spec §4), and this panel is part of the same screen. */}
+        <Button variant="outline" size="sm" onClick={() => void saveResolved()} disabled={!canSave}>
           Save resolved version
         </Button>
         <Button variant="outline" size="sm" onClick={() => askReset('yours')}>

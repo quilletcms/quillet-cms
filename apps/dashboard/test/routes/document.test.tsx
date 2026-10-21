@@ -5,10 +5,11 @@ import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
-import { hash } from '../msw/fixtures'
+import { fx, hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 import { rememberIndexAddress } from '@/lib/index-address'
+import { expectBarVersion } from './status-pill'
 
 const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
@@ -63,7 +64,6 @@ function retype(container: HTMLElement, text: string) {
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 const editor = () => screen.getByRole('textbox', { name: 'Document content' })
-const topBar = () => screen.getByRole('banner')
 
 /**
  * Every test here is about the text, the parse or the draft, and
@@ -77,8 +77,8 @@ describe('the document editor', () => {
 
     const editor = await screen.findByRole('textbox', { name: 'Document content' })
     expect(editor).toHaveTextContent(/"title": "Hello"/)
-    // The version is in the top bar, next to what you can do about it.
-    expect(within(topBar()).getByText('v1')).toBeInTheDocument()
+    // The version is on the page bar, in the status pill's tooltip.
+    await expectBarVersion('Version 1')
     // Nothing has changed yet, so there is nothing to save.
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
@@ -111,7 +111,7 @@ describe('the document editor', () => {
       // Parsed, not the text: the API stores JSON, not a string of it.
       expect(saved).toMatchObject({ content: { title: 'Hi' }, version: 2 })
     })
-    expect(await within(topBar()).findByText('v2')).toBeInTheDocument()
+    await expectBarVersion('Version 2')
     expect(screen.getByText('Saved.')).toBeInTheDocument()
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
   })
@@ -234,7 +234,7 @@ describe('the document editor', () => {
     // Still v1, and still one version: the API appends nothing when the bytes
     // are unchanged, and this is the flow that relies on it.
     expect(state.versions.get(documentId('landing/hero', 'en-US'))).toHaveLength(before!)
-    expect(within(topBar()).getByText('v1')).toBeInTheDocument()
+    await expectBarVersion('Version 1')
     expect(screen.getByText('Saved.')).toBeInTheDocument()
   })
 
@@ -394,14 +394,14 @@ describe('the document editor', () => {
     retype(container, '{"title": "Hi"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
-    await waitFor(() => expect(within(topBar()).getByText('v2')).toBeInTheDocument())
+    await expectBarVersion('Version 2')
 
     // A second edit, saved before anything else could happen: the condition is
     // the head this editor made a moment ago, not the one it opened with.
     retype(container, '{"title": "Hi again"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
-    await waitFor(() => expect(within(topBar()).getByText('v3')).toBeInTheDocument())
+    await expectBarVersion('Version 3')
 
     expect(sent.headers).toEqual([
       `W/"${hash({ title: 'Hello' })}"`,
@@ -585,11 +585,17 @@ describe("the editor's landmarks", () => {
   // The outline a heading-navigating reader hears: the document, then the
   // aside, then the aside's panels *under* it — not four level-2 headings of
   // which the first is the parent of the other three. On a translation, so
-  // every panel the aside can hold is there.
+  // every panel the aside can hold is there — and referenced, because Used by
+  // is only a card while something points here (spec §5.3).
   it('nests the aside’s panels under its heading, under the page’s', async () => {
+    state.documents.set(
+      documentId('pages/home', 'en-US'),
+      fx.documentView({ key: 'pages/home', content: { hero: { $ref: 'landing/hero' } } }),
+    )
     await renderRoute('/p/acme/content/landing/hero?locale=de-DE')
     await screen.findByRole('complementary', { name: 'About this document' })
     await screen.findByRole('heading', { name: /inherited from en-US/ })
+    await screen.findByRole('heading', { name: 'Used by' })
 
     const outline = screen
       .getAllByRole('heading')
@@ -597,10 +603,12 @@ describe("the editor's landmarks", () => {
     expect(outline).toEqual([
       [1, 'landing/hero (de-DE)'],
       [2, 'About this document'],
-      [3, 'Translations'],
       [3, expect.stringMatching(/inherited from en-US/)],
+      [3, 'Translations'],
       [3, 'Used by'],
       [3, 'Details'],
+      [3, 'Publishing'],
+      [3, 'Change note'],
     ])
   })
 })

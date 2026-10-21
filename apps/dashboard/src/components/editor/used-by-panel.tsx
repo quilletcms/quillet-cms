@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useReferences } from '@/api/hooks/references'
 import { ErrorState } from '@/components/states/error-state'
@@ -6,6 +6,7 @@ import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { folderOf } from '@/lib/key'
 import { documentPath } from '@/lib/tree'
+import { SideCard } from './side-card'
 import type { components } from '@/api/schema'
 
 type ReferenceUse = components['schemas']['ReferenceUse']
@@ -77,18 +78,20 @@ interface UsedByPanelProps {
  * has to go and change. The whole environment, in every locale: a reference
  * carries no locale of its own, so the German page pointing here is as much a
  * referrer as the English one.
+ *
+ * Drawn only while it has something to say (spec §5.3): a card saying "not
+ * referenced" on every component instance is a card most documents carry for
+ * nothing. Still drawn while the answer is on its way and when it failed —
+ * neither is an answer, and an empty column there would read as one.
  */
 export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: UsedByPanelProps) {
   const query = useReferences(slug, env, documentKey, defaultLocale)
-  const headingId = useId()
   const { referrers, more } = useMemo(() => group(query.data?.usedBy ?? []), [query.data])
 
-  return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2">
-      <h3 id={headingId} className="font-heading text-sm font-medium">
-        Used by
-      </h3>
+  if (query.isSuccess && referrers.length === 0) return null
 
+  return (
+    <SideCard title="Used by" className="gap-2">
       {query.isPending ? (
         <LoadingState label="Loading references" rows={2} />
       ) : query.isError ? (
@@ -97,8 +100,6 @@ export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: U
           onRetry={() => void query.refetch()}
           className="px-3 py-6"
         />
-      ) : referrers.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Not referenced.</p>
       ) : (
         <>
           <ul className="flex flex-col gap-2">
@@ -143,6 +144,6 @@ export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: U
           ) : null}
         </>
       )}
-    </section>
+    </SideCard>
   )
 }

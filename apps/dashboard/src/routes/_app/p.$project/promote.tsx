@@ -10,6 +10,7 @@ import {
   type PromotionRun,
   type ScopeEntry,
 } from '@/api/hooks/promotion'
+import { PageHeader } from '@/components/page-header'
 import { CompareTable, rowId, type RowMark } from '@/components/promote/compare-table'
 import { PromoteDialog } from '@/components/promote/promote-dialog'
 import { PromoteFooter } from '@/components/promote/promote-footer'
@@ -61,9 +62,9 @@ export const Route = createFileRoute('/_app/p/$project/promote')({
  * Its own route rather than a panel under Settings: the settings column is
  * 48rem wide and a results table with a side-by-side diff is not.
  *
- * Every role gets this screen, because every role may compare. What a viewer
- * does not get is the footer that promotes, which is Task 10's — here the
- * screen renders the same for everybody and the API is the authority.
+ * Every role gets this screen, because every role may compare. A known viewer
+ * gets one sentence in place of the footer that promotes; a role nobody could
+ * work out keeps the footer, and the API is the authority either way.
  */
 function PromotePage() {
   const { project, environments, env } = shell.useLoaderData()
@@ -234,15 +235,28 @@ function PromotePage() {
   }
 
   const running = showing?.state === 'running' || showing?.state === 'done'
+  /**
+   * Whether the selection footer is up, and whether its button is the step
+   * that moves the work forward (spec §5.6).
+   *
+   * Only once a comparison has been asked for: before one there is nothing to
+   * select, and a "Promote 0 documents" under the empty state would be a
+   * second violet button offering nothing. While it is up and can promote,
+   * Compare steps down to outline and the footer's button is the one violet
+   * on the screen; a viewer's footer is a sentence, so Compare keeps it.
+   * While a promotion is running nothing on the screen is the next step —
+   * the run is — so Compare does not take the violet back until it ends.
+   */
+  const footer = request !== null && !running
+  const footerActs = footer && role !== 'viewer'
+  const comparePrimary = !footerActs && showing?.state !== 'running'
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold">Promote</h1>
-        <p className="text-sm text-muted-foreground">
-          Compare two of this project’s environments, and move documents from one into the other.
-        </p>
-      </div>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+      <PageHeader
+        title="Promote"
+        description="Compare two environments, then move the documents you choose from one into the other."
+      />
 
       <ScopeForm
         environments={environments}
@@ -252,6 +266,7 @@ function PromotePage() {
         rows={rows}
         fields={fields}
         pending={report.state === 'pending'}
+        primary={comparePrimary}
         onFrom={(key) => {
           void navigate({ to: '.', search: (was) => ({ ...was, from: key }), replace: true })
         }}
@@ -264,73 +279,83 @@ function PromotePage() {
         onCompare={compare}
       />
 
-      <RecentPromotions slug={project.slug} to={to} />
-
-      <PromoteRefusals
-        slug={project.slug}
-        to={to}
-        error={showing?.state === 'refused' ? showing.error : null}
-        onCompareAgain={compareAgain}
-        onDeselect={(keys) => {
-          const drop = new Set(keys)
-          takeOver(new Set([...kept].filter((id) => !drop.has(id.slice(0, id.lastIndexOf('@'))))))
-          run.reset()
-        }}
-        onRetry={() => {
-          run.reset()
-          setConfirming(true)
-        }}
-      />
-
-      {showing === null ? null : (
-        <PromoteResults
-          run={showing}
+      {/* The comparison and its footer, in a box of their own (spec §5.6). The
+          footer is sticky inside this section and not the page, so it stops
+          at the section's end: scrolled to the last row it sits in the flow
+          under it, and it never rides over Recent promotions below. The
+          rows keep a bottom scroll margin the height of the footer, so a row
+          reached with Tab is scrolled out from under it, not behind it. */}
+      <section className="flex flex-col gap-6 [&_tbody_*]:scroll-mb-40 max-sm:[&_tbody_*]:scroll-mb-64">
+        <PromoteRefusals
+          slug={project.slug}
           to={to}
-          onCompareAgain={() => {
-            setSelection(new Set())
-            setComparedHashes(null)
-            setStaleSince(report.comparedAt)
-            report.refetch()
+          error={showing?.state === 'refused' ? showing.error : null}
+          onCompareAgain={compareAgain}
+          onDeselect={(keys) => {
+            const drop = new Set(keys)
+            takeOver(new Set([...kept].filter((id) => !drop.has(id.slice(0, id.lastIndexOf('@'))))))
+            run.reset()
+          }}
+          onRetry={() => {
+            run.reset()
+            setConfirming(true)
           }}
         />
-      )}
 
-      {running ? null : (
-        <>
-          <CompareTable
-            slug={project.slug}
-            from={from ?? ''}
+        {showing === null ? null : (
+          <PromoteResults
+            run={showing}
             to={to}
-            items={report.items}
-            summary={report.summary}
-            state={report.state}
-            error={report.error}
-            onRetry={report.refetch}
-            draining={report.draining}
-            loaded={report.loaded}
-            total={report.total}
-            comparedWhen={
-              report.comparedAt === null
-                ? JUST_NOW
-                : relativeTime(new Date(report.comparedAt).toISOString())
-            }
-            selection={kept}
-            onSelection={takeOver}
-            onAddToScope={addToScope}
-            marks={marks}
+            onCompareAgain={() => {
+              setSelection(new Set())
+              setComparedHashes(null)
+              setStaleSince(report.comparedAt)
+              report.refetch()
+            }}
           />
+        )}
 
-          <PromoteFooter
-            to={to}
-            count={selected.length}
-            publish={publish}
-            onPublish={setPublish}
-            onClear={() => takeOver(new Set())}
-            role={role}
-            onPromote={() => setConfirming(true)}
-          />
-        </>
-      )}
+        {running ? null : (
+          <>
+            <CompareTable
+              slug={project.slug}
+              from={from ?? ''}
+              to={to}
+              items={report.items}
+              summary={report.summary}
+              state={report.state}
+              error={report.error}
+              onRetry={report.refetch}
+              draining={report.draining}
+              loaded={report.loaded}
+              total={report.total}
+              comparedWhen={
+                report.comparedAt === null
+                  ? JUST_NOW
+                  : relativeTime(new Date(report.comparedAt).toISOString())
+              }
+              selection={kept}
+              onSelection={takeOver}
+              onAddToScope={addToScope}
+              marks={marks}
+            />
+
+            {footer ? (
+              <PromoteFooter
+                to={to}
+                count={selected.length}
+                publish={publish}
+                onPublish={setPublish}
+                onClear={() => takeOver(new Set())}
+                role={role}
+                onPromote={() => setConfirming(true)}
+              />
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <RecentPromotions slug={project.slug} to={to} toName={env.name} />
 
       <PromoteDialog
         open={confirming}

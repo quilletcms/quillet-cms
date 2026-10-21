@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
 import { errorMessage, isApiError } from '@/api/errors'
 import { ROLES, useAddMember, useMembers, useRemoveMember, type Role } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PageHeader } from '@/components/page-header'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -24,6 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import type { components } from '@/api/schema'
 
 type MemberView = components['schemas']['MemberView']
@@ -53,6 +55,33 @@ interface MembersPanelProps {
 }
 
 /**
+ * The page's header (dashboard redesign §5.7), drawn whatever comes under it,
+ * with Add member as its primary for an owner once the list is there.
+ */
+function MembersHeader({ actions }: { actions?: ReactNode }) {
+  return (
+    <PageHeader
+      title="Members"
+      description="Everybody who can open this project, and what their role lets them do."
+      actions={actions}
+    />
+  )
+}
+
+/** The answer to somebody whose role does not reach the list. */
+function NotYours() {
+  return (
+    <div className="flex flex-col gap-6">
+      <MembersHeader />
+      <EmptyState
+        title="You can't see the member list"
+        description="You need the editor role to see who is on this project."
+      />
+    </div>
+  )
+}
+
+/**
  * Who is on the project, and what each of them may do (spec §9.1).
  *
  * Session-only on the API's side — an API key can never read this list, let
@@ -61,45 +90,43 @@ interface MembersPanelProps {
  * backstop for a role the client could not work out.
  */
 export function MembersPanel({ slug, role, canManage }: MembersPanelProps) {
-  if (role === 'viewer') {
-    return (
-      <EmptyState
-        title="You can't see the member list"
-        description="You need the editor role to see who is on this project."
-      />
-    )
-  }
+  if (role === 'viewer') return <NotYours />
   return <MembersList slug={slug} canManage={canManage} />
 }
 
-/** The list itself, for anybody the project did not already rule out. */
+/**
+ * The list itself, for anybody the project did not already rule out: an index
+ * table in a card (dashboard redesign §3.5). Below 640 px the Role column goes
+ * and the role joins the email on the row's muted line (spec §3.6).
+ */
 function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
   const members = useMembers(slug)
 
-  if (members.isPending) return <LoadingState label="Loading members" />
+  if (members.isPending) {
+    return (
+      <div className="flex flex-col gap-6">
+        <MembersHeader />
+        <LoadingState label="Loading members" />
+      </div>
+    )
+  }
   if (members.isError) {
     // A 403 here is not a malfunction and must not be dressed as one: the
     // listing is editor-and-above, so being refused is the API answering the
     // question. Said in the dashboard's own words, with no Try again — trying
     // again is exactly what will not help.
-    if (isApiError(members.error) && members.error.status === 403) {
-      return (
-        <EmptyState
-          title="You can't see the member list"
-          description="You need the editor role to see who is on this project."
-        />
-      )
-    }
-    return <ErrorState error={members.error} onRetry={() => void members.refetch()} />
+    if (isApiError(members.error) && members.error.status === 403) return <NotYours />
+    return (
+      <div className="flex flex-col gap-6">
+        <MembersHeader />
+        <ErrorState error={members.error} onRetry={() => void members.refetch()} />
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {canManage ? (
-        <div className="flex justify-end">
-          <AddMemberDialog slug={slug} />
-        </div>
-      ) : null}
+    <div className="flex flex-col gap-6">
+      <MembersHeader actions={canManage ? <AddMemberDialog slug={slug} /> : undefined} />
 
       {members.data.length === 0 ? (
         <EmptyState
@@ -107,20 +134,47 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
           description="A project always has at least one owner, so this list is never really empty — try loading it again."
         />
       ) : (
-        <ul className="divide-y rounded-xl border">
-          {members.data.map((member) => (
-            <li key={member.userId} className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{member.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{member.email}</p>
-              </div>
-              <Badge variant="secondary" className="ml-auto">
-                {member.role}
-              </Badge>
-              {canManage ? <RemoveMember slug={slug} member={member} /> : null}
-            </li>
-          ))}
-        </ul>
+        <TableCard>
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Members</caption>
+            <TableHead className="text-on-muted">
+              <tr>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Member
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Role
+                </th>
+                {canManage ? (
+                  <th scope="col" className="px-4 py-2.5">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
+              </tr>
+            </TableHead>
+            <tbody className="divide-y">
+              {members.data.map((member) => (
+                <tr key={member.userId}>
+                  <td className="px-4 py-3">
+                    <p className="font-medium">{member.name}</p>
+                    <p data-testid="stacked" className="text-xs text-muted-foreground">
+                      <span className="break-all">{member.email}</span>
+                      <span className="sm:hidden"> · {member.role}</span>
+                    </p>
+                  </td>
+                  <td className={WIDE_CELL}>
+                    <Badge variant="secondary">{member.role}</Badge>
+                  </td>
+                  {canManage ? (
+                    <td className="w-12 px-4 py-3 text-right">
+                      <RemoveMember slug={slug} member={member} />
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
       )}
     </div>
   )
@@ -141,7 +195,14 @@ function RemoveMember({ slug, member }: { slug: string; member: MemberView }) {
   return (
     <ConfirmDialog
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`Remove ${member.name}`}>
+        // The destructive text colour on a quiet button, as Revoke and Delete
+        // have it (dashboard redesign §5.7).
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-destructive hover:text-destructive"
+          aria-label={`Remove ${member.name}`}
+        >
           Remove
         </Button>
       }
@@ -169,7 +230,7 @@ function AddMemberDialog({ slug }: { slug: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button>
           <Plus aria-hidden="true" />
           Add member
         </Button>

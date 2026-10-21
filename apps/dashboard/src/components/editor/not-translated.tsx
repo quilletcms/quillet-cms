@@ -44,7 +44,7 @@ interface NotTranslatedProps {
  * copied wholesale reads as finished, in the wrong language, with a version
  * history that says somebody wrote it.
  *
- * Nothing else from the top bar is offered here. There is no draft to save and
+ * Nothing else from the page bar is offered here. There is no draft to save and
  * no metadata to edit until the document exists; the locale switcher stays,
  * because this is the screen a person most often arrives at by mistake.
  */

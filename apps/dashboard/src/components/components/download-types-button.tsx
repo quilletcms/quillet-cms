@@ -45,7 +45,7 @@ export function DownloadTypesButton({ slug, env, onFailure }: DownloadTypesButto
     // two-item menu (axe `aria-hidden-focus`, found with the menu open).
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" disabled={download.isPending}>
+        <Button variant="outline" disabled={download.isPending}>
           <Download aria-hidden="true" />
           Download types
           <ChevronDown aria-hidden="true" />

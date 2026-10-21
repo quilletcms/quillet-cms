@@ -217,7 +217,11 @@ test('says who uses a hero, and will not let it be deleted while they do', async
     title: 'Home',
   })
   await page.reload()
-  await expect(page.getByText('Not referenced.')).toBeVisible()
+  // No Used by card once nothing points here (spec §5.3), waited for through
+  // the editor and the references' own loading.
+  await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
   await expect(
     (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
       name: 'Delete (Del)',

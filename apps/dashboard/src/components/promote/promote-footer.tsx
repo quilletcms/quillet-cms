@@ -28,6 +28,12 @@ interface PromoteFooterProps {
 /**
  * What a selection can be turned into, pinned under the table (§9.5).
  *
+ * Sticky to the bottom of the scrolling page, and bounded by the section the
+ * page puts it in with the table (spec §5.6): it stays in reach down a long
+ * comparison, comes to rest in the flow under the last row, and never rides
+ * over what follows the comparison. Inside the page's column, so it is as
+ * wide as the table it acts on.
+ *
  * The button counts rather than naming a verb, because a promotion of fourteen
  * documents and a promotion of one are different decisions and only the number
  * says which this is.
@@ -53,17 +59,23 @@ export function PromoteFooter({
   const empty = count === 0
 
   // In place of the footer, not over it: a viewer is told what they may do
-  // here, for the reason the Keys tab is absent rather than disabled.
+  // here, for the reason the Keys link is absent rather than disabled.
   if (role === 'viewer') {
     return (
-      <div className="sticky bottom-0 rounded-xl border bg-background/95 p-4 text-sm text-muted-foreground backdrop-blur">
+      <div
+        data-slot="promote-footer"
+        className="sticky bottom-0 rounded-xl border bg-background/95 p-4 text-sm text-muted-foreground shadow-sm backdrop-blur"
+      >
         {copy.promote.viewersCanCompare}
       </div>
     )
   }
 
   return (
-    <div className="sticky bottom-0 flex flex-wrap items-center gap-4 rounded-xl border bg-background/95 p-4 backdrop-blur">
+    <div
+      data-slot="promote-footer"
+      className="sticky bottom-0 flex flex-wrap items-center gap-4 rounded-xl border bg-background/95 p-4 shadow-sm backdrop-blur"
+    >
       <div className="flex flex-col gap-1">
         <Button
           type="button"

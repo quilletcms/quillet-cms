@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { assetId, fx } from '../msw/fixtures'
@@ -42,26 +42,62 @@ async function openUploadDialog(...chosen: File[]) {
 }
 
 describe('the media page', () => {
-  it('says what it is and how much is used', async () => {
+  it('says what it is and how much is used, in one sentence under the heading', async () => {
     await renderRoute('/p/acme/media')
-    expect(await screen.findByRole('heading', { name: 'Media' })).toBeInTheDocument()
-    expect(
-      screen.getByText('Files shared by every environment of this project.'),
-    ).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Media', level: 1 })
     // What the seed adds up to, spelled by the one formatter the page uses.
     // `waitFor` rather than `findBy`: the element is there from the first
     // frame, holding the line's height, and it is the number that arrives.
     await waitFor(() =>
       expect(screen.getByTestId('media-usage')).toHaveTextContent(
-        `${formatBytes(state.assetBytes)} of 5 GB used`,
+        `${formatBytes(state.assetBytes)} of 5 GB used.`,
       ),
     )
+    // The page header's one line (spec §5.4), not a second paragraph.
+    expect(heading.nextElementSibling).toHaveTextContent(
+      `Files shared by every environment. ${formatBytes(state.assetBytes)} of 5 GB used.`,
+    )
+  })
+
+  it('keeps its folders in the panel, titled Media, starting at All files', async () => {
+    await openMedia()
+    const panel = screen.getByRole('complementary', { name: 'Project' })
+    expect(panel.firstElementChild).toHaveTextContent(/^Media$/)
+    const tree = within(panel).getByRole('tree', { name: 'Folders' })
+    expect(within(tree).getAllByRole('treeitem')[0]).toHaveAccessibleName('All files')
+    expect(within(tree).getByRole('treeitem', { name: 'All files' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    // New folder under the folders it makes, as the mockup has it.
+    const add = within(panel).getByRole('button', { name: 'New folder' })
+    expect(tree.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The panel's own title says where this is; no second heading inside it.
+    expect(within(panel).queryByRole('heading')).toBeNull()
+  })
+
+  it('makes Upload files the one primary action on the page', async () => {
+    await openMedia()
+    const violet = Array.from(document.querySelectorAll('button.bg-action'))
+    expect(violet).toEqual([screen.getByRole('button', { name: 'Upload files' })])
+  })
+
+  it('draws each file as a card with a 4:3 preview above its name', async () => {
+    await openMedia()
+    const tile = within(files()).getAllByRole('button')[0]
+    expect(tile).toHaveClass('rounded-xl', 'border', 'bg-card', 'overflow-hidden')
+    const preview = tile.firstElementChild!
+    expect(preview).toHaveClass('aspect-[4/3]')
+    // The name under the preview rather than inside its frame.
+    const name = document.getElementById(tile.getAttribute('aria-labelledby')!)!
+    expect(preview).not.toContainElement(name)
+    expect(preview.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('says "used" alone when the quota is unlimited', async () => {
     state.quotaBytes = null
     await renderRoute('/p/acme/media')
-    expect(await screen.findByText(`${formatBytes(state.assetBytes)} used`)).toBeInTheDocument()
+    expect(await screen.findByText(`${formatBytes(state.assetBytes)} used.`)).toBeInTheDocument()
   })
 
   it('draws twelve skeleton tiles under the real header while the listing is in flight', async () => {
@@ -145,6 +181,26 @@ describe('the media page', () => {
     expect(within(pdf).getByText('PDF')).toBeInTheDocument()
     expect(within(pdf).queryByRole('img')).toBeNull()
     expect(within(pdf).queryByRole('presentation')).toBeNull()
+  })
+
+  it('draws the type glyph, not a broken picture, for an image no browser draws', async () => {
+    // A TIFF the API stored (a deployment can allow the type) but made no
+    // variants of: Chrome and Firefox have no decoder for the original.
+    state.assets.push(
+      fx.storedAsset({
+        name: 'scan.tiff',
+        mime: 'image/tiff',
+        width: 3000,
+        height: 2000,
+        variants: null,
+      }),
+    )
+    await renderRoute('/p/acme/media')
+    const list = await screen.findByRole('list', { name: 'Files' })
+    const tiff = within(list).getByRole('button', { name: 'scan.tiff' })
+    expect(within(tiff).queryByRole('presentation')).toBeNull()
+    expect(tiff.querySelector('img')).toBeNull()
+    expect(within(tiff).getByText('TIFF')).toBeInTheDocument()
   })
 
   it('asks for a 320-pixel WebP for a picture that has variants, and the original otherwise', async () => {
@@ -237,6 +293,26 @@ describe('the media page', () => {
     ).toEqual(['Name', 'Type', 'Size', 'Dimensions', 'Uploaded'])
     expect(within(table).getByRole('button', { name: 'dot.png' })).toBeInTheDocument()
     expect(window.localStorage.getItem('quillet.media.layout.acme')).toBe('list')
+  })
+
+  it('draws the table as a card that stacks each file under its name on a phone', async () => {
+    await openMedia()
+    await userEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const table = await screen.findByRole('table', { name: 'Files' })
+    expect(table.parentElement).toHaveClass('rounded-xl', 'border', 'bg-card')
+
+    const [row] = within(table).getAllByRole('row').slice(1)
+    const [name, ...rest] = within(row).getAllByRole('cell')
+    // Hidden cells rather than a re-laid row (spec §3.6): below 640 px the
+    // name cell carries the rest on one muted line.
+    for (const cell of rest) expect(cell).toHaveClass('hidden', 'sm:table-cell')
+    const line = within(name).getByTestId('stacked')
+    expect(line).toHaveClass('sm:hidden')
+    // Every value the hidden cells hold, but a dash for no dimensions, which
+    // a sentence-shaped line leaves out rather than spells.
+    for (const cell of rest) {
+      if (cell.textContent !== '—') expect(line).toHaveTextContent(cell.textContent!)
+    }
   })
 
   it('moves between the two layouts with the arrow keys, one tab stop for both', async () => {
@@ -528,5 +604,159 @@ describe('the file in the address', () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) })),
     )
+  })
+})
+
+describe('previewing a file', () => {
+  /** The full-size view, told from the sheet by the header link only it has. */
+  const previewOf = async (name: string) => {
+    const dialogs = await screen.findAllByRole('dialog', { name })
+    const preview = dialogs.find(
+      (dialog) => within(dialog).queryByRole('link', { name: 'Open in new tab' }) !== null,
+    )
+    expect(preview).toBeDefined()
+    return preview!
+  }
+
+  it("opens from a tile's own Preview button without opening the file's details", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'Preview dot.png' }))
+    const preview = await previewOf('dot.png')
+    expect(within(preview).getByRole('img', { name: 'Preview of dot.png' })).toHaveAttribute(
+      'src',
+      state.assets[0].url,
+    )
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(router.state.location.search).not.toHaveProperty('asset')
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Back on the button that opened it, rather than at the top of the page.
+    expect(within(files()).getByRole('button', { name: 'Preview dot.png' })).toHaveFocus()
+  })
+
+  it('gives focus back to the button even where a click never focused it', async () => {
+    // Safari, and Firefox on macOS, leave focus where it was when a button is
+    // clicked; `fireEvent.click` does the same, where `userEvent` would focus.
+    await openMedia()
+    const button = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    fireEvent.click(button)
+    expect(button).not.toHaveFocus()
+    await previewOf('dot.png')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(button).toHaveFocus()
+  })
+
+  it("keeps the tile's own click opening the details", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
+    await screen.findByRole('dialog', { name: 'dot.png' })
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) })),
+    )
+    expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull()
+  })
+
+  it('puts the Preview button beside the tile rather than inside it', async () => {
+    await openMedia()
+    const tile = within(files()).getByRole('button', { name: 'dot.png' })
+    const button = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    // A button inside a button is not a button anybody can reach.
+    expect(tile).not.toContainElement(button)
+    expect(tile.closest('li')).toContainElement(button)
+  })
+
+  it("opens from a row's Preview button in the list layout", async () => {
+    const { router } = await openMedia()
+    await userEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const table = await screen.findByRole('table', { name: 'Files' })
+    await userEvent.click(within(table).getByRole('button', { name: 'Preview note.pdf' }))
+    const preview = await previewOf('note.pdf')
+    expect(preview.querySelector('object[type="application/pdf"]')).toHaveAttribute(
+      'data',
+      state.assets[1].url,
+    )
+    expect(router.state.location.search).not.toHaveProperty('asset')
+  })
+
+  it('opens from the preview in the sheet, and closing it leaves the sheet open', async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
+    const sheet = await screen.findByRole('dialog', { name: 'dot.png' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Open preview of dot.png' }))
+    await previewOf('dot.png')
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2)
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(screen.getByRole('dialog', { name: 'dot.png' })).toBe(sheet)
+    expect(within(sheet).getByRole('button', { name: 'Open preview of dot.png' })).toHaveFocus()
+    expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) }))
+  })
+
+  it("keeps the sheet's PDF viewer usable, with its own Preview button beside it", async () => {
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'note.pdf' }))
+    const sheet = await screen.findByRole('dialog', { name: 'note.pdf' })
+    const viewer = sheet.querySelector<HTMLElement>('object[type="application/pdf"]')!
+    const button = within(sheet).getByRole('button', { name: 'Open preview of note.pdf' })
+    // Beside the viewer, not laid over it: nothing covers the PDF's own
+    // scrolling and zoom.
+    expect(button).not.toContainElement(viewer)
+    expect(viewer.parentElement!.querySelector('button')).toBeNull()
+    await userEvent.click(button)
+    await previewOf('note.pdf')
+  })
+
+  it('offers no full-size view in the sheet for a type nothing can show', async () => {
+    state.assets.push(
+      fx.storedAsset({
+        name: 'brand.woff2',
+        mime: 'font/woff2',
+        width: null,
+        height: null,
+        variants: null,
+      }),
+    )
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'brand.woff2' }))
+    const sheet = await screen.findByRole('dialog', { name: 'brand.woff2' })
+    expect(within(sheet).getByText('No preview for this type.')).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: /^Open preview/ })).toBeNull()
+  })
+
+  it('keeps the tile lit while the pointer is on its Preview button, and draws that as a solid chip', async () => {
+    await openMedia()
+    const tile = within(files()).getByRole('button', { name: 'dot.png' })
+    const chip = within(files()).getByRole('button', { name: 'Preview dot.png' })
+    // jsdom has no :hover, so the classes are the assertion: the tint is
+    // driven from the wrapper both buttons share, not from the tile alone.
+    expect(tile.parentElement).toHaveClass('group/file')
+    expect(tile).toHaveClass('group-hover/file:bg-muted/50', 'group-hover/file:border-ring/40')
+    expect(chip).toHaveClass('bg-background/90', 'border', 'shadow-sm', 'rounded-md')
+    // Bottom right of the picture, clear of the private badge's top right.
+    expect(chip).toHaveClass('right-2', 'bottom-2')
+  })
+
+  it('keeps the players in the sheet usable, with their own Preview button beside them', async () => {
+    state.assets.push(
+      fx.storedAsset({
+        name: 'clip.mp4',
+        mime: 'video/mp4',
+        width: null,
+        height: null,
+        variants: null,
+      }),
+    )
+    await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'clip.mp4' }))
+    const sheet = await screen.findByRole('dialog', { name: 'clip.mp4' })
+    const player = sheet.querySelector('video')!
+    const button = within(sheet).getByRole('button', { name: 'Open preview of clip.mp4' })
+    expect(button).not.toContainElement(player)
+    await userEvent.click(button)
+    const preview = await previewOf('clip.mp4')
+    expect(preview.querySelector('video')).toHaveAttribute('controls')
   })
 })

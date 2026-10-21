@@ -23,14 +23,14 @@ export interface RovingRow {
  *
  * A tree is one control, not thirty: tabbing into it lands on one row and
  * tabbing again leaves, with the arrows moving between rows — the roving
- * `tabIndex` the ARIA tree pattern asks for. A sidebar of forty folders that
- * cost forty tab presses on the way past would be a sidebar people tab past
+ * `tabIndex` the ARIA tree pattern asks for. A panel of forty folders that
+ * cost forty tab presses on the way past would be a panel people tab past
  * by pressing Escape.
  *
  * Shared by the two trees this app draws over the same rows — the dialogs'
  * picker and the Media page's navigation — because the keys are the same
  * question in both and only the answer to Enter differs. That is what
- * `onActivate` is: the picker chooses a destination with it, the sidebar
+ * `onActivate` is: the picker chooses a destination with it, the panel
  * navigates into a folder.
  *
  * What is deliberately *not* shared is the widget. `folder-tree.tsx` marks a

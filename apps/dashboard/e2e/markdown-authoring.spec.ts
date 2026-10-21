@@ -5,6 +5,7 @@ import {
   createDeliveryKey,
   createProject,
   expect,
+  expectPublished,
   putDocument,
   shot,
   signIn,
@@ -173,7 +174,7 @@ test.describe('Markdown authoring', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved.')).toBeVisible()
     await publishFromEditor(page)
-    await expect(page.getByText('Published v2')).toBeVisible()
+    await expectPublished(page, 2)
 
     // What delivery serves is the string, and `_meta.assets` names the image.
     const served = await deliverContent(page.request, delivery, slug, 'guides/intro')
@@ -214,9 +215,11 @@ test.describe('Markdown authoring', () => {
     // find nothing here and does find the described one further down.
     const dropped = surface.locator('img[src*="/assets/"]')
     await expect(dropped).toHaveCount(1)
+    // A delivery path rather than an address with a host in it: what is stored
+    // says which picture it is, not which origin was serving it (`15862db`).
     await page.getByRole('tab', { name: 'Source' }).click()
     await expect(contentBox(page)).toHaveText(
-      /Alpha\s*!\[]\(http.*\/assets\/[a-z2-7]{26}\)\s*Omega/,
+      new RegExp(`Alpha\\s*!\\[]\\(/d/v1/${slug}/assets/[a-z2-7]{26}\\)\\s*Omega`),
     )
 
     // --- The same picture, described by clicking it --------------------------
@@ -379,7 +382,7 @@ test.describe('Markdown authoring', () => {
 
     // And byte for byte on the way out, which is the promise the notice makes.
     await publishFromEditor(page)
-    await expect(page.getByText('Published v1')).toBeVisible()
+    await expectPublished(page, 1)
     const served = await deliverContent(page.request, delivery, slug, 'guides/intro')
     expect(served.content).toBe(body)
   })

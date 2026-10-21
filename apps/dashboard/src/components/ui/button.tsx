@@ -8,7 +8,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/80',
+        // The brand violet, not `--primary`: this is the one action per screen
+        // that moves work forward (spec §4), and `--primary` also colours
+        // links, diffs and progress bars, which must not turn violet with it.
+        // The hover darkens rather than fades, as `destructive` does: `/80`
+        // over a white page puts white text at 3.6:1.
+        default: 'bg-action text-action-foreground hover:bg-action-hover',
         outline:
           'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
         secondary:

@@ -35,8 +35,16 @@ describe('the remembered index address', () => {
     expect(recallIndexAddress('acme', 'main')).toEqual({ view: 'missing', prefix: 'docs/' })
   })
 
+  it('remembers the status filter and the ordering with the rest of the list', () => {
+    rememberIndexAddress('acme', 'main', { status: 'draft', sort: 'key', dir: 'asc' })
+    expect(recallIndexAddress('acme', 'main')).toEqual({ status: 'draft', sort: 'key', dir: 'asc' })
+  })
+
   it('drops values that are not what the index writes', () => {
-    window.sessionStorage.setItem('quillet:index:acme:main', JSON.stringify({ view: 42, q: 'hi' }))
+    window.sessionStorage.setItem(
+      'quillet:index:acme:main',
+      JSON.stringify({ view: 42, q: 'hi', status: 'live' }),
+    )
     expect(recallIndexAddress('acme', 'main')).toEqual({ q: 'hi' })
   })
 

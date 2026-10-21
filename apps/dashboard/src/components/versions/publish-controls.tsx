@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { CircleCheck, CircleDashed, EllipsisVertical, TriangleAlert } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PublishDialog } from '@/components/versions/publish-dialog'
@@ -63,6 +63,18 @@ interface PublishControlsProps {
    * sentence less specific.
    */
   defaultLocale?: string
+  /**
+   * Whether to draw the pill saying what is live. The editor and the builder
+   * both say it on the page bar's left instead, with the version in a tooltip
+   * (spec §5.3, §5.5), so both pass `false`.
+   */
+  status?: boolean
+  /**
+   * What goes between the publishing-actions menu and Publish: the editor's
+   * divider and Save, so the row reads "…", then Save, then Publish, with the
+   * one primary action last (spec §5.3).
+   */
+  children?: ReactNode
 }
 
 /**
@@ -86,6 +98,9 @@ interface PublishControlsProps {
  * every locale with no translation of its own. `PublishDialog` reads all of
  * that from the API and says it, so the press is a decision rather than a
  * guess.
+ *
+ * The menu comes before Publish, so the primary action is always the last
+ * thing on the row, wherever the row is (spec §5.3).
  */
 export function PublishControls({
   slug,
@@ -100,6 +115,8 @@ export function PublishControls({
   unpublishError = null,
   onUnpublishClosed,
   defaultLocale,
+  status = true,
+  children,
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -127,77 +144,23 @@ export function PublishControls({
 
   return (
     <>
-      <span
-        data-state={!live ? 'draft' : stale ? 'stale' : 'published'}
-        className="flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs data-[state=stale]:border-amber-500/40 data-[state=stale]:text-amber-700 dark:data-[state=stale]:text-amber-400"
-      >
-        <Icon aria-hidden="true" className="size-3.5" />
-        <span className="font-medium">{live ? `Published v${published}` : 'Draft'}</span>
-        {stale ? (
-          <>
-            <span aria-hidden="true" className="text-muted-foreground">
-              ·
-            </span>
-            <span>{copy.unpublishedChanges}</span>
-          </>
-        ) : null}
-      </span>
-
-      {/* `aria-disabled` rather than `disabled`, the trade Save makes: a
-          keyboard user can still land on Publish and hear why it does
-          nothing, and focus has somewhere to go after an unpublish takes
-          the menu away — a `disabled` button cannot take focus, and the
-          hand-off below would land on `<body>` with the draft dirty. The
-          click is refused here instead. */}
-      <Button
-        ref={publishButton}
-        size="sm"
-        aria-disabled={blocked !== null || undefined}
-        // 70 rather than 50, for the reason Save carries: `aria-disabled` is
-        // not `disabled`, so axe does not exempt this button, and at half
-        // opacity the primary pair measures 3.34:1. At 70% it is 6.43:1 and
-        // still plainly dimmed.
-        className="aria-disabled:opacity-70"
-        title={blocked ?? undefined}
-        // Only while it applies: a description that says "Save first" over an
-        // enabled button is a rule nobody is being held to.
-        aria-describedby={blocked === null ? undefined : hintId}
-        onClick={() => {
-          if (blocked === null) setPublishing(true)
-        }}
-      >
-        Publish
-      </Button>
-      {blocked === null ? null : (
-        <span id={hintId} className="sr-only">
-          {blocked}
+      {status ? (
+        <span
+          data-state={!live ? 'draft' : stale ? 'stale' : 'published'}
+          className="flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs data-[state=stale]:border-amber-500/40 data-[state=stale]:text-amber-700 dark:data-[state=stale]:text-amber-400"
+        >
+          <Icon aria-hidden="true" className="size-3.5" />
+          <span className="font-medium">{live ? `Published v${published}` : 'Draft'}</span>
+          {stale ? (
+            <>
+              <span aria-hidden="true" className="text-muted-foreground">
+                ·
+              </span>
+              <span>{copy.unpublishedChanges}</span>
+            </>
+          ) : null}
         </span>
-      )}
-
-      {/* Unconditionally, unlike the unpublish confirmation below: a draft
-          nobody has published yet is exactly what Publish is for. Closed, it
-          asks the API nothing — the query is `enabled` only while it is
-          open. */}
-      <PublishDialog
-        slug={slug}
-        env={env}
-        document={document}
-        open={publishing}
-        onOpenChange={(next) => {
-          setPublishing(next)
-          // Closing settles the question either way, the rule the unpublish
-          // confirmation already follows.
-          if (!next) onPublishClosed?.()
-        }}
-        error={publishError}
-        errorCode={publishErrorCode}
-        // The same seam the close uses: clearing the mutation is what takes the
-        // refusal off the screen, whether the person leaves or asks again.
-        onErrorCleared={() => onPublishClosed?.()}
-        onConfirm={async (version) => {
-          await onPublish(version)
-        }}
-      />
+      ) : null}
 
       {live ? (
         <>
@@ -258,6 +221,64 @@ export function PublishControls({
           />
         </>
       ) : null}
+
+      {children}
+
+      {/* `aria-disabled` rather than `disabled`, the trade Save makes: a
+          keyboard user can still land on Publish and hear why it does
+          nothing, and focus has somewhere to go after an unpublish takes
+          the menu away — a `disabled` button cannot take focus, and the
+          hand-off below would land on `<body>` with the draft dirty. The
+          click is refused here instead. */}
+      <Button
+        ref={publishButton}
+        size="sm"
+        aria-disabled={blocked !== null || undefined}
+        // 70 rather than 50, for the reason Save carries: `aria-disabled` is
+        // not `disabled`, so axe does not exempt this button, and at half
+        // opacity the primary pair measures 3.34:1. At 70% it is 6.43:1 and
+        // still plainly dimmed.
+        className="aria-disabled:opacity-70"
+        title={blocked ?? undefined}
+        // Only while it applies: a description that says "Save first" over an
+        // enabled button is a rule nobody is being held to.
+        aria-describedby={blocked === null ? undefined : hintId}
+        onClick={() => {
+          if (blocked === null) setPublishing(true)
+        }}
+      >
+        Publish
+      </Button>
+      {blocked === null ? null : (
+        <span id={hintId} className="sr-only">
+          {blocked}
+        </span>
+      )}
+
+      {/* Unconditionally, unlike the unpublish confirmation above: a draft
+          nobody has published yet is exactly what Publish is for. Closed, it
+          asks the API nothing — the query is `enabled` only while it is
+          open. */}
+      <PublishDialog
+        slug={slug}
+        env={env}
+        document={document}
+        open={publishing}
+        onOpenChange={(next) => {
+          setPublishing(next)
+          // Closing settles the question either way, the rule the unpublish
+          // confirmation already follows.
+          if (!next) onPublishClosed?.()
+        }}
+        error={publishError}
+        errorCode={publishErrorCode}
+        // The same seam the close uses: clearing the mutation is what takes the
+        // refusal off the screen, whether the person leaves or asks again.
+        onErrorCleared={() => onPublishClosed?.()}
+        onConfirm={async (version) => {
+          await onPublish(version)
+        }}
+      />
     </>
   )
 }

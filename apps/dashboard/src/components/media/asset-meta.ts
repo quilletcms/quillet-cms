@@ -29,9 +29,72 @@ export function isPrivate(asset: AssetView): boolean {
   return asset.visibility === 'private'
 }
 
-/** Whether a tile can draw the file itself: an image the browser can show. */
-export function hasPicture(asset: AssetView): boolean {
-  return asset.mime.startsWith('image/')
+/**
+ * Image types the API will store when a deployment allows them, but that most
+ * browsers cannot draw: Chrome and Firefox have no TIFF decoder, and HEIC is
+ * Safari's alone. The API makes no variants of them either (`image-probe.ts`
+ * makes them from JPEG, PNG, WebP, AVIF and GIF only), so there is no drawable
+ * copy to fall back on — an `<img>` of one is a broken picture.
+ */
+const UNDRAWABLE = new Set(['image/tiff', 'image/heic', 'image/heif'])
+
+/**
+ * Whether the file can be drawn as a picture at all: an image of a type
+ * browsers decode. The one rule every surface asks — the tile, the picker,
+ * the form field (all through `AssetThumb`), the sheet and the full-size
+ * dialog (through `previewKind`) — so none of them draws a broken picture
+ * where another draws the glyph.
+ *
+ * "Or a usable variant exists" is not a second branch, because it cannot be
+ * true here: the API makes variants from JPEG, PNG, WebP, AVIF and GIF only
+ * (`image-probe.ts`, `variantsOf` in `views.ts`), every one of which a
+ * browser draws, and answers `variants: null` for the rest. A branch for it
+ * would be a URL path nothing feeds.
+ */
+export function hasPicture(asset: Pick<AssetView, 'mime'>): boolean {
+  return asset.mime.startsWith('image/') && !UNDRAWABLE.has(asset.mime)
+}
+
+/** The `application/*` types that are text under another name. */
+const TEXT_TYPES = new Set([
+  'application/json',
+  'application/xml',
+  'application/javascript',
+  'application/x-yaml',
+  'application/yaml',
+])
+
+/**
+ * Whether a file is text a person could read in a `<pre>`: anything `text/*`
+ * (Markdown and CSV among them), and the structured formats filed under
+ * `application/` — JSON, XML, JavaScript, YAML, and the `+json` and `+xml`
+ * dialects. Not an SVG, which is XML too, but a picture first.
+ */
+function isTextLike(mime: string): boolean {
+  const type = mime.split(';')[0].trim().toLowerCase()
+  if (type.startsWith('text/')) return true
+  if (type.startsWith('image/')) return false
+  return TEXT_TYPES.has(type) || type.endsWith('+json') || type.endsWith('+xml')
+}
+
+/** How a file is shown at full size, or `none` for a type nothing here can show. */
+export type PreviewKind = 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'none'
+
+/**
+ * Which element a file is drawn in. One answer for the sheet and the
+ * full-size dialog, so the sheet never offers to open a preview the dialog
+ * then cannot draw, and the two never disagree about the same file.
+ */
+export function previewKind(asset: Pick<AssetView, 'mime'>): PreviewKind {
+  const { mime } = asset
+  if (hasPicture(asset)) return 'image'
+  // An image of a type nothing draws is shown the way any other type
+  // without a preview is.
+  if (mime.startsWith('image/')) return 'none'
+  if (mime === 'application/pdf') return 'pdf'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
+  return isTextLike(mime) ? 'text' : 'none'
 }
 
 /**

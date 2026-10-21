@@ -6,6 +6,7 @@ import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { renderRoute } from '../render'
+import { statusPill } from '../routes/status-pill'
 import { builderPath, give, HERO } from './world'
 
 const bodyOf = (name: string) =>
@@ -124,7 +125,7 @@ describe('saving a component', () => {
     await renderRoute(builderPath('hero'))
 
     await user.type(await screen.findByLabelText('Title'), '!')
-    // The sidebar's own link, not the breadcrumb's: both lead to the library.
+    // The section tab, not the breadcrumb's link: both lead to the library.
     const nav = screen.getByRole('navigation', { name: 'Project sections' })
     await user.click(within(nav).getByRole('link', { name: 'Components' }))
 
@@ -152,14 +153,14 @@ describe('saving a component', () => {
     await renderRoute(builderPath('cta'))
 
     await user.click(await screen.findByRole('button', { name: 'Publish' }))
-    // Two steps now: the top bar asks, and the confirmation is where it is
+    // Two steps now: the page bar asks, and the confirmation is where it is
     // agreed to (feature review F1).
     const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
     const confirm = within(dialog).getByRole('button', { name: 'Publish' })
     await waitFor(() => expect(confirm).toBeEnabled())
     await user.click(confirm)
 
-    await waitFor(() => expect(screen.getByText('Published v1')).toBeInTheDocument())
+    await waitFor(() => expect(statusPill()).toHaveTextContent('Published'))
   })
 
   // The builder used to answer a refused publish with a page-level banner, and
@@ -199,7 +200,11 @@ describe('saving a component', () => {
     expect(screen.queryByText('Could not change what is published')).toBeNull()
     expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
     // And nothing went live: the version line says what the API last reported.
-    expect(screen.queryByText('Published v1')).toBeNull()
+    // `hidden: true` again: the bar is behind the modal too.
+    const bar = screen.getByRole('navigation', { name: 'Breadcrumb', hidden: true }).parentElement!
+    expect(within(bar).getByText(/^(Draft|Published|Changed since published)$/)).toHaveTextContent(
+      'Draft',
+    )
   })
 
   it('opens the history from the address the library’s Versions item links to', async () => {

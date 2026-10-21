@@ -88,7 +88,7 @@ function BuilderPage() {
         version={version}
         refetch={doc.refetch}
         // The builder's own word for this list (§6.7), so pressing View in the
-        // Versions sheet does not land on a top bar calling it History.
+        // Versions sheet does not land on a page bar calling it History.
         historyLabel="Versions"
       />
     )

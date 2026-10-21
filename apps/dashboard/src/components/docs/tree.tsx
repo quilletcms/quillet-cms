@@ -65,7 +65,7 @@ type Row =
  * The project's documents, one level at a time (spec §9.2).
  *
  * One level rather than a tree that unfolds in place, because the level in view
- * is `?prefix=` — so the sidebar, the breadcrumb, the folder summary and the
+ * is `?prefix=` — so the tree, the breadcrumb, the folder summary and the
  * address bar all say the same thing, and a folder somebody opened is a link
  * they can send. It costs a listing per folder; the listing is keyed by prefix
  * on the API's side, so that is the cheap direction.
@@ -224,7 +224,7 @@ export function DocumentTree({
       ref={frame}
       tabIndex={-1}
       data-slot="document-tree"
-      className="flex flex-col gap-2 outline-none"
+      className="flex flex-col gap-1 outline-none"
     >
       {showUp && prefix ? (
         <Link
@@ -264,7 +264,7 @@ export function DocumentTree({
               and vanished as somebody moved between folders would be three
               landmarks coming and going under a keyboard; empty, this is one
               that simply has no rows. The line below says so in words. */}
-          <div role="tree" aria-label={`${KIND_LABEL[kind]}s`} className="flex flex-col">
+          <div role="tree" aria-label={`${KIND_LABEL[kind]}s`} className="flex flex-col gap-0.5">
             {rows.map((row, index) =>
               row.kind === 'folder' ? (
                 <FolderRow

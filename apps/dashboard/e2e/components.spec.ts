@@ -1,9 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import {
   addBlock,
+  chooseNewComponent,
   createDeliveryKey,
   createProject,
   expect,
+  expectPublished,
+  expectStatus,
   fieldRow,
   openComponent,
   pathIs,
@@ -60,7 +63,7 @@ test('links each component to the builder, and keeps the old address working', a
   // Three properties on the draft, and a live version under it.
   const hero = table.getByRole('row', { name: /^hero/ })
   await expect(hero).toContainText('3 fields')
-  await expect(hero).toContainText('v1 · draft ahead')
+  await expect(hero).toContainText('Changed')
 })
 
 /**
@@ -124,11 +127,11 @@ test.describe('the instances of one component', () => {
     await page.goto(`/p/${seed.full}/components`)
     const table = page.getByRole('table', { name: 'Components' })
     const row = table.getByRole('row', { name: /^cta/ })
-    await expect(row).toContainText('No instances')
+    await expect(row).toContainText('Not used yet')
 
     // The dead end this closes: the one moment somebody goes looking for
     // instances is when they have none and wonder why.
-    await row.getByRole('link', { name: 'No instances' }).click()
+    await row.getByRole('link', { name: 'Not used yet' }).click()
     await expect(page).toHaveURL(/tab=instances/)
     await expect(page.getByRole('tabpanel', { name: /Instances/ })).toContainText(
       'No instances yet',
@@ -188,7 +191,7 @@ test.describe('writing a new component', () => {
   test('refuses a name the API would, and writes the one it accepts', async ({ page }) => {
     const slug = await aProjectWithOneComponent(page.request)
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('link', { name: 'New component' }).click()
+    await chooseNewComponent(page)
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
 
     const name = page.getByLabel('Name')
@@ -388,13 +391,18 @@ async function savedSchema(
 /** Opens the builder on a component that did not exist, through §3.1's route. */
 async function newComponent(page: Page, slug: string, name: string): Promise<void> {
   await page.goto(`/p/${slug}/components`)
-  await page.getByRole('link', { name: 'New component' }).click()
+  await chooseNewComponent(page)
   await page.getByLabel('Name').fill(name)
   // The first save is the create, and it lands on the component's own address.
   // Exact: a field's settings carry their own `Save <field>` buttons since
   // `8414c5a`, and "Save" matches those by substring.
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/${name}`))
+  // The saved component's own builder, and not the new-component screen it
+  // replaces: both draw a Title box and Add field, and under load a title
+  // typed into the one on its way out was lost with it. Only a saved
+  // component has a status to show.
+  await expectStatus(page, 'Draft')
   // The Add field button rather than the list it fills: a component with no
   // fields draws an `<ol>` with nothing in it, and a box with no height is not
   // something Playwright — or anybody — can see.
@@ -457,7 +465,7 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   // --- hero: a headline, an image, the embedded cta, and a shared field ---
   await newComponent(page, slug, 'hero')
@@ -507,7 +515,7 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   // --- page: a title and a block list of the other two --------------------
   await newComponent(page, slug, 'page')
@@ -705,7 +713,7 @@ test('makes a page out of two blocks, publishes it, and delivery answers §4.4�
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
   await shot(page, 'instance-blocks')
 
   const key = await createDeliveryKey(page.request, slug)
@@ -784,7 +792,7 @@ test('a shared field is hidden on a translation and served from the default loca
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText(/^Published v/)).toBeVisible()
+  await expectPublished(page)
 
   const key = await createDeliveryKey(page.request, slug)
   const delivered = await readDelivery(request, key, slug, 'landing/spring', 'de-DE')
@@ -865,10 +873,12 @@ test('Versions says what changed and restores an old body as a new draft', async
     .getByRole('button', { name: 'Restore as new draft' })
     .click()
   await expect(sheet).toBeHidden()
-  await expect(page.getByText('v4', { exact: true })).toBeVisible()
+  // Never published, so the bar's pill says Draft, and its tooltip the
+  // version the restore made (dashboard redesign §5.5).
+  await expectStatus(page, 'Draft', 'Version 4')
   // The old body is a *version*, not a rewind: the history says where it came
   // from, and v3 is still there above it.
-  await page.getByRole('button', { name: 'Versions' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Versions' }).click()
   await expect(sheet.getByRole('listitem', { name: 'v4' })).toContainText('Restored v2')
   await expect(sheet.getByRole('listitem', { name: 'v3' })).toBeVisible()
 })
@@ -916,7 +926,8 @@ test('a singleton has one instance, and no way to make another', async ({ page }
   await page.goto(`/p/${slug}/components`)
 
   const row = page.getByRole('row', { name: /^Settings/ })
-  await expect(row.getByText('Singleton · not created yet')).toBeVisible()
+  // The link rather than the words: a phone's stacked line repeats them.
+  await expect(row.getByRole('link', { name: 'Singleton · not created yet' })).toBeVisible()
   await row.getByRole('button', { name: 'Actions for Settings' }).click()
   await expect(page.getByRole('menuitem', { name: 'New instance' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: 'Open instance' }).click()

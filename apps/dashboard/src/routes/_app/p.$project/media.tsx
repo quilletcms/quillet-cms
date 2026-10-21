@@ -4,14 +4,21 @@ import { Upload } from 'lucide-react'
 import { z } from 'zod'
 import { useAsset, useAssets, type AssetView } from '@/api/hooks/assets'
 import { useFolders } from '@/api/hooks/folders'
-import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
+import {
+  AssetGrid,
+  AssetGridSkeleton,
+  PAGE_COLUMNS,
+  type AssetListProps,
+} from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
+import { FilePreviewDialog } from '@/components/media/file-preview-dialog'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderNav } from '@/components/media/folder-nav'
 import { LayoutToggle } from '@/components/media/layout-toggle'
 import { MoveAlert } from '@/components/media/move-alert'
+import { PageHeader } from '@/components/page-header'
 import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
@@ -19,13 +26,12 @@ import { useMoveInto } from '@/components/media/use-move-into'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { type AssetVisibility } from '@/components/media/visibility-toggle'
 import { SidebarSlot } from '@/components/shell/slots'
-import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { formatBytes } from '@/lib/format-bytes'
 import { TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
 
@@ -66,7 +72,7 @@ export const Route = createFileRoute('/_app/p/$project/media')({
 const MAX_QUERY = 100
 
 /** `1.2 GB of 5 GB used`, or `1.2 GB used` where nothing bounds it (spec §9.1). */
-export function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
+function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
   return usage.quotaBytes === null
     ? `${formatBytes(usage.bytes)} used`
     : `${formatBytes(usage.bytes)} of ${formatBytes(usage.quotaBytes)} used`
@@ -139,6 +145,21 @@ function MediaPage() {
     void navigate({ to: '.', search: (was) => ({ ...was, asset: undefined }), replace: true })
   }
 
+  // The file open at full size, or `null`. Component state rather than the
+  // address, unlike the sheet: a look at a file is not somewhere to send
+  // anybody, and the one dialog serves the tiles, the rows and the sheet.
+  const [previewing, setPreviewing] = useState<AssetView | null>(null)
+  // The button that opened it, for focus to go back to — kept beside the file
+  // rather than read off `document.activeElement`, which Safari and Firefox
+  // never move to a clicked button.
+  const [previewOpener, setPreviewOpener] = useState<HTMLElement | null>(null)
+
+  /** Opens a file at full size, remembering what to give focus back to. */
+  const openPreview = (asset: AssetView, opener?: HTMLElement) => {
+    setPreviewOpener(opener ?? null)
+    setPreviewing(asset)
+  }
+
   const searchRef = useRef<HTMLInputElement>(null)
   // The folder a pending upload would land in, or `null` for no dialog. Only a
   // destination: the dialog opens empty and the files are chosen inside it, so
@@ -158,6 +179,7 @@ function MediaPage() {
   )
 
   useBreadcrumb([{ label: 'Media' }])
+  useShellPanel('Media')
 
   const filtered = deferredQ !== '' || type !== 'all' || shown !== 'all'
   // A folder is open — the listing is narrowed the way the search box narrows
@@ -184,6 +206,10 @@ function MediaPage() {
    */
   const listable = !assets.isError && !(empty && !filtered && !inFolder)
 
+  // The page's one primary (spec §5.4). Built once, used wherever an upload is
+  // offered — the header while `listable` and the empty state when not — so
+  // the choice is reachable before a project's first upload rather than being
+  // penned inside the filter row, which a brand-new project never renders.
   const uploadButton = (
     <Button onClick={() => setUploadInto(folderId)}>
       <Upload aria-hidden="true" />
@@ -191,15 +217,10 @@ function MediaPage() {
     </Button>
   )
 
-  // Built once, used wherever an upload is offered — the header while
-  // `listable` and the empty state when not — so the choice is reachable
-  // before a project's first upload rather than being penned inside the
-  // filter row, which a brand-new project never renders.
-  const uploadControls = <div className="flex items-end gap-3">{uploadButton}</div>
-
   const listProps: AssetListProps = {
     assets: assets.items,
     onOpen: openSheet,
+    onPreview: openPreview,
     hasNextPage: assets.hasNextPage,
     isFetchingNextPage: assets.isFetchingNextPage,
     onLoadMore: assets.fetchNextPage,
@@ -207,35 +228,38 @@ function MediaPage() {
   }
 
   return (
-    // `min-h-full` is 100% of the scrolling `main`'s content box, which is
-    // exactly what fits inside its padding — so it never adds a scrollbar of
-    // its own.
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold">Media</h1>
-          <p className="text-sm text-muted-foreground">
-            Files shared by every environment of this project.
-          </p>
-          {/* Reserved while the number is in flight: leaving the line out and
-              putting it back is the whole header, the filters and the grid
-              moving down a line the moment the listing lands. */}
-          {assets.isError ? null : assets.usage ? (
-            <p
-              data-testid="media-usage"
-              className="mt-1 text-sm text-muted-foreground tabular-nums"
-            >
-              {usageLine(assets.usage)}
-            </p>
-          ) : (
-            <Skeleton data-testid="media-usage" className="mt-2 h-4 w-40" />
-          )}
-        </div>
-        {/* The header offers the upload whenever there is a list — or a filter
-            hiding one; the empty state below is the only offer when the
-            project holds nothing at all, and the error state offers none. */}
-        {listable ? uploadControls : null}
-      </div>
+    // `min-h-full` is 100% of the page area's content box inside `main`,
+    // which is exactly what fits inside its padding — so it never adds a
+    // scrollbar of its own.
+    <div className="flex min-h-full w-full flex-col gap-6">
+      <PageHeader
+        title="Media"
+        description={
+          <>
+            Files shared by every environment.
+            {/* The usage finishes the sentence (spec §5.4). Held by a
+                placeholder while the number is in flight, so the line does
+                not change length under somebody reading it. The skeleton's
+                own look on a `<span>`, because the primitive is a `<div>` and
+                this sits inside the header's paragraph. */}
+            {assets.isError ? null : assets.usage ? (
+              <span data-testid="media-usage" className="tabular-nums">
+                {` ${usageLine(assets.usage)}.`}
+              </span>
+            ) : (
+              <span
+                data-testid="media-usage"
+                data-slot="skeleton"
+                className="ml-1 inline-block h-3.5 w-32 animate-pulse rounded-md bg-muted align-middle"
+              />
+            )}
+          </>
+        }
+        // The header offers the upload whenever there is a list — or a filter
+        // hiding one; the empty state below is the only offer when the
+        // project holds nothing at all, and the error state offers none.
+        actions={listable ? uploadButton : undefined}
+      />
 
       {/* Only once the project has a folder: until somebody makes one there is
           a single place for a file to be, and a "Folder path" landmark whose
@@ -243,7 +267,7 @@ function MediaPage() {
           (spec §8). The condition is the project's folders rather than the
           current position — a project *with* folders shows the crumb while
           "All files" is showing too, which is what makes it the way back. */}
-      {/* The project's folder structure, in the shell's sidebar — the same
+      {/* The project's folder structure, in the shell's panel — the same
           portal the Content route mounts its document tree through. The
           content area below is only ever content. */}
       <SidebarSlot>
@@ -313,21 +337,25 @@ function MediaPage() {
               ))}
             </NativeSelect>
           </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="media-shown" className="text-xs font-medium text-muted-foreground">
-              Show
-            </label>
-            <NativeSelect
-              id="media-shown"
-              value={shown}
-              onChange={(event) => setShown(event.target.value as 'all' | AssetVisibility)}
-            >
-              <option value="all">All files</option>
-              <option value="public">Public</option>
-              <option value="private">Private</option>
-            </NativeSelect>
+          {/* What is shown and how, kept together on the right (spec §5.4),
+              where they stay when the row wraps. */}
+          <div className="ml-auto flex items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="media-shown" className="text-xs font-medium text-muted-foreground">
+                Show
+              </label>
+              <NativeSelect
+                id="media-shown"
+                value={shown}
+                onChange={(event) => setShown(event.target.value as 'all' | AssetVisibility)}
+              >
+                <option value="all">All files</option>
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </NativeSelect>
+            </div>
+            <LayoutToggle value={layout} onChange={setLayout} />
           </div>
-          <LayoutToggle value={layout} onChange={setLayout} />
         </div>
       ) : null}
 
@@ -343,7 +371,7 @@ function MediaPage() {
       />
 
       {assets.isPending ? (
-        <AssetGridSkeleton label="Loading files" />
+        <AssetGridSkeleton label="Loading files" columns={PAGE_COLUMNS} />
       ) : assets.isError ? (
         <ErrorState error={assets.error} onRetry={assets.refetch} />
       ) : empty && filtered ? (
@@ -368,9 +396,10 @@ function MediaPage() {
         // A sentence about this folder rather than about the project, which
         // holds whatever is filed elsewhere: "No files yet" here would be
         // false the moment any other folder had a file in it. No action of its
-        // own — `listable` is true here, so the header above is already
-        // offering Upload and New folder, and a second copy would give a
-        // screen reader two identically named buttons for one job.
+        // own — `listable` is true here, so the page header is already
+        // offering Upload files and the panel New folder, and a second copy
+        // would give a screen reader two identically named buttons for one
+        // job.
         <EmptyState
           title="Nothing in this folder"
           description="Upload files while this folder is open and they land in it, or drop them anywhere on this page. Everything filed elsewhere is still under All files."
@@ -379,7 +408,7 @@ function MediaPage() {
         <EmptyState
           title="No files yet"
           description="Upload images, PDFs and other files here, then place them in documents from the editor. Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires."
-          action={uploadControls}
+          action={uploadButton}
         />
       ) : layout === 'grid' ? (
         <AssetGrid {...listProps} draggable />
@@ -406,6 +435,18 @@ function MediaPage() {
         defaultEnv={defaultEnv}
         onOpenChange={(next) => {
           if (!next) closeSheet()
+        }}
+        onPreview={openPreview}
+      />
+
+      {/* Beside the sheet rather than inside it: the sheet keeps its file and
+          its form while this is open over it, and is as it was when this
+          closes. */}
+      <FilePreviewDialog
+        asset={previewing}
+        opener={previewOpener}
+        onOpenChange={(next) => {
+          if (!next) setPreviewing(null)
         }}
       />
     </div>

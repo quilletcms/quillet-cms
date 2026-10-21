@@ -3,9 +3,10 @@ import { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { useDocument } from '@/api/hooks/documents'
 import { DocumentEditor } from '@/components/editor/document-editor'
+import { DocumentStatus } from '@/components/editor/document-status'
 import { NotTranslated } from '@/components/editor/not-translated'
 import { LocaleSwitcher } from '@/components/shell/locale-switcher'
-import { TopBarActions } from '@/components/shell/slots'
+import { PageBarMeta } from '@/components/shell/slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -88,19 +89,33 @@ function DocumentPage() {
   const urlLocale = rawLocale || undefined
   const key = _splat ?? ''
   const locale = urlLocale ?? project.defaultLocale
+  const unknownLocale = urlLocale !== undefined && !project.locales.includes(urlLocale)
+  // The same query `OpenDocument` reads, so the status costs no request of its
+  // own and cannot disagree with the editor about the version it is showing.
+  const open = useDocument(project.slug, env.key, key, locale, { enabled: !unknownLocale })
 
   return (
     <>
-      {/* Above the document rather than inside it, because it outlives every
-          state the document has — including the one where there is no document
-          in this locale at all. */}
-      <TopBarActions>
+      {/* Above the document rather than inside it, because the locale
+          switcher outlives every state the document has — including the one
+          where there is no document in this locale at all. The status pill is
+          in the same call, before it (spec §5.3): two portals into one place
+          land in the order they mount, and the document arrives after the
+          switcher. Only for the draft — version mode is a look at one moment
+          of the past, which is not where the document stands. */}
+      <PageBarMeta>
+        {version === undefined && open.data ? (
+          <DocumentStatus
+            version={open.data.version}
+            publishedVersion={open.data.publishedVersion}
+          />
+        ) : null}
         <LocaleSwitcher project={project} env={env.key} documentKey={key} locale={locale} />
-      </TopBarActions>
+      </PageBarMeta>
 
       <BackToList slug={project.slug} env={env.key} urlEnv={urlEnv} />
 
-      {urlLocale !== undefined && !project.locales.includes(urlLocale) ? (
+      {unknownLocale ? (
         // A state rather than a silent redirect: the address is wrong, and
         // rewriting it would hide a broken link somebody is about to send
         // again. Before anything is fetched, because a locale the project

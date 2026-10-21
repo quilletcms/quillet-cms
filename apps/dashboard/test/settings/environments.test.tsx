@@ -17,12 +17,12 @@ async function openNewEnvironment() {
 describe('/settings/environments', () => {
   it('lists the environments and marks the default one', async () => {
     await renderRoute('/p/acme/settings/environments')
-    // Scoped to the page: the sidebar's switcher names the current environment
+    // Scoped to the page: the header's switcher names the current environment
     // too, and this is about the list rather than about what is selected.
     const page = screen.getByRole('main')
-    const row = (await within(page).findByText('Main')).closest('li') as HTMLElement
+    const row = (await within(page).findByText('Main')).closest('tr') as HTMLElement
     expect(within(row).getByText('Default')).toBeInTheDocument()
-    const staging = within(page).getByText('Staging').closest('li') as HTMLElement
+    const staging = within(page).getByText('Staging').closest('tr') as HTMLElement
     expect(within(staging).queryByText('Default')).toBeNull()
   })
 
@@ -116,8 +116,8 @@ function bindKeyToStaging() {
  * Tabs until the given control has focus, the way a keyboard user arrives.
  *
  * The cap is generous because the walk starts at the top of the document: the
- * skip link, the sidebar, the environment switcher and the settings tabs all
- * come before the list. It is a cap rather than a count so a control added to
+ * skip link, the header with its environment switcher, the section tabs and
+ * the settings sections in the left panel all come before the list. It is a cap rather than a count so a control added to
  * the chrome does not break a test about this page.
  */
 async function tabTo(target: HTMLElement): Promise<void> {

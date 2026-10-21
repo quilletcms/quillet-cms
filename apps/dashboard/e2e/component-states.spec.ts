@@ -3,6 +3,7 @@ import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import {
+  chooseNewComponent,
   createEnvironment,
   createProject,
   createWebhook,
@@ -199,11 +200,17 @@ test.describe('the components library', () => {
     await page.goto(`/p/${seed.empty}/components`)
     await expect(page.getByText('No components yet')).toBeVisible()
     // The empty state carries the action that ends it, and is the only place
-    // offering it while there is nothing to list.
-    await expect(page.getByRole('link', { name: 'New component' })).toBeVisible()
+    // offering it while there is nothing to list: one New menu, whose two
+    // kinds are both the builder route.
+    await expect(
+      page.getByRole('main').getByRole('button', { name: 'New', exact: true }),
+    ).toHaveCount(1)
     await expectFitsWhenNarrow(page)
     await shot(page, 'components-empty')
     await axeIsClean(page)
+
+    await chooseNewComponent(page)
+    await expect(page).toHaveURL(/\/components\/new/)
   })
 
   test('error', async ({ page, seed }) => {
@@ -221,16 +228,15 @@ test.describe('the components library', () => {
     await page.goto(`/p/${seed.full}/components`)
     const table = page.getByRole('table', { name: 'Components' })
 
-    // Published once and edited since: a draft over a live version, which is
-    // the one column that is a sentence rather than a number.
+    // Published once and edited since: a draft over a live version, which the
+    // Status column calls Changed, as the content index does (spec §5.5).
     const hero = table.getByRole('row', { name: /^hero/ })
     await expect(hero.getByRole('link', { name: 'hero' })).toBeVisible()
     await expect(hero).toContainText('3 fields')
-    await expect(hero).toContainText('v2')
-    await expect(hero).toContainText('v1 · draft ahead')
+    await expect(hero).toContainText('Changed')
 
     // And one nobody has published, which says so rather than showing a dash.
-    await expect(table.getByRole('row', { name: /^cta/ })).toContainText('Not published')
+    await expect(table.getByRole('row', { name: /^cta/ })).toContainText('Draft')
 
     await expectFitsWhenNarrow(page)
     await shot(page, 'components-populated')
@@ -246,8 +252,9 @@ test('the new-component screen, as it opens and with its refusal under the box',
 }) => {
   await page.goto(`/p/${seed.full}/components`)
   // A link, not a dialog: the builder route is the door the spec names (§3.1),
-  // and the dialog that used to stand in for it is gone.
-  await page.getByRole('link', { name: 'New component' }).click()
+  // and the dialog that used to stand in for it is gone. It sits behind the
+  // New menu, beside Page.
+  await chooseNewComponent(page)
   await expect(page).toHaveURL(/\/components\/new/)
 
   const name = page.getByLabel('Name')
@@ -456,9 +463,14 @@ test.describe('the used-by panel', () => {
 
   test('empty', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    // The hero nothing points at — a real empty answer rather than a staged one.
+    // The hero nothing points at — a real empty answer rather than a staged
+    // one — and no card for it: Used by is drawn only while something points
+    // here (spec §5.3). Waited for through the loading state going, so the
+    // absence is the answer rather than the moment before it.
     await page.goto(`/p/${slug}/content/heroes/summer`)
-    await expect(page.getByText('Not referenced.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-empty')
     await axeIsClean(page)
@@ -727,11 +739,11 @@ test.describe('the media page', () => {
     await expect(list.getByRole('listitem')).toHaveCount(3)
     // The size and the dimensions are the tile's description rather than part
     // of its name, so a file is announced once and measured after.
-    await expect(list.getByRole('button', { name: 'photo.jpg' })).toHaveAccessibleDescription(
-      /2400 × 1350$/,
-    )
+    await expect(
+      list.getByRole('button', { name: 'photo.jpg', exact: true }),
+    ).toHaveAccessibleDescription(/2400 × 1350$/)
     // The quota this suite runs with (`api.env`), not the default one.
-    await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used$/)
+    await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used\.$/)
     await expectFitsWhenNarrow(page)
     await shot(page, 'media-grid')
     await axeIsClean(page)
@@ -802,7 +814,7 @@ test.describe('the detail sheet', () => {
     const loading = sheet.getByRole('status', { name: 'Checking where this file is used…' })
     await stall(page, assetReferences(slug), { ms: 3000, loading })
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     await expect(loading).toBeVisible()
     // Measured once it has finished sliding in. A `side="right"` sheet enters
     // translated 50 px past its own edge, so a box read the moment it appears
@@ -819,7 +831,7 @@ test.describe('the detail sheet', () => {
   test('used-by empty, with a PDF preview', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'note.pdf' }).click()
+    await page.getByRole('button', { name: 'note.pdf', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'note.pdf' })
     await expect(sheet.getByText('Not used by any document.')).toBeVisible()
     // Before the box is measured, for the reason the loading state gives.
@@ -852,7 +864,7 @@ test.describe('the detail sheet', () => {
     // The tile has no picture either: the icon and the extension, which is the
     // other place the same colour is drawn.
     await expect(page.getByRole('list', { name: 'Files' })).toContainText('WOFF2')
-    await page.getByRole('button', { name: 'glyphs.woff2' }).click()
+    await page.getByRole('button', { name: 'glyphs.woff2', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'glyphs.woff2' })
     await expect(sheet.getByText('No preview for this type.')).toBeVisible()
     await settle(sheet)
@@ -865,7 +877,7 @@ test.describe('the detail sheet', () => {
     const { slug } = await aProjectWithFiles(page.request)
     await serverError(page, assetReferences(slug))
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
     await expect(sheet.getByRole('alert')).toHaveText('Could not check where this file is used.')
     await expect(sheet.getByRole('button', { name: 'Retry' })).toBeVisible()
@@ -879,7 +891,7 @@ test.describe('the detail sheet', () => {
   test('populated, with the delete taken away and the refusal', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
     await page.goto(`/p/${slug}/media`)
-    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await page.getByRole('button', { name: 'photo.jpg', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
     await expect(sheet.getByRole('img', { name: 'Preview of photo.jpg' })).toBeVisible()
     await expect(sheet.getByRole('link', { name: 'prod · pages/home · en-US' })).toBeVisible()
@@ -1314,8 +1326,8 @@ test.describe('the instances tab', () => {
     // A component nobody has made an instance of says so on the row — and the
     // row is a link at that count too, which is the dead end the tab closed.
     const row = page.getByRole('row', { name: /^Hero/ })
-    await expect(row).toContainText('No instances')
-    await row.getByRole('link', { name: 'No instances' }).click()
+    await expect(row).toContainText('Not used yet')
+    await row.getByRole('link', { name: 'Not used yet' }).click()
     const panel = page.getByRole('tabpanel', { name: /Instances/ })
     await expect(panel).toContainText('No instances yet')
     await expect(panel.getByRole('button', { name: 'New instance' })).toBeVisible()
@@ -1942,20 +1954,24 @@ test.describe('the environment dialog', () => {
     await axeIsClean(page)
   })
 
-  test('Preview on website, with nowhere to preview', async ({ page, seed }) => {
+  // Preview › On website (spec §5.3): the reason is written in the menu, under
+  // the unavailable item, where a tooltip used to hold it.
+  test('Preview › On website, with nowhere to preview', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content/landing/hero`)
-    const button = page.getByRole('button', { name: 'Preview on website' })
-    await expect(button).toHaveAttribute('aria-disabled', 'true')
-    await button.hover()
-    const tooltip = page.getByRole('tooltip')
-    await expect(tooltip).toBeVisible()
-    await settle(tooltip)
-    await expectBoxToFit(page, tooltip)
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
+    const menu = page.getByRole('menu')
+    const item = menu.getByRole('menuitem', { name: 'On website' })
+    await expect(item).toHaveAttribute('aria-disabled', 'true')
+    await expect(
+      menu.getByText('Set a website preview URL in Settings › Environments.'),
+    ).toBeVisible()
+    await settle(menu)
+    await expectBoxToFit(page, menu)
     await shot(page, 'editor-website-preview-disabled')
     await axeIsClean(page)
   })
 
-  test('Preview on website, ready to press', async ({ page }) => {
+  test('Preview › On website, ready to press', async ({ page }) => {
     const slug = await createProject(page.request, { slug: `prevst-${unique()}`, name: 'Preview' })
     await putDocument(page.request, {
       slug,
@@ -1970,10 +1986,14 @@ test.describe('the environment dialog', () => {
       previewUrl: 'http://127.0.0.1:4599/api/preview',
     })
     await page.goto(`/p/${slug}/content/landing/hero`)
-    const button = page.getByRole('button', { name: 'Preview on website' })
-    await expect(button).not.toHaveAttribute('aria-disabled', 'true')
-    await settle(button)
-    await expectBoxToFit(page, button)
+    await page.getByRole('main').getByRole('button', { name: 'Preview', exact: true }).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'On website' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await settle(menu)
+    await expectBoxToFit(page, menu)
     await shot(page, 'editor-website-preview-ready')
     await axeIsClean(page)
   })
@@ -2306,7 +2326,7 @@ test.describe('the promote screen', () => {
     await shot(page, 'promote-recent-empty')
     await axeIsClean(page)
 
-    const panel = page.getByRole('region', { name: 'Recent promotions into prod' })
+    const panel = page.getByRole('region', { name: 'Recent promotions into Prod' })
     const waiting = panel.getByRole('status', { name: 'Loading the recent promotions' })
     await stall(page, promotions, { loading: waiting })
     await page.goto(`/p/${slug}/promote`)
@@ -2338,7 +2358,7 @@ test.describe('the promote screen', () => {
 
     // One record's entries, in the sheet §9.7 opens them in.
     await panel.getByRole('listitem').first().getByRole('button').click()
-    const sheet = page.getByRole('dialog', { name: 'Recent promotions into prod' })
+    const sheet = page.getByRole('dialog', { name: 'Recent promotions into Prod' })
     await expect(sheet.getByText('landing/hero (en-US)')).toBeVisible()
     await settle(sheet)
     await expectBoxToFit(page, sheet)

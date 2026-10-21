@@ -262,7 +262,7 @@ describe('the document tree', () => {
     state.documents.clear()
     await renderRoute('/p/acme/content')
     // A line per empty section, and the New button on the summary beside them
-    // rather than four of it in the sidebar.
+    // rather than four of it in the left panel.
     await waitFor(() => expect(screen.getAllByText('None here')).toHaveLength(4))
     expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
     // Four trees, each holding nothing: the sections are a stable structure
@@ -280,21 +280,29 @@ describe('the document tree', () => {
     listingFails()
     await renderRoute('/p/acme/content')
 
-    // Scoped to the sidebar: the summary beside it reads the same listing and
+    // Scoped to the left panel: the summary beside it reads the same listing and
     // says so too, and an unscoped query would not know which one it found.
-    const sidebar = within(screen.getByRole('complementary', { name: 'Project' }))
+    const panel = within(screen.getByRole('complementary', { name: 'Project' }))
     // One per section: each owns its own query, and Schemas reads a different
     // prefix from the other three, so a section that can still answer is not
     // silenced by one that cannot.
-    const alerts = await sidebar.findAllByRole('alert')
+    const alerts = await panel.findAllByRole('alert')
     expect(alerts[0]).toHaveTextContent('The document store is unreachable.')
-    expect(sidebar.getAllByRole('button', { name: copy.tryAgain }).length).toBeGreaterThan(0)
+    expect(panel.getAllByRole('button', { name: copy.tryAgain }).length).toBeGreaterThan(0)
   })
 
+  // The index draws no page bar (spec §3.4's ruling), so there the folder in
+  // view names the tab; the crumbs are drawn over a document open in it.
   it('names where you are, one crumb per folder', async () => {
     await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
+    await waitFor(() => expect(document.title).toBe('guides · Acme · Quillet'))
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+  })
+
+  it('draws the folders as crumbs over a document open in them', async () => {
+    await renderRoute('/p/acme/content/docs/guides/setup')
     const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides$/)
+    expect(breadcrumb).toHaveTextContent(/^docs\s*\/\s*guides\s*\/\s*setup$/)
     expect(within(breadcrumb).getByRole('link', { name: 'docs' })).toHaveAttribute(
       'href',
       '/p/acme/content?prefix=docs%2F',
@@ -637,6 +645,20 @@ describe('the open document in the tree', () => {
     ).toHaveLength(1)
   })
 
+  it('draws the open document as the selected row, and no other', async () => {
+    // The mockup's one filled row (spec §3.3): what is marked for a screen
+    // reader is also what is marked for the eye.
+    await renderRoute('/p/acme/content/_schemas/hero')
+    const schemas = await screen.findByRole('tree', { name: 'Schemas' })
+    expect(linkIn(within(schemas).getByRole('treeitem', { name: 'hero' }))).toHaveClass(
+      'bg-muted',
+      'font-medium',
+    )
+    expect(linkIn(within(schemas).getByRole('treeitem', { name: 'cta' }))).not.toHaveClass(
+      'bg-muted',
+    )
+  })
+
   it('moves to the row opened next, and never marks two', async () => {
     const { router } = await renderRoute('/p/acme/content/_schemas/hero')
     const schemas = await screen.findByRole('tree', { name: 'Schemas' })
@@ -841,6 +863,28 @@ describe('a row’s component', () => {
     expect(
       within(within(instances).getByRole('treeitem', { name: 'hero' })).getAllByText('hero'),
     ).toHaveLength(2)
+  })
+
+  it('gives way in its metadata before its name when the panel is narrow', async () => {
+    // The panel is 256 px: a long component and a list of locales beside the
+    // name must be cut before the name is, so the row still says which
+    // document it is. Asserted as structure — jsdom lays nothing out.
+    await renderRoute('/p/acme/content?prefix=landing%2F')
+    const instances = await screen.findByRole('tree', { name: 'Component instances' })
+    const spring = within(instances).getByRole('treeitem', { name: 'spring' })
+    const name = within(spring).getByText('spring')
+    expect(name).toHaveClass('min-w-0', 'truncate')
+    expect(name).not.toHaveClass('shrink-0')
+    for (const meta of [
+      within(spring).getByText('page'),
+      within(spring).getByText('de-DE · en-US'),
+    ]) {
+      expect(meta).toHaveClass('min-w-0', 'truncate')
+      expect(meta).not.toHaveClass('shrink-0')
+    }
+    // The locales go first, then the component: the order the weights say.
+    expect(within(spring).getByText('de-DE · en-US')).toHaveClass('shrink-[1000]')
+    expect(within(spring).getByText('page')).toHaveClass('shrink-[100]')
   })
 
   it('says nothing on a row that answers to no component', async () => {

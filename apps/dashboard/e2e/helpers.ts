@@ -416,19 +416,24 @@ export async function shot(page: Page, name: string): Promise<void> {
 
 /**
  * No horizontal scrollbar, which is the failure 1024 px has and 1280 px does
- * not: a fixed sidebar beside content that will not shrink.
+ * not: a fixed left panel beside content that will not shrink.
  *
  * And, inside the project shell, no vertical one either: there the content
  * area is the only thing that scrolls (`AppShell`), and a page that scrolls
- * as a whole is a sidebar and a Save button that have left the screen. The
- * pages drawn without the shell — sign-in, the project list — scroll the
- * ordinary way and are only held to the first rule.
+ * as a whole is a panel and a Save button that have left the screen. The
+ * pages drawn without the shell — sign-in, the project list, Account, the
+ * create-project form — scroll the ordinary way and are only held to the
+ * first rule.
+ *
+ * The shell is told by its section tabs rather than by `main#content`: the
+ * pages around it have a `main#content` of their own since the redesign
+ * (`AppFrame`), and the skip link's target is no longer a sign of the shell.
  */
 export async function expectToFit(page: Page): Promise<void> {
   const { sideways, down, shell } = await page.evaluate(() => ({
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     down: document.documentElement.scrollHeight > window.innerHeight,
-    shell: document.getElementById('content') !== null,
+    shell: document.querySelector('nav[aria-label="Project sections"]') !== null,
   }))
   expect(sideways, 'the page scrolls sideways at this width').toBe(false)
   if (shell) expect(down, 'the shell scrolls as a whole rather than its content area').toBe(false)
@@ -437,13 +442,68 @@ export async function expectToFit(page: Page): Promise<void> {
 /**
  * The same question as `expectToFit`, asked only where it can fail.
  *
- * 1024 px is the width the fixed sidebar and a table can push each other out
+ * 1024 px is the width the fixed left panel and a table can push each other out
  * of; at 1280 there is room for both and the assertion would prove nothing —
  * so it is made against the narrow project and skipped in the wide one. Here
- * rather than in a spec file because three of them want it.
+ * rather than in a spec file because three of them want it. `phone` asks the
+ * same of 390 px as well (`expectToFitOnPhone`).
  */
-export async function expectFitsWhenNarrow(page: Page): Promise<void> {
-  if (base.info().project.name === 'narrow') await expectToFit(page)
+export async function expectFitsWhenNarrow(
+  page: Page,
+  { phone = false }: { phone?: boolean } = {},
+): Promise<void> {
+  if (base.info().project.name !== 'narrow') return
+  await expectToFit(page)
+  if (phone) await expectToFitOnPhone(page)
+}
+
+/** The phone the redesign is drawn for (dashboard redesign §3.6, §8). */
+const PHONE = { width: 390, height: 844 }
+
+/**
+ * No horizontal scrollbar at 390 px either (dashboard redesign §8), asked of
+ * the three screens a phone is most likely to open: the content index, an
+ * editor and Settings.
+ *
+ * In the narrow project only, and on the page the test already built, rather
+ * than as a third Playwright project: three screens do not justify running the
+ * whole suite a third time, and the state worth measuring is the populated one
+ * a test has just waited for. The window is put back afterwards so whatever
+ * the test does next happens at the width it was written for.
+ *
+ * Sideways only, which is what §8 asks of a phone: the shell's other rule, that
+ * only the content area scrolls, is the same layout at every width and is
+ * already held at 1024 px. But of the content area as well as the page: the
+ * shell's grid caps its one column at the window, so a page too wide for a
+ * phone scrolls sideways inside `main` and never widens the document — a
+ * check of the document alone could not fail there.
+ *
+ * The panel leaving is what says the phone layout has rendered: below 1024 px
+ * it is a re-render through a media query and not merely a reflow, and
+ * measuring before it would measure the desktop layout squeezed. Its coming
+ * back is waited for in the same way, so the test goes on with the layout it
+ * was written against.
+ */
+async function expectToFitOnPhone(page: Page): Promise<void> {
+  const before = page.viewportSize()
+  const panel = page.getByRole('complementary', { name: 'Project' })
+  const panels = await panel.count()
+  await page.setViewportSize(PHONE)
+  try {
+    await expect(panel).toHaveCount(0)
+    const { sideways, inside } = await page.evaluate(() => {
+      const content = document.getElementById('content')
+      return {
+        sideways: document.documentElement.scrollWidth > window.innerWidth,
+        inside: content !== null && content.scrollWidth > content.clientWidth,
+      }
+    })
+    expect(sideways, 'the page scrolls sideways at 390 px').toBe(false)
+    expect(inside, 'the content area scrolls sideways at 390 px').toBe(false)
+  } finally {
+    if (before) await page.setViewportSize(before)
+  }
+  await expect(panel).toHaveCount(panels)
 }
 
 /**
@@ -633,7 +693,7 @@ export interface ActiveElement {
   /**
    * Which section's tree it is inside, by that tree's own name, or `null`.
    *
-   * The name rather than a flag, because the sidebar holds three: Tab leaving
+   * The name rather than a flag, because the left panel holds several: Tab leaving
    * Documents lands in Component instances, which is still "inside a tree" and
    * is exactly the thing a single flag could not tell apart.
    */
@@ -695,6 +755,19 @@ export async function openComponent(page: Page, slug: string, name: string): Pro
 }
 
 /**
+ * Takes the components library's door to a new component: the New menu, then
+ * the kind. A menu since `1897737`, because Component and Page open the same
+ * builder route and differ only in the seed (`?kind=page`).
+ */
+export async function chooseNewComponent(
+  page: Page,
+  kind: 'Component' | 'Page' = 'Component',
+): Promise<void> {
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: kind, exact: true }).click()
+}
+
+/**
  * One row of the builder's field list, by the field's name.
  *
  * The row names itself `<name>, <type>` (`builder/field-row.tsx`), so the
@@ -720,6 +793,39 @@ export async function addBlock(page: Page, kind: string): Promise<Locator> {
   const block = page.getByRole('group', { name: new RegExp(`^${kind}, block ${before + 1} of `) })
   await expect(block).toBeVisible()
   return block
+}
+
+/**
+ * Waits for the document editor's status pill to say Published and, when a
+ * version is given, reads it back from the pill's tooltip (dashboard redesign
+ * §5.3: the version moved off the bar and into the tooltip).
+ *
+ * Focused rather than hovered: the pill is a tab stop so the version is
+ * reachable without a pointer, and focus opens the tooltip in every project,
+ * the touch-emulating narrow one included. Blurred afterwards so the tooltip
+ * does not sit over whatever the test does next.
+ */
+export async function expectPublished(page: Page, version?: number): Promise<void> {
+  await expectStatus(page, 'Published', version === undefined ? undefined : `Version ${version}`)
+}
+
+/**
+ * The same pill, for any of its three words — the editor's and the builder's
+ * (dashboard redesign §5.3, §5.5) — and, when given, what its tooltip says:
+ * `Version 4`, or `Version 4 · version 3 is published` once it has changed.
+ */
+export async function expectStatus(
+  page: Page,
+  status: 'Draft' | 'Published' | 'Changed since published',
+  tooltip?: string,
+): Promise<void> {
+  const word = page.getByText(status, { exact: true })
+  await expect(word).toBeVisible()
+  if (tooltip === undefined) return
+  const pill = page.locator('[tabindex="0"]', { has: word })
+  await pill.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(tooltip)
+  await pill.blur()
 }
 
 /** The two projects and two people every state and accessibility test reads. */

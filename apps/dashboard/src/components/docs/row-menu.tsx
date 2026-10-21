@@ -49,7 +49,7 @@ interface RowMenuProps {
  * The actions a document row has, in a menu anybody can see.
  *
  * The trigger is drawn on hover and on focus within the row and hidden the
- * rest of the time — forty ellipses down a sidebar are noise, one under the
+ * rest of the time — forty ellipses down a panel are noise, one under the
  * pointer is an affordance — and it is out of the tab order: the tree is one
  * tab stop, and a row is reached with the arrows, not with Tab. Each item
  * names the key that does the same thing from the row itself, which is the
@@ -63,7 +63,7 @@ interface RowMenuProps {
  *
  * Not modal: a modal menu hides the rest of the page from assistive
  * technology while it is open, which for a dialog is the point and for a
- * three-item menu on one row is the whole sidebar going quiet.
+ * three-item menu on one row is the whole panel going quiet.
  */
 export function RowMenu({
   name,

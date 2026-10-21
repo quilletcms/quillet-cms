@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { ChevronsUpDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useKeepInView } from '@/lib/use-keep-in-view'
 import { ANY, matching, nameOf, useRefCandidates, type Candidate } from './ref-candidates'
 import type { FieldWiring } from '@/components/form/field'
 
@@ -96,6 +97,7 @@ export function RefPicker({
   // `aria-controls` at, and saying otherwise would announce a listbox that is
   // not there. The panel below still says why it is empty.
   const expanded = open && matches.length > 0
+  const popup = useKeepInView<HTMLDivElement>(open, matches.length)
   const at = active === null ? null : Math.min(active, matches.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 
@@ -246,7 +248,10 @@ export function RefPicker({
       ) : null}
 
       {open ? (
-        <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
+        <div
+          ref={popup}
+          className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md"
+        >
           {/* The same sentence, drawn rather than announced: the live region
               above is the one a screen reader reads, and two of them would say
               everything twice. Said here and nowhere else — the field still

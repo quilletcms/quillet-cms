@@ -86,7 +86,7 @@ export function useMyRole(slug: string): MyRole {
     error: project.error,
     // A project that could not be read at all leaves the controls up, so a
     // failed read never hides an owner's own buttons — which also means a
-    // failed read shows a viewer the Keys tab, and the API refuses them on
+    // failed read shows a viewer the Keys link, and the API refuses them on
     // the way in. In practice the branch is near dead: the shell's loader
     // has already read the project by the time any settings screen renders,
     // so `isError` here can only be a refetch failing after a successful

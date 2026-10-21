@@ -33,8 +33,9 @@ describe('the logo', () => {
   it('takes somebody back to their projects from inside one', async () => {
     await renderRoute('/p/acme/content')
 
-    const sidebar = screen.getByRole('complementary', { name: 'Project' })
-    expect(within(sidebar).getByRole('link', { name: APP_NAME })).toHaveAttribute('href', '/')
+    // The mark in the header's corner, named for where it goes (spec §3.1).
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/')
   })
 
   it('says which application failed to open, on the screens with no chrome', async () => {

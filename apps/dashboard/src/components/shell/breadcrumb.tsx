@@ -1,4 +1,5 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
+import { cn } from 'cn'
 
 export interface Crumb {
   label: string
@@ -18,14 +19,20 @@ export interface Crumb {
  * carries `aria-current="page"` instead, which is how a screen reader says the
  * same thing.
  */
-export function Breadcrumb({ items }: { items: Crumb[] }) {
+export function Breadcrumb({ items, className }: { items: Crumb[]; className?: string }) {
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0">
+    <nav aria-label="Breadcrumb" className={cn('min-w-0', className)}>
       <ol className="flex min-w-0 items-center gap-1.5 text-sm">
         {items.map((item, index) => {
           const last = index === items.length - 1
           return (
-            <li key={`${index}-${item.label}`} className="flex min-w-0 items-center gap-1.5">
+            <li
+              key={`${index}-${item.label}`}
+              // The earlier crumbs give way first: they shrink four times as
+              // fast as the last, which is the page being looked at and the
+              // one crumb worth keeping readable when the row is short.
+              className={cn('flex min-w-0 items-center gap-1.5', last ? 'shrink' : 'shrink-[4]')}
+            >
               {index > 0 ? (
                 <span aria-hidden="true" className="text-muted-foreground">
                   /

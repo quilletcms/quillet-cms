@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { cn } from 'cn'
 import { errorMessage } from '@/api/errors'
 import { useKeys, useRevokeKey } from '@/api/hooks/keys'
 import type { Role } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PageHeader } from '@/components/page-header'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { copy } from '@/lib/copy'
 import { relativeTime } from '@/lib/relative-time'
 import { NewKeyDialog } from './new-key-dialog'
@@ -28,6 +31,25 @@ interface KeysPanelProps {
 }
 
 /**
+ * The page's header, in every state it has (dashboard redesign §5.7): the
+ * page named and explained whatever comes under it, and New key as its one
+ * primary once there is a listing to add to.
+ *
+ * The second sentence is for somebody who arrived from a refusal: a key can
+ * never be an owner, so the CLI refuses to create an environment or mint a key
+ * with one, and this is the place to say what would have worked.
+ */
+function KeysHeader({ actions }: { actions?: ReactNode }) {
+  return (
+    <PageHeader
+      title="Keys"
+      description={`Keys let a site or a pipeline read and write this project. ${copy.tokensAreForPeople}`}
+      actions={actions}
+    />
+  )
+}
+
+/**
  * The credentials that reach this project without a person behind them
  * (spec §9.1).
  *
@@ -40,14 +62,26 @@ interface KeysPanelProps {
 export function KeysPanel({ slug, environments, role }: KeysPanelProps) {
   if (role !== undefined && role !== 'owner') {
     return (
-      <EmptyState
-        title="You can't manage API keys"
-        description="You need the owner role to manage API keys."
-      />
+      <div className="flex flex-col gap-6">
+        <KeysHeader />
+        <EmptyState
+          title="You can't manage API keys"
+          description="You need the owner role to manage API keys."
+        />
+      </div>
     )
   }
   return <KeysTable slug={slug} environments={environments} />
 }
+
+/**
+ * A cell only a wide window draws. Below 640 px the row is stacked instead —
+ * the name and key id, then the kind, the scopes, the environment and the
+ * last use on one muted line (spec §3.6), which the name cell carries itself.
+ * Created stays a wide window's: on a phone the last use is the date that
+ * answers "is this key still in use?".
+ */
+const WIDE = WIDE_CELL
 
 /**
  * The listing itself, for an owner or for a role nobody could work out.
@@ -55,23 +89,32 @@ export function KeysPanel({ slug, environments, role }: KeysPanelProps) {
  * Revoked keys stay in the table with a badge rather than disappearing: "this
  * key existed, and stopped working then" is the whole question somebody is
  * asking when they come here after a leak.
+ *
+ * An index table in a card (dashboard redesign §3.5), with a muted header row.
  */
 function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
   const keys = useKeys(slug)
 
-  if (keys.isPending) return <LoadingState label="Loading API keys" />
-  if (keys.isError) return <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+  if (keys.isPending) {
+    return (
+      <div className="flex flex-col gap-6">
+        <KeysHeader />
+        <LoadingState label="Loading API keys" />
+      </div>
+    )
+  }
+  if (keys.isError) {
+    return (
+      <div className="flex flex-col gap-6">
+        <KeysHeader />
+        <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+      </div>
+    )
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        {/* A key can never be an owner, so the CLI refuses to create an
-            environment or mint a key with one. Somebody who has just met that
-            refusal comes here, which makes this the place to say what would
-            have worked. */}
-        <p className="max-w-xl text-sm text-muted-foreground">{copy.tokensAreForPeople}</p>
-        <NewKeyDialog slug={slug} environments={environments} />
-      </div>
+    <div className="flex flex-col gap-6">
+      <KeysHeader actions={<NewKeyDialog slug={slug} environments={environments} />} />
 
       {keys.data.length === 0 ? (
         <EmptyState
@@ -79,43 +122,66 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
           description="A key is how the CLI pushes content and how a site reads it. Mint one when something other than a person needs to reach this project."
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        <TableCard>
           <table className="w-full text-left text-sm">
-            <thead className="border-b text-xs text-muted-foreground">
+            <caption className="sr-only">API keys</caption>
+            {/* Tinted, so its words are on a muted surface: `text-on-muted`
+                (styles.css carries the measurement). */}
+            <TableHead className="text-on-muted">
               <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Name
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Kind
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Scopes
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Environment
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Last used
                 </th>
-                <th scope="col" className="px-4 py-2 font-medium">
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Created
                 </th>
-                <th scope="col" className="px-4 py-2">
+                <th scope="col" className="px-4 py-2.5">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
-            </thead>
+            </TableHead>
             <tbody className="divide-y">
               {keys.data.map((key) => (
-                <KeyRow key={key.id} slug={slug} apiKey={key} />
+                <KeyRow key={key.id} slug={slug} apiKey={key} environments={environments} />
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
     </div>
   )
+}
+
+/**
+ * What this key can reach, in the person's terms.
+ *
+ * `env: null` is two different keys and the column must not fold them into
+ * one: a key bound to no environment reaches every one of them, and a key
+ * whose environment was deleted reached exactly that one and now reaches
+ * nothing. `envDeleted` is what the API sends to tell them apart, and this is
+ * the screen somebody reads to answer "what could this credential reach?" —
+ * the one place a guess is worse than no answer.
+ *
+ * A bound key is named by its environment's display name, as the switcher and
+ * Promote name it, and by its key only if the project's list has no such
+ * environment.
+ */
+function scopeOf(apiKey: KeyView, environments: EnvironmentView[]): string {
+  if (apiKey.envDeleted) return 'Environment deleted'
+  if (apiKey.env === null) return 'Every environment'
+  return environments.find((environment) => environment.key === apiKey.env)?.name ?? apiKey.env
 }
 
 /**
@@ -126,50 +192,56 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
  * with a screen reader can tell apart, and this is the one irreversible action
  * on the screen.
  */
-/**
- * What this key can reach, in the person's terms.
- *
- * `env: null` is two different keys and the column must not fold them into
- * one: a key bound to no environment reaches every one of them, and a key
- * whose environment was deleted reached exactly that one and now reaches
- * nothing. `envDeleted` is what the API sends to tell them apart, and this is
- * the screen somebody reads to answer "what could this credential reach?" —
- * the one place a guess is worse than no answer.
- */
-function scopeOf(apiKey: KeyView): string {
-  if (apiKey.envDeleted) return 'Environment deleted'
-  return apiKey.env ?? 'Every environment'
-}
-
-function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
+function KeyRow({
+  slug,
+  apiKey,
+  environments,
+}: {
+  slug: string
+  apiKey: KeyView
+  environments: EnvironmentView[]
+}) {
   const revoke = useRevokeKey(slug)
   const [failure, setFailure] = useState<string | null>(null)
   const revoked = apiKey.revokedAt !== null
 
+  const lastUsed = apiKey.lastUsedAt ? (
+    <time dateTime={apiKey.lastUsedAt} title={apiKey.lastUsedAt}>
+      {relativeTime(apiKey.lastUsedAt)}
+    </time>
+  ) : (
+    'Never'
+  )
+
   return (
     <tr className={revoked ? 'text-muted-foreground' : undefined}>
-      <td className="px-4 py-2">
+      <td className="px-4 py-3">
         <span className="font-medium">{apiKey.name}</span>
         <span className="block font-mono text-xs text-muted-foreground">{apiKey.keyId}</span>
+        {/* On a phone, the columns that are not drawn, as one muted line.
+            One string rather than a span per value, so the row does not say
+            its environment twice to anybody reading the cells by text. */}
+        <p data-testid="stacked" className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+          {[
+            apiKey.kind,
+            apiKey.scopes.join(', '),
+            scopeOf(apiKey, environments),
+            apiKey.lastUsedAt ? `used ${relativeTime(apiKey.lastUsedAt)}` : 'never used',
+          ].join(' · ')}
+        </p>
       </td>
-      <td className="px-4 py-2">{apiKey.kind}</td>
-      <td className="px-4 py-2 font-mono text-xs">{apiKey.scopes.join(', ')}</td>
-      <td className="px-4 py-2">{scopeOf(apiKey)}</td>
-      <td className="px-4 py-2">
-        {apiKey.lastUsedAt ? (
-          <time dateTime={apiKey.lastUsedAt} title={apiKey.lastUsedAt}>
-            {relativeTime(apiKey.lastUsedAt)}
-          </time>
-        ) : (
-          'Never'
-        )}
+      <td className={WIDE}>
+        <Badge variant="secondary">{apiKey.kind}</Badge>
       </td>
-      <td className="px-4 py-2">
+      <td className={cn(WIDE, 'font-mono text-xs')}>{apiKey.scopes.join(', ')}</td>
+      <td className={WIDE}>{scopeOf(apiKey, environments)}</td>
+      <td className={cn(WIDE, 'whitespace-nowrap')}>{lastUsed}</td>
+      <td className={cn(WIDE, 'whitespace-nowrap')}>
         <time dateTime={apiKey.createdAt} title={apiKey.createdAt}>
           {relativeTime(apiKey.createdAt)}
         </time>
       </td>
-      <td className="px-4 py-2 text-right">
+      <td className="w-12 px-4 py-3 text-right">
         {revoked ? (
           // The destructive *variant* is a tinted background — `--destructive`
           // on `--destructive/10` measures **3.97:1** in Chrome, settled,
@@ -182,7 +254,15 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
         ) : (
           <ConfirmDialog
             trigger={
-              <Button variant="ghost" size="sm" aria-label={`Revoke ${apiKey.name}`}>
+              // Ghost in the destructive text colour (dashboard redesign
+              // §5.7): it says what it does without competing with New key,
+              // and the confirmation's own button is the filled one.
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                aria-label={`Revoke ${apiKey.name}`}
+              >
                 Revoke
               </Button>
             }

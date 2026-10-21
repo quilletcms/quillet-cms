@@ -49,7 +49,7 @@ export function NewKeyDialog({ slug, environments }: NewKeyDialogProps) {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button>
           <Plus aria-hidden="true" />
           New key
         </Button>

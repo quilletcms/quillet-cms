@@ -201,7 +201,7 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
           },
           $inc: { attempts: 1 },
         },
-        { sort: { nextAttemptAt: 1 }, new: true },
+        { sort: { nextAttemptAt: 1 }, returnDocument: 'after' },
       )
       .exec()
   }

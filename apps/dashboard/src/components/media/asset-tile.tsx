@@ -5,6 +5,7 @@ import { variantUrl, type AssetView } from '@/api/hooks/assets'
 import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
 import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
+import { PreviewFileButton } from './preview-file-button'
 import { useDragSource } from './use-drag-move'
 
 const ICONS: Record<string, LucideIcon> = {
@@ -72,9 +73,11 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
 }
 
 /**
- * The frame one file is drawn in, wherever it is drawn: the grid's button and
- * the picker's option. The same card either way, so a file does not change
- * shape between the page somebody browses and the dialog they choose from.
+ * The frame the picker draws one file in: a padded card, the picture inset in
+ * it. The Media page's own tile is a card of its own (`TILE_BUTTON`) — the
+ * picture edge to edge with the name under it (spec §5.4) — while the picker,
+ * the folder tile and the upload row are unchanged by the redesign and keep
+ * this one.
  */
 export const TILE_FRAME =
   'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 transition-colors'
@@ -96,19 +99,15 @@ export const TILE_FRAME =
 export const TILE_HOVER = 'hover:border-ring/40 hover:bg-muted/50'
 
 /**
- * The frame plus what a tile that is a *button* adds: the hover response,
- * left-aligned text and the focus ring. The picker's option is not one — it is
- * selected rather than pressed, and marks itself with a `primary` border and
- * ring — so it takes `TILE_FRAME` alone and states its own.
+ * One file on the Media page as a card (spec §5.4): a 4:3 picture running to
+ * the card's edges, and the name and size under it. `overflow-hidden` is what
+ * rounds the picture's top corners with the card's.
  *
- * `AssetTile` is its only consumer, and this says so rather than naming one
- * that has gone. `FolderTile` cannot take it any more: its card is a wrapper
- * `<div>` holding an open button and the `⋯` `FolderActions` menu, so the
- * frame and the focus ring live on different elements there and no single
- * string is right for both. What the two cards still share is `TILE_FRAME`
- * and `TILE_HOVER`, which is everything the eye compares.
+ * `AssetTile` is its only consumer. The picker's option is not a button in
+ * this sense — it is selected rather than pressed, and marks itself with a
+ * `primary` border and ring — so it keeps `TILE_FRAME` and states its own.
  */
-export const TILE_BUTTON = `${TILE_FRAME} ${TILE_HOVER} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50`
+export const TILE_BUTTON = `flex w-full flex-col overflow-hidden rounded-xl border bg-card transition-colors ${TILE_HOVER} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50`
 
 /**
  * The box above the name: the picture of a file, or the icon standing in for
@@ -142,6 +141,8 @@ interface AssetTileProps {
   onOpen: (asset: AssetView) => void
   /** Whether this tile can be picked up and dropped into a folder. */
   draggable?: boolean
+  /** Opens the file at full size; absent, the tile has no Preview button. */
+  onPreview?: (asset: AssetView, opener?: HTMLElement) => void
 }
 
 /**
@@ -149,31 +150,65 @@ interface AssetTileProps {
  * dimensions under it. Named by the name and described by the meta, so a
  * screen reader hears "hero.jpg, button, 471 KB · 2400 × 1350" and not the
  * three run together as one name.
+ *
+ * With `onPreview`, a second button in the picture's corner opens the file at
+ * full size; the tile itself still opens the details, as it always has.
  */
-export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) {
+export function AssetTile({ asset, onOpen, draggable = false, onPreview }: AssetTileProps) {
   const id = useId()
   const source = useDragSource({ kind: 'asset', id: asset.id })
-  return (
+  const tile = (
     <button
       type="button"
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
-      className={cn(TILE_BUTTON, draggable && source.active && 'opacity-50')}
+      // The tint again from the wrapper's group, for while the pointer is on
+      // the Preview button beside it: that button is a sibling, so hovering it
+      // is not hovering this, and the card the pointer is plainly on would
+      // otherwise go dark under it. Inert without a wrapper.
+      className={cn(
+        TILE_BUTTON,
+        'group-hover/file:border-ring/40 group-hover/file:bg-muted/50',
+        draggable && source.active && 'opacity-50',
+      )}
       {...(draggable ? source.props : {})}
     >
-      <div className={cn('relative', TILE_THUMB)}>
+      {/* The thumb's shape without its rounding: the card's own corners
+          clip it, and a picture inset in a second rounded box was the
+          picker's look, not this page's. */}
+      <div className={cn('relative', TILE_THUMB, 'rounded-none')}>
         <AssetThumb asset={asset} />
         <PrivateBadge asset={asset} />
       </div>
-      <span id={`${id}-name`} className="truncate text-sm font-medium">
-        {asset.name}
-      </span>
-      {/* The tile tints itself `bg-muted/50` on hover, so this line is on a
-          muted surface for as long as a pointer is on the file it describes. */}
-      <span id={`${id}-meta`} className="truncate text-xs text-on-muted tabular-nums">
-        {assetMeta(asset)}
+      <span className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
+        <span id={`${id}-name`} className="truncate text-sm font-medium">
+          {asset.name}
+        </span>
+        {/* The tile tints itself `bg-muted/50` on hover, so this line is on a
+            muted surface for as long as a pointer is on the file it describes. */}
+        <span id={`${id}-meta`} className="truncate text-xs text-on-muted tabular-nums">
+          {assetMeta(asset)}
+        </span>
       </span>
     </button>
+  )
+  if (!onPreview) return tile
+  return (
+    // The Preview button is the tile's sibling, laid over its picture: inside
+    // the tile it would be a button in a button. The box it sits in has the
+    // picture's shape and lets every pointer through but the button's own, so
+    // a click or a drag anywhere else on the picture is still the tile's.
+    // Bottom right, clear of the private badge in the top right.
+    <div className="group/file relative">
+      {tile}
+      <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">
+        <PreviewFileButton
+          asset={asset}
+          onPreview={onPreview}
+          className="pointer-events-auto absolute right-2 bottom-2"
+        />
+      </div>
+    </div>
   )
 }

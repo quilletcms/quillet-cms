@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { EllipsisVertical } from 'lucide-react'
 import { errorMessage, isApiError } from '@/api/errors'
 import { documentQuery, useAllDocuments, usePutDocument } from '@/api/hooks/documents'
 import { qk } from '@/api/keys'
+import { ContentStatus } from '@/components/content/content-status'
+import { contentStatus } from '@/components/content/content-status-state'
 import { useDocumentSchema } from '@/components/editor/use-document-schema'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,6 +17,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { componentLabel, deletionBlockedBy } from '@/lib/components'
 import { SCHEMAS_SEGMENT, singletonKeyOf, SINGLETONS_SEGMENT } from '@/lib/key'
 import { seedFor } from '@/lib/schema-seed'
@@ -48,33 +52,37 @@ function fieldsText(count: number): string {
   return count === 1 ? '1 field' : `${count} fields`
 }
 
-/** What the Published column says, which is three different facts. */
-function publishedText(item: SchemaSummary): string | null {
-  if (item.publishedVersion === null) return null
-  if (item.version !== null && item.version > item.publishedVersion) {
-    return `v${item.publishedVersion} · draft ahead`
-  }
-  return `v${item.publishedVersion}`
-}
-
 /**
- * What the Instances column says, which is four different facts.
+ * What the Used by column says (spec §5.5): what the component's instances
+ * are, counted from the listing's own number.
+ *
+ * A page component's instances are pages, so they are counted as pages — the
+ * word somebody looking for "where is this used" is listening for. Nothing
+ * yet is a state, not a count, so it is a sentence rather than "0 instances".
  *
  * `2000+` is the bounded scan's own answer (§8.3): the API counts over the
  * first 2000 json keys of the environment, so a count that *is* 2000 means "at
  * least 2000", and printing it bare would be the dashboard asserting a number
  * the API never gave it.
  */
-function instancesText(count: number): string {
-  if (count === 0) return 'No instances'
-  if (count >= 2000) return '2000+ instances'
-  return count === 1 ? '1 instance' : `${count} instances`
+function usedByText(count: number, page: boolean): string {
+  if (count === 0) return 'Not used yet'
+  const [one, many] = page ? ['page', 'pages'] : ['instance', 'instances']
+  if (count >= 2000) return `2000+ ${many}`
+  return count === 1 ? `1 ${one}` : `${count} ${many}`
 }
 
 /**
- * Every reusable shape this environment holds, as a table (§6.1): what exists,
- * what each is made of, how much content is already in one, and where to go
- * next with it.
+ * A cell only a wide window draws. Below 640 px the row is stacked instead —
+ * the name, then the fields, the use and the status on one muted line (spec
+ * §3.6), which the name cell carries itself — the content index's pattern.
+ */
+const WIDE = WIDE_CELL
+
+/**
+ * Every reusable shape this environment holds, as a table in a card (spec
+ * §5.5): what each is, what it is made of, what uses it and where it stands,
+ * and where to go next with it.
  *
  * A `<caption>` rather than a heading above the table, because it is the
  * table's own name: it is what a screen reader announces on entering it, and
@@ -88,38 +96,47 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
   const bodies = useCachedBodies(project.slug, env, project.defaultLocale, items)
 
   return (
-    <div className="overflow-x-auto rounded-xl border">
+    <TableCard>
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Components</caption>
-        <thead className="border-b text-xs text-muted-foreground">
+        <TableHead className="text-muted-foreground">
           <tr>
-            <th scope="col" className="px-4 py-2 font-medium">
-              Name
+            <th scope="col" className="px-4 py-2.5 font-medium">
+              Component
             </th>
-            <th scope="col" className="px-4 py-2 font-medium">
+            <th scope="col" className="px-4 py-2.5 font-medium">
               Fields
             </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              Draft
+            <th scope="col" className="px-4 py-2.5 font-medium">
+              Used by
             </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              Published
+            <th scope="col" className="px-4 py-2.5 font-medium">
+              Status
             </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              Instances
-            </th>
-            <th scope="col" className="px-4 py-2">
+            <th scope="col" className="px-4 py-2.5">
               <span className="sr-only">Actions</span>
             </th>
           </tr>
-        </thead>
+        </TableHead>
         <tbody className="divide-y">
           {items.map((item) => {
             const label = componentLabel(item)
-            const published = publishedText(item)
+            const singleton = singletons.keys.has(singletonKeyOf(item.name))
+            const usedBy = usedByLabel(item, singleton, singletons.ready)
+            const status = contentStatus(item)
+            // The name in mono under the title, because the name is what every
+            // other tool — the key, the `.d.ts`, the file the CLI pulls — calls
+            // this thing; only where it is not already the link's own text.
+            // Then what a page component is for, which is why it is here.
+            const detail = [
+              item.title === null ? null : item.name,
+              item.page ? 'makes pages' : null,
+            ]
+              .filter((part) => part !== null)
+              .join(' · ')
             return (
               <tr key={item.name}>
-                <td className="px-4 py-2 align-top">
+                <td className="px-4 py-3">
                   <Link
                     to={componentPath(project.slug, item.name)}
                     search={{ env: urlEnv }}
@@ -127,46 +144,54 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
                   >
                     {label}
                   </Link>
-                  {/* The name under the title, in mono, because the name is
-                      what every other tool — the key, the `.d.ts`, the file the
-                      CLI pulls — calls this thing. Only where it is not already
-                      the link's own text. */}
-                  {item.title === null ? null : (
-                    <p className="font-mono text-xs text-muted-foreground">{item.name}</p>
-                  )}
-                  {item.embeds.length > 0 ? (
-                    <p className="text-xs text-muted-foreground">Embeds {item.embeds.join(', ')}</p>
-                  ) : null}
-                  {item.singleton ? (
-                    <p className="text-xs text-muted-foreground">Singleton</p>
-                  ) : null}
-                  {item.page ? <p className="text-xs text-muted-foreground">Page</p> : null}
+                  {/* One muted line under the name, as the content index has
+                      it: the mono detail, and on a phone the three columns
+                      that are not drawn after it. Words rather than the Used
+                      by link: one way to the Instances tab per row, and the
+                      row menu's Open is a tap away. A wide window with no
+                      detail to show draws no line at all. */}
+                  <p
+                    data-testid="stacked"
+                    className={cn(
+                      'mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground',
+                      detail === '' && 'sm:hidden',
+                    )}
+                  >
+                    {detail === '' ? null : (
+                      <>
+                        <span className="font-mono">{detail}</span>
+                        <span aria-hidden="true" className="sm:hidden">
+                          ·
+                        </span>
+                      </>
+                    )}
+                    <span className="sm:hidden">{fieldsText(item.fields)}</span>
+                    <span aria-hidden="true" className="sm:hidden">
+                      ·
+                    </span>
+                    <span className="sm:hidden">{usedBy}</span>
+                    <span aria-hidden="true" className="sm:hidden">
+                      ·
+                    </span>
+                    <span className="sm:hidden">
+                      <ContentStatus status={status} />
+                    </span>
+                  </p>
                 </td>
-                <td className="px-4 py-2 align-top">{fieldsText(item.fields)}</td>
-                {/* An em dash rather than "None": a component whose document
-                    has no version at all is a row the listing built from
-                    something other than a draft, and there is nothing to say
-                    about it. */}
-                <td className="px-4 py-2 align-top font-mono text-xs">
-                  {item.version === null ? '—' : `v${item.version}`}
-                </td>
-                <td className="px-4 py-2 align-top">
-                  {published === null ? (
-                    <span className="text-muted-foreground">Not published</span>
-                  ) : (
-                    <span className="font-mono text-xs">{published}</span>
-                  )}
-                </td>
-                <td className="px-4 py-2 align-top">
-                  <InstancesCell
+                <td className={WIDE}>{fieldsText(item.fields)}</td>
+                <td className={WIDE}>
+                  <UsedByCell
                     project={project}
                     urlEnv={urlEnv}
                     item={item}
-                    singleton={singletons.keys.has(singletonKeyOf(item.name))}
-                    known={singletons.ready}
+                    singleton={singleton}
+                    label={usedBy}
                   />
                 </td>
-                <td className="px-4 py-2 text-right align-top">
+                <td className={WIDE}>
+                  <ContentStatus status={status} />
+                </td>
+                <td className="w-12 px-4 py-3 text-right">
                   <RowActions
                     project={project}
                     env={env}
@@ -175,7 +200,7 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
                     items={items}
                     label={label}
                     bodies={bodies}
-                    singletonExists={singletons.keys.has(singletonKeyOf(item.name))}
+                    singletonExists={singleton}
                     onFailure={onFailure}
                   />
                 </td>
@@ -184,7 +209,7 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
           })}
         </tbody>
       </table>
-    </div>
+    </TableCard>
   )
 }
 
@@ -220,22 +245,22 @@ interface CellProps {
 }
 
 /**
- * What the Instances cell is: a button, a link, or a sentence.
- *
- * A button when there is something to look at, because opening the sheet is
- * the whole point of the number; plain text at zero, because a button that
- * opens an empty sheet is a button that wasted a click. A singleton has no
- * sheet at all — one instance is not a list — so it is a link to that instance,
- * or the sentence that says it is not there yet.
+ * What the Used by cell is: a link, always — to a singleton's one instance, or
+ * to the component's Instances tab.
  */
-function InstancesCell({
+function UsedByCell({
   project,
   urlEnv,
   item,
   singleton,
-  known,
-}: CellProps & { singleton: boolean; known: boolean }) {
-  const label = instancesLabel(item, singleton, known)
+  label,
+}: CellProps & { singleton: boolean; label: string }) {
+  const className = cn(
+    'rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50',
+    // Muted while nothing uses it, as the mockup has it: a fact about the
+    // component rather than a number to follow — though it still goes there.
+    !item.singleton && item.documents === 0 && 'text-muted-foreground',
+  )
   /**
    * A singleton that exists goes to its one instance; everything else goes to
    * the component's Instances tab.
@@ -244,12 +269,12 @@ function InstancesCell({
    * listing exactly one row is a hop for nothing — and because §5.1 takes
    * `_singletons/` out of the tree, which makes this the way there.
    */
-  if (item.singleton && known && singleton) {
+  if (item.singleton && singleton) {
     return (
       <Link
         to={documentPath(project.slug, singletonKeyOf(item.name))}
         search={{ env: urlEnv, locale: project.defaultLocale, prefix: `${SINGLETONS_SEGMENT}/` }}
-        className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={className}
       >
         {label}
       </Link>
@@ -265,20 +290,27 @@ function InstancesCell({
       to="/p/$project/components/$name"
       params={{ project: project.slug, name: item.name }}
       search={{ env: urlEnv, tab: 'instances' as const }}
-      className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+      className={className}
     >
       {label}
     </Link>
   )
 }
 
-/** The sentence the cell links under, by what the listing says (§6.6). */
-function instancesLabel(item: SchemaSummary, singleton: boolean, known: boolean): string {
+/**
+ * The words the cell links under, by what the listing says (§6.6).
+ *
+ * A singleton is one document by its key, not a count, so it keeps its own
+ * words. `known` is whether the listing of `_singletons/` has answered: one
+ * still draining, or failed, has told nobody anything, so the cell says
+ * "Singleton" rather than claiming the instance is missing.
+ */
+function usedByLabel(item: SchemaSummary, singleton: boolean, known: boolean): string {
   if (item.singleton) {
     if (!known) return 'Singleton'
     return singleton ? 'Singleton' : 'Singleton · not created yet'
   }
-  return item.documents === 0 ? 'No instances' : instancesText(item.documents)
+  return usedByText(item.documents, item.page)
 }
 
 /**

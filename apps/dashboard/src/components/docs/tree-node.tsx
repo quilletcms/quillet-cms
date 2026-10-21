@@ -70,9 +70,17 @@ function RowIcon({ icon: Icon, name }: RowIconProps) {
   )
 }
 
-/** The one row shape, so a folder and a document line up down the sidebar. */
+/**
+ * The one row shape, so a folder and a document line up down the panel.
+ *
+ * Plain until pointed at or open (spec §3.3): the panel is a list to scan, and
+ * the one filled row is the document the page beside it is showing.
+ */
 const ROW =
-  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted'
+  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/90 outline-none hover:bg-muted/60'
+
+/** The open document's row: filled, and at full strength. */
+const CURRENT = 'bg-muted font-medium text-foreground hover:bg-muted'
 
 interface RowProps {
   /** What the row is called. Explicit, because its contents are not its name. */
@@ -112,7 +120,7 @@ interface RowProps {
  *
  * `aria-current="page"` marks the document open in the editor — one row at
  * most, because a key is unique within its level — so a screen reader reading
- * down the sidebar is told which row is the page it is on.
+ * down the tree is told which row is the page it is on.
  */
 function Row({ label, expanded, describedBy, item, active, current, children }: RowProps) {
   return (
@@ -168,11 +176,11 @@ export const FolderRow = memo(function FolderRow({
         to="/p/$project/content"
         params={{ project: slug }}
         search={{ env, prefix: folder.path }}
-        className={cn(ROW, 'font-medium')}
+        className={ROW}
       >
         <RowIcon {...folderIconFor(folder.path)} />
         <span className="truncate">{label}</span>
-        {/* A row tints itself `bg-muted` on hover, so its count is text on a
+        {/* A row tints itself muted on hover, so its count is text on a
             muted surface for as long as somebody is pointing at it. */}
         <span className="ml-auto shrink-0 text-xs text-on-muted">{folder.count}</span>
       </Link>
@@ -214,7 +222,7 @@ interface DocumentRowProps {
  * The search is *merged* rather than replaced: `?env=` is which environment you
  * are reading and is never a default worth losing on a click, and `?prefix=` is
  * set to the document's own folder — which is where the tree already is, so
- * opening a document leaves the sidebar and the breadcrumb exactly as they were
+ * opening a document leaves the tree and the breadcrumb exactly as they were
  * instead of folding them back to the root.
  */
 export const DocumentRow = memo(function DocumentRow({
@@ -246,23 +254,29 @@ export const DocumentRow = memo(function DocumentRow({
         tabIndex={-1}
         to={documentPath(slug, document.key)}
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
-        className={ROW}
+        className={cn(ROW, current && CURRENT)}
       >
         <RowIcon {...icon} />
-        <span className="truncate">{name}</span>
+        {/* The name gives way last. In a 256 px panel the row cannot hold a
+            name, a component and a list of locales, and a row cut down to
+            "ho…" beside its metadata no longer says which document it is. So
+            everything after the name shrinks first, weighted so the locales go
+            before the component: each can shrink to nothing (`min-w-0`), and
+            only then does the name start to truncate. */}
+        <span className="min-w-0 truncate">{name}</span>
         {/* What the row *is*, from the listing the tree already has — no
             request of its own. All four `schemaSource` values draw the same:
             where the binding was written is a question the editor's Schema
             select answers, and two greys for `hero` would be a distinction
             nobody asked the tree. */}
         {document.effectiveSchema === null ? null : (
-          <span className="ml-auto shrink-0 truncate font-mono text-xs text-on-muted">
+          <span className="ml-auto min-w-0 shrink-[100] truncate font-mono text-xs text-on-muted">
             {document.effectiveSchema}
           </span>
         )}
         <span
           className={cn(
-            'shrink-0 text-xs text-on-muted',
+            'min-w-0 shrink-[1000] truncate text-xs text-on-muted',
             document.effectiveSchema === null && 'ml-auto',
           )}
         >

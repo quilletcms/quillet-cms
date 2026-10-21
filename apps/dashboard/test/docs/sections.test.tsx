@@ -31,7 +31,7 @@ function seedPage() {
   )
 }
 
-describe('the sidebar’s four sections', () => {
+describe('the content panel’s four sections', () => {
   it('files every row under the kind it is', async () => {
     await renderRoute(path)
     await screen.findByRole('tree', { name: 'Documents' })
@@ -78,7 +78,7 @@ describe('the sidebar’s four sections', () => {
       within(section('Component instances')).queryByRole('treeitem', { name: /pages/ }),
     ).toBeNull()
 
-    // Pages first: the order every reader of the sidebar sees is the order
+    // Pages first: the order every reader of the panel sees is the order
     // `KINDS` offers, and a page is what most people come here to find.
     const names = screen.getAllByRole('tree').map((tree) => tree.getAttribute('aria-label'))
     expect(names).toEqual(['Pages', 'Documents', 'Component instances', 'Schemas'])

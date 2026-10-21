@@ -13,27 +13,18 @@ describe('FolderTile', () => {
    * The two cards a person compares, and what the rendered DOM says they
    * agree on.
    *
-   * Task 8 split the folder tile into an open button and a separate delete
-   * button — a button cannot nest inside a button — so the two cards are no
-   * longer one element with one identical class string. What is still shared
-   * is `TILE_FRAME`, the box, and `TILE_HOVER`, how it answers a pointer;
-   * every class either constant names has to survive onto both.
+   * The folder tile lives in the picker now — the Media page keeps its folders
+   * in the panel — and sits beside the picker's file options, which are drawn
+   * in `TILE_FRAME`. So that is the frame it has to keep, every class of it:
+   * `FolderTile` renders `cn(TILE_FRAME, TILE_HOVER, …)`, and tailwind-merge
+   * drops a base class whenever a later one contests the same property, so a
+   * folder card that added `rounded-none` or `p-4` loses `rounded-xl` or `p-2`
+   * from its rendered list and this fails.
    *
-   * The two sides catch different things, and this says which, because an
-   * earlier version of this comment claimed they catch the same thing:
-   *
-   * - **The folder side** catches an *override*. `FolderTile` renders
-   *   `cn(TILE_FRAME, TILE_HOVER, …)`, and tailwind-merge drops a base class
-   *   whenever a later one contests the same property — so a folder card that
-   *   added `rounded-none` or `p-4` loses `rounded-xl` or `p-2` from its
-   *   rendered list and this fails.
-   * - **The file side** catches no override at all, because there is no merge
-   *   to do it: `AssetTile` renders `className={TILE_BUTTON}`, a plain
-   *   template literal, so every class in that string reaches the DOM and a
-   *   contesting one added beside it would simply sit there too. What it does
-   *   catch is a `TILE_BUTTON` that stopped being built out of `TILE_FRAME`
-   *   and `TILE_HOVER` — which is the drift that actually happened once, when
-   *   `hover:border-ring/40` lived only on the file card.
+   * The Media page's file card is a different shape since the redesign — the
+   * picture runs to its edges (spec §5.4) — but it still answers a pointer the
+   * way every card does. `TILE_HOVER` is the half that has to match, and it
+   * drifted once, when `hover:border-ring/40` lived only on the file card.
    *
    * Neither side catches a class *added* that contests nothing:
    * `cn(TILE_FRAME, 'shadow-lg')` still carries every shared class and still
@@ -41,18 +32,20 @@ describe('FolderTile', () => {
    * compare against — the file card legitimately adds the focus ring a button
    * needs.
    */
-  it('is drawn in the same frame a file is, and tints like one', () => {
+  it('is drawn in the picker’s frame, and tints like a file card', () => {
     const file = render(<AssetTile asset={fx.assetView()} onOpen={vi.fn()} />)
     const fileClasses = screen.getByRole('button').className.split(' ')
     file.unmount()
 
     renderWithProviders(<FolderTile folder={fx.folderView({ name: 'Brand' })} onOpen={vi.fn()} />)
     const frame = screen.getByTestId('folder-tile')
+    // Both sides read off the rendered DOM, which is the point: the constants
+    // agree by construction, and it is what `cn` left of them that either card
+    // actually draws.
     for (const cls of `${TILE_FRAME} ${TILE_HOVER}`.split(' ')) {
-      // Both sides read off the rendered DOM, which is the point: the
-      // constants agree by construction, and it is what `cn` left of them
-      // that either card actually draws.
       expect(frame).toHaveClass(cls)
+    }
+    for (const cls of TILE_HOVER.split(' ')) {
       expect(fileClasses).toContain(cls)
     }
   })
@@ -71,7 +64,7 @@ describe('FolderTile', () => {
    *
    * It used to carry a `⋯` menu, a drop target and a drag source, back when
    * the Media page drew folders as tiles. That page shows the structure in
-   * the shell's sidebar now, where all three live and are covered by
+   * the shell's left panel now, where all three live and are covered by
    * `folder-nav.test.tsx`; the asset picker is the only caller left, and it
    * never wanted any of them. This pins the absence, because a capability
    * that creeps back onto a "choose a file" dialog is exactly the kind of

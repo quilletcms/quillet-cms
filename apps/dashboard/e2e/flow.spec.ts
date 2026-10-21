@@ -1,4 +1,4 @@
-import { expect, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
+import { expect, expectPublished, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
 
 /**
  * One person, one project, from having no account to reading the result through
@@ -69,9 +69,14 @@ test('a person registers, publishes a document, and a delivery key reads it back
 
   // Both environments exist, `prod` is the one the project opened in, and the
   // switcher offers the other — which is the whole of what the form promised.
+  // The switcher is a Radix select: a button showing the current name, and a
+  // listbox of every environment only while it is open.
   const environments = page.getByRole('combobox', { name: 'Environment' })
-  await expect(environments).toHaveValue('prod')
-  await expect(environments.locator('option')).toHaveText(['Prod', 'Staging'])
+  await expect(environments).toHaveText('Prod')
+  await environments.click()
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Prod', 'Staging'])
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
 
   // --- An empty project ---------------------------------------------------
   // Said once, on arrival: what was made, and the slug the CLI will want —
@@ -108,7 +113,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published v2')).toBeVisible()
+  await expectPublished(page, 2)
 
   // --- The same document in a locale nobody has written --------------------
   await page.getByRole('combobox', { name: 'Locale' }).click()
@@ -164,7 +169,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
     .getByRole('dialog', { name: 'Publish this document?' })
     .getByRole('button', { name: 'Publish' })
     .click()
-  await expect(page.getByText('Published v2')).toBeVisible()
+  await expectPublished(page, 2)
 
   // --- Mint a delivery key -------------------------------------------------
   await page.goto(`/p/${slug}/settings/keys`)

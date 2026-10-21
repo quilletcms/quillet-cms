@@ -21,7 +21,7 @@ import { fx } from '../msw/fixtures'
 import { routeTree } from '@/routeTree.gen'
 import { AppShell } from '@/components/shell/app-shell'
 import { SidebarSlot, TopBarActions } from '@/components/shell/slots'
-import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
 import { useRouteFocus } from '@/components/shell/use-route-focus'
 import { copy } from '@/lib/copy'
 
@@ -41,21 +41,70 @@ function statusInMain(role: 'alert' | 'status') {
 const allProjects = () => screen.getByRole('link', { name: 'All projects' })
 
 describe('the project shell', () => {
-  it('lays a project out as a sidebar, a top bar and a content area', async () => {
+  it('lays a project out as a header, section tabs, a panel and a content area', async () => {
     await renderRoute('/p/acme/content')
 
-    const sidebar = screen.getByRole('complementary', { name: 'Project' })
-    expect(within(sidebar).getByText('Acme')).toBeInTheDocument()
-    expect(within(sidebar).getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
+    // Where you are and who you are, in one row across the top (spec §3.1).
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('button', { name: 'Acme' })).toBeInTheDocument()
+    expect(within(header).getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
 
-    // Signing out is chrome, not a document action: it belongs beside the
-    // person it signs out, at the foot of the sidebar.
-    expect(await within(sidebar).findByText('igor@example.com')).toBeInTheDocument()
-    expect(within(sidebar).getByRole('button', { name: copy.signOut })).toBeInTheDocument()
+    // Signing out is chrome, not a document action: it belongs with the
+    // person it signs out, behind their initials in the header's corner.
+    await userEvent.click(within(header).getByRole('button', { name: 'Account menu' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('igor@example.com')).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
 
-    const topBar = screen.getByRole('banner')
-    expect(within(topBar).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Acme')
+    // The sections are a row of their own under the header (spec §3.2), and
+    // the panel beside the page holds what the section navigates by (§3.3).
+    const sections = screen.getByRole('navigation', { name: 'Project sections' })
+    expect(header).not.toContainElement(sections)
+    const panel = screen.getByRole('complementary', { name: 'Project' })
+    expect(panel).not.toContainElement(sections)
+    expect(within(panel).getByRole('tree', { name: 'Documents' })).toBeInTheDocument()
     expect(screen.getByRole('main')).toBeInTheDocument()
+    // An index page has no actions, so no page bar and no breadcrumb drawn
+    // (spec §3.4's ruling).
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+  })
+
+  it('draws a page bar over a document, holding where it is and what can be done', async () => {
+    await renderRoute('/p/acme/content/landing/hero')
+    const save = await screen.findByRole('button', { name: 'Save' })
+    const bar = screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
+    expect(bar).toContainElement(save)
+    // The document by its title, once it has loaded (spec §5.3) — and no
+    // project crumb before it: the header's switcher already names the
+    // project, and at 1024 px with the panel open the bar could not hold both
+    // (spec §3.4).
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
+    await waitFor(() => expect(breadcrumb).toHaveTextContent(/^landing\s*\/\s*Hero$/))
+    // At the top of the page and staying there as the page scrolls under it:
+    // 56 px from 640 up, and at least that below, where the actions take a
+    // row of their own rather than pushing the page sideways.
+    expect(screen.getByRole('main')).toContainElement(bar)
+    expect(bar).toHaveClass('sticky', 'top-0', 'min-h-14', 'sm:h-14')
+  })
+
+  it('draws no page bar on an index page, and still names the tab after it', async () => {
+    await renderRoute('/p/acme/media')
+    await waitFor(() => expect(document.title).toBe('Media · Acme · Quillet'))
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+  })
+
+  // Review Focus 1: the switcher moved to the header, and a document open
+  // under it has to survive the move from one environment to the next.
+  it('changes the environment over an open document and stays on it', async () => {
+    const { router } = await renderRoute('/p/acme/content/landing/hero')
+    await screen.findByRole('button', { name: 'Save' })
+    await userEvent.click(
+      within(screen.getByRole('banner')).getByRole('combobox', { name: 'Environment' }),
+    )
+    await userEvent.click(await screen.findByRole('option', { name: 'Staging' }))
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ env: 'staging' }))
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
   })
 
   it('sends a project on its own to its documents, keeping the environment', async () => {
@@ -136,9 +185,10 @@ describe('the project shell', () => {
   })
 })
 
-/** A route deep in the shell, saying where it is. */
+/** A route deep in the shell, saying where it is and naming its panel. */
 function OpenDocument() {
   useBreadcrumb([{ label: 'landing/hero' }])
+  useShellPanel('Content')
   return null
 }
 
@@ -147,7 +197,7 @@ function OpenDocument() {
  *
  * Through a router of its own rather than the app's route tree, because the
  * routes that fill these slots are still to be written: what has to hold now is
- * that whatever a route mounts lands in the sidebar or the top bar, and leaves
+ * that whatever a route mounts lands in the panel or the page bar, and leaves
  * with the route.
  */
 function Harness() {
@@ -185,16 +235,26 @@ describe('the shell slots', () => {
     renderHarness()
 
     const tree = await screen.findByRole('navigation', { name: 'Documents' })
-    expect(screen.getByRole('complementary', { name: 'Project' })).toContainElement(tree)
+    const panel = screen.getByRole('complementary', { name: 'Project' })
+    expect(panel).toContainElement(tree)
+    expect(panel.firstElementChild).toHaveTextContent(/^Content$/)
 
+    // The bar the breadcrumb opens, at the top of the page (spec §3.4): the
+    // project header above is the page's banner, and holds no document action.
     const save = screen.getByRole('button', { name: 'Save' })
-    expect(screen.getByRole('banner')).toContainElement(save)
-    // Spec §9.2: document actions live in the top bar and nowhere else.
-    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Save' })).toBeNull()
+    const pageBar = screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
+    expect(pageBar).toContainElement(save)
+    expect(screen.getByRole('main')).toContainElement(pageBar)
+    expect(screen.getByRole('banner')).not.toContainElement(save)
+    // Spec §9.2: document actions live in the page bar and nowhere else —
+    // one Save, not one in the bar and another in the page under it.
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1)
 
-    // The shell always draws the project first; a route only says what follows.
+    // The route's trail and nothing before it: the project is the header's to
+    // name (spec §3.4), and the tab still says it (`ShellDocumentTitle`).
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*landing\/hero$/)
+    expect(breadcrumb).toHaveTextContent(/^landing\/hero$/)
+    expect(document.title).toBe('landing/hero · Acme · Quillet')
   })
 
   it('clears them when the route that filled them goes away', async () => {
@@ -205,8 +265,12 @@ describe('the shell slots', () => {
 
     expect(screen.queryByRole('navigation', { name: 'Documents' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Acme')
+    // Nothing left to hold, so neither is drawn: no empty panel, no bar with
+    // a breadcrumb and no actions (spec §3.3, §3.4).
+    expect(screen.queryByRole('complementary', { name: 'Project' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
     expect(screen.queryByText('landing/hero')).toBeNull()
+    expect(document.title).toBe('Acme · Quillet')
   })
 })
 

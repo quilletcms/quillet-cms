@@ -146,7 +146,7 @@ export function NewDocumentDialog({
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm">
+            <Button>
               <Plus aria-hidden="true" />
               New
             </Button>
@@ -601,7 +601,7 @@ function NewDocumentForm({
         body: { type, content: type === 'json' ? seed.content : '' },
       })
       // `prefix` is the document's own folder, the same answer the tree row
-      // would have given: arriving in the editor should leave the sidebar where
+      // would have given: arriving in the editor should leave the tree where
       // the new document is, not at the root.
       created.current = {
         to: documentPath(project.slug, key),

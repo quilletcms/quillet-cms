@@ -15,8 +15,8 @@ interface FolderTileProps {
  *
  * A way in and nothing else. It carried a `⋯` menu, a drop target and a drag
  * source while the Media page drew folders as tiles; that page now shows the
- * whole structure in the shell's sidebar, where all three live. The asset
- * picker is the only caller left — a dialog has no sidebar, so it still walks
+ * whole structure in the shell's left panel, where all three live. The asset
+ * picker is the only caller left — a dialog has no panel, so it still walks
  * the library a level at a time — and the picker never wanted any of them:
  * a modal whose whole contract is "choose a file" should not carry rename,
  * move and delete for a sibling object nobody opened it to manage.

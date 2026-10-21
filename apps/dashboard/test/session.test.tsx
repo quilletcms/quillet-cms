@@ -22,7 +22,7 @@ import { qk } from '@/api/keys'
 describe('a session ending', () => {
   it('drops the data it fetched, not just the identity', async () => {
     const { queryClient } = await renderRoute('/')
-    await screen.findByRole('button', { name: /sign out/i })
+    await screen.findByRole('link', { name: 'Acme' })
     expect(queryClient.getQueryData(qk.projects())).toBeDefined()
 
     // Any request at all can be the one that discovers the session is over.
@@ -47,7 +47,7 @@ describe('a session ending', () => {
 describe('a different person signing in', () => {
   it('does not inherit the cache the last one left in the tab', async () => {
     const { queryClient } = await renderRoute('/')
-    await screen.findByRole('button', { name: /sign out/i })
+    await screen.findByRole('link', { name: 'Acme' })
     expect(queryClient.getQueryData(qk.projects())).toBeDefined()
 
     // The session ends and the sign-in page is reached, but the cache from

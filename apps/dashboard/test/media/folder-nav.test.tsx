@@ -7,7 +7,7 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 
-/** A folder's row in the shell sidebar. */
+/** A folder's row in the shell's left panel. */
 const row = (name: string) => screen.getByRole('treeitem', { name })
 
 const folderNamed = (name: string) => state.folders.find((folder) => folder.name === name)!
@@ -42,7 +42,7 @@ afterEach(() => server.events.removeAllListeners())
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-describe('the folder sidebar', () => {
+describe('the folder panel', () => {
   it('draws the project’s structure, nested, with the root first', async () => {
     await openMedia()
     const tree = screen.getByRole('tree', { name: 'Folders' })
@@ -90,7 +90,7 @@ describe('the folder sidebar', () => {
 
   it('files a dragged asset into any folder, without navigating to it first', async () => {
     await openMedia()
-    const asset = screen.getByRole('button', { name: new RegExp(state.assets[0].name) })
+    const asset = screen.getByRole('button', { name: state.assets[0].name })
     dragOnto(asset, row('Brand'))
     await waitFor(() => expect(state.assets[0].folderId).toBe(folderNamed('Brand').id))
   })
@@ -105,7 +105,7 @@ describe('the folder sidebar', () => {
   it('takes something back out of a folder by dropping it on All files', async () => {
     state.assets[0].folderId = folderNamed('Brand').id
     await openMedia()
-    const asset = screen.getByRole('button', { name: new RegExp(state.assets[0].name) })
+    const asset = screen.getByRole('button', { name: state.assets[0].name })
     dragOnto(asset, row('All files'))
     await waitFor(() => expect(state.assets[0].folderId).toBeNull())
   })

@@ -246,9 +246,9 @@ test('clones an environment, promotes a selection into prod, and reads it back',
   expect(live.content).toEqual({ title: 'Hello there', cta: 'Go now' })
 
   // --- The trail -----------------------------------------------------------
-  const recent = page.getByRole('button', { name: 'Recent promotions into prod' })
+  const recent = page.getByRole('button', { name: 'Recent promotions into Prod' })
   await expect(recent).toHaveAttribute('aria-expanded', 'true')
-  const trail = page.getByRole('region', { name: 'Recent promotions into prod' })
+  const trail = page.getByRole('region', { name: 'Recent promotions into Prod' })
   // Two records, newest first: the draft promotion and the published one. The
   // clone is not among them and should not be — a record belongs to the
   // environment it wrote *into*, and the clone wrote into `staging`.
@@ -264,7 +264,7 @@ test('clones an environment, promotes a selection into prod, and reads it back',
   // clone says what it copied and how much of it, where a promotion says what
   // it changed (§9.7).
   await page.goto(`/p/${slug}/promote?env=staging`)
-  const cloneTrail = page.getByRole('region', { name: 'Recent promotions into staging' })
+  const cloneTrail = page.getByRole('region', { name: 'Recent promotions into Staging' })
   await expect(cloneTrail.getByText(/^Cloned from prod · \d+ documents$/)).toBeVisible()
 
   // --- And the document's own history --------------------------------------

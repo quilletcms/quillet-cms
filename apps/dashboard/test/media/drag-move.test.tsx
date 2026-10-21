@@ -21,16 +21,20 @@ async function openMedia() {
 const folderNamed = (name: string) => state.folders.find((folder) => folder.name === name)!
 
 /**
- * A folder's row in the sidebar, which is where folders live now.
+ * A folder's row in the left panel, which is where folders live now.
  *
  * The tiles that used to sit above the grid are gone: the whole structure is
- * in the shell's sidebar, so a file can be filed into any folder without
+ * in the shell's left panel, so a file can be filed into any folder without
  * navigating to its parent first.
  */
 const folderRow = (name: string) => screen.getByRole('treeitem', { name })
 
-/** A file's card. The tile's accessible name is the file's name plus its meta. */
-const assetTile = (name: string) => screen.getByRole('button', { name: new RegExp(name) })
+/**
+ * A file's card: named by the file's name alone, its meta being the
+ * description. Exact, because the card's Preview button beside it is named
+ * "Preview ‹name›" and is not what gets dragged.
+ */
+const assetTile = (name: string) => screen.getByRole('button', { name })
 
 /** Pick a card up, drag it over a target, and let go. Answers the transfer. */
 function dragOnto(source: Element, target: Element) {
@@ -198,7 +202,7 @@ describe('dropping on a breadcrumb', () => {
     await userEvent.click(folderRow('Brand'))
     // `Brand` is `aria-current="page"` in the breadcrumb here, a span rather
     // than a button, so there is no crumb to drop on — dropping a thing where
-    // it already is has nothing to do. Its sidebar row is a different element
+    // it already is has nothing to do. Its panel row is a different element
     // and stays, which is why this asks the breadcrumb rather than the page.
     const trail = screen.getByRole('navigation', { name: 'Folder path' })
     expect(within(trail).queryByRole('button', { name: 'Brand' })).toBeNull()

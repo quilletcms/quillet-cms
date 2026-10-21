@@ -24,6 +24,26 @@ import { useCallback, useSyncExternalStore } from 'react'
  */
 export const NARROW = '(max-width: 1024px)'
 
+/**
+ * Below Tailwind's `xl`, where the page bar draws History, Preview and
+ * Versions as icons alone (`max-xl:sr-only` on their words), and each gets a
+ * tooltip saying what the words said. The same width as that class, so the
+ * tooltip appears exactly when the words go.
+ *
+ * `xl` rather than `md`: at 1024 px with the left panel open, the bar holds
+ * the breadcrumb, the status, the locale and five actions in what is left of
+ * the window, and the words were what pushed the breadcrumb to an ellipsis.
+ */
+export const BELOW_XL = '(max-width: 1279.98px)'
+
+/**
+ * Below Tailwind's `sm`, where the header gives quick open and the
+ * environment switcher to the account menu (spec §3.6). The menu draws its
+ * copies only then, so a wider window's menu has no hidden items for typeahead
+ * to land on.
+ */
+export const BELOW_SM = '(max-width: 639.98px)'
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {

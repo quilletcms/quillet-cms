@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
@@ -50,6 +50,16 @@ function seedPage() {
   )
 }
 
+/**
+ * The content preview's switch, in the page bar's Preview menu (spec §5.3):
+ * opens the menu and hands back the item, pressed or not.
+ */
+async function contentPreviewItem(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: 'Preview' }))
+  const menu = await screen.findByRole('menu')
+  return within(menu).getByRole('menuitemcheckbox', { name: 'Content preview' })
+}
+
 describe('the live pane', () => {
   it('opens for a page', async () => {
     seedPage()
@@ -59,7 +69,7 @@ describe('the live pane', () => {
 
   it('is closed by default for an ordinary instance', async () => {
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
-    await screen.findByRole('button', { name: 'Content preview' })
+    expect(await contentPreviewItem()).toHaveAttribute('aria-checked', 'false')
     expect(screen.queryByTitle('Preview')).toBeNull()
   })
 
@@ -67,7 +77,7 @@ describe('the live pane', () => {
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
     // Offered, closed: the renderer does not care, so withholding it would be
     // a line drawn for no reason (design §7.2).
-    expect(await screen.findByRole('button', { name: 'Content preview' })).toBeInTheDocument()
+    expect(await contentPreviewItem()).toBeInTheDocument()
     expect(screen.queryByTitle('Preview')).toBeNull()
   })
 
@@ -75,7 +85,7 @@ describe('the live pane', () => {
     const user = userEvent.setup()
     await renderRoute(`/p/${fx.project.slug}/content/landing/hero`)
 
-    await user.click(await screen.findByRole('button', { name: 'Content preview' }))
+    await user.click(await contentPreviewItem(user))
     expect(await screen.findByTitle('Preview')).toBeInTheDocument()
   })
 
@@ -154,11 +164,15 @@ describe('the live pane', () => {
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     await screen.findByTitle('Preview')
 
-    await user.click(screen.getByRole('button', { name: 'Content preview' }))
+    const item = await contentPreviewItem(user)
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    await user.click(item)
     expect(screen.queryByTitle('Preview')).toBeNull()
     cleanup()
 
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
+    // Still closed after the reload, and the switch says so.
+    expect(await contentPreviewItem(user)).toHaveAttribute('aria-checked', 'false')
     expect(screen.queryByTitle('Preview')).toBeNull()
   })
 })

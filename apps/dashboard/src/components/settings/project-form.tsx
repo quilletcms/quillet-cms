@@ -3,8 +3,10 @@ import { useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useLocales } from '@/api/hooks/locales'
 import { useUpdateProject } from '@/api/hooks/projects'
+import { ActionBar } from '@/components/form/action-bar'
 import { ApiForm } from '@/components/form/api-form'
-import { Field } from '@/components/form/field'
+import { Field, FieldLayout } from '@/components/form/field'
+import { SettingsRow } from '@/components/form/settings-row'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
@@ -68,8 +70,15 @@ function projectSchema(currentDefault: string) {
  * same field, with the first of those documents named.
  *
  * The router is invalidated on the way out rather than only the query cache:
- * the shell reads the project from its loader, so without it the sidebar and
+ * the shell reads the project from its loader, so without it the header and
  * the breadcrumb would go on showing the old name until the next navigation.
+ *
+ * Laid out as settings rows, General and Locales, with one save bar under them
+ * (dashboard redesign §5.7) — the create form's shape, so the two screens that
+ * set these values read alike. Save changes waits for something to change:
+ * pressed on an untouched form it would send the values back and say "Saved."
+ * about nothing. The bar's note says which it is, for the windows wide enough
+ * to hold it.
  */
 export function ProjectForm({ project }: { project: ProjectView }) {
   const router = useRouter()
@@ -117,43 +126,85 @@ export function ProjectForm({ project }: { project: ProjectView }) {
     },
   })
   const chosen = form.watch('locales')
+  // Read during render, so react-hook-form re-renders this form when it flips.
+  const dirty = form.formState.isDirty
 
   return (
-    <div className="flex flex-col gap-4">
-      {saved ? <Banner tone="success">Saved.</Banner> : null}
+    <div className="flex flex-col">
+      {saved ? (
+        <Banner tone="success" className="mt-6">
+          Saved.
+        </Banner>
+      ) : null}
 
       <ApiForm form={form} onSubmit={submit} banner={banner}>
-        <Field control={form.control} name="name" label="Name">
-          {(field) => <Input autoComplete="off" {...field} />}
-        </Field>
-        <Field control={form.control} name="locales" label="Locales" help={localeCopy.localesHelp}>
-          {(field) => (
-            // The watched value rather than the field's own: `Field` types its
-            // render props across every path in the form, so `field.value` is
-            // the union of what any of them holds. `chosen` is the same state,
-            // read at the one path, and comes back as the list it is.
-            <LocalePicker
-              value={chosen}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              label="Locales"
-              wiring={wiringOf(field)}
-            />
-          )}
-        </Field>
-        <Field
-          control={form.control}
-          name="defaultLocale"
-          label="Default locale"
-          help="The locale every other one falls back to."
-        >
-          {(field) => (
-            <DefaultLocaleSelect locales={chosen} catalogue={catalogue.data} {...field} />
-          )}
-        </Field>
-        <Button type="submit" disabled={pending}>
-          Save changes
-        </Button>
+        {/* The rows get a parent of their own: each draws the hairline under
+            itself but the last, and the bar after them would otherwise turn
+            that last line back on. */}
+        <div>
+          <SettingsRow
+            title="General"
+            description="The name people see in the dashboard. The slug is permanent."
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field control={form.control} name="name" label="Name" helpPlacement="below">
+                {(field) => <Input autoComplete="off" {...field} />}
+              </Field>
+              {/* Not a field of this form: the API refuses to change a slug,
+                  so it is shown for reading and copying, and never sent. */}
+              <FieldLayout label="Slug" help="Cannot be changed." helpPlacement="below">
+                {(wiring) => (
+                  <Input
+                    {...wiring}
+                    readOnly
+                    value={project.slug}
+                    className="font-mono text-muted-foreground"
+                  />
+                )}
+              </FieldLayout>
+            </div>
+          </SettingsRow>
+
+          <SettingsRow
+            title="Locales"
+            description="Every locale this project is written in. Documents fall back to the default when a translation is missing."
+          >
+            <Field control={form.control} name="locales" label="Locales" helpPlacement="below">
+              {(field) => (
+                // The watched value rather than the field's own: `Field` types its
+                // render props across every path in the form, so `field.value` is
+                // the union of what any of them holds. `chosen` is the same state,
+                // read at the one path, and comes back as the list it is.
+                <LocalePicker
+                  value={chosen}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  label="Locales"
+                  wiring={wiringOf(field)}
+                />
+              )}
+            </Field>
+            <div className="max-w-xs">
+              <Field
+                control={form.control}
+                name="defaultLocale"
+                label="Default locale"
+                help="The locale every other one falls back to."
+                helpPlacement="below"
+              >
+                {(field) => (
+                  <DefaultLocaleSelect locales={chosen} catalogue={catalogue.data} {...field} />
+                )}
+              </Field>
+            </div>
+          </SettingsRow>
+        </div>
+
+        <ActionBar note={dirty ? 'Unsaved changes.' : 'No unsaved changes.'}>
+          <Button type="submit" disabled={pending || !dirty}>
+            Save changes
+          </Button>
+        </ActionBar>
       </ApiForm>
     </div>
   )

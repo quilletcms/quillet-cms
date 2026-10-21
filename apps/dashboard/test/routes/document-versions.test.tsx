@@ -9,6 +9,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 import { readOnlyLabel } from '@/components/editor/content-label'
+import { expectBarVersion } from './status-pill'
 
 /** A JSON document at v1 that has never been published. */
 const HERO = '/p/acme/content/landing/hero?locale=en-US'
@@ -18,7 +19,12 @@ const INTRO = '/p/acme/content/docs/intro?locale=en-US'
 
 const WHEN_V1_WENT_LIVE = '2026-09-09T00:00:00.000Z'
 
-const topBar = () => screen.getByRole('banner')
+/**
+ * The bar the breadcrumb and the document's actions share. Found by the
+ * breadcrumb it opens with, because the project header above it is now the
+ * page's one banner (spec §3.1).
+ */
+const pageBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 
 /** As `test/routes/document.test.tsx`: jsdom makes no mutations for CodeMirror. */
@@ -103,19 +109,19 @@ function refusePublish() {
 }
 
 /**
- * The two steps a publish now takes: the top bar asks, and the confirmation is
+ * The two steps a publish now takes: the page bar asks, and the confirmation is
  * where it is actually agreed to (feature review F1). The button waits for the
  * summary, so the click waits for the button — and the helper waits for the
  * confirmation to *close*, because a modal marks everything behind it
- * `aria-hidden`: `topBar()` is a plain `getByRole('banner')` that would not
- * find the header while the dialog is up, and would not retry if it did not.
+ * `aria-hidden`: `pageBar()` is a plain `getByRole` of the breadcrumb that
+ * would not find it while the dialog is up, and would not retry if it did not.
  *
  * `refused` is the one publish that does not close: the API turns it down and
  * the dialog stays to say why. The dialog is handed back either way, so a
  * caller can look inside it.
  */
 async function publish({ refused = false }: { refused?: boolean } = {}) {
-  await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
+  await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publish' }))
   const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
   const confirm = within(dialog).getByRole('button', { name: 'Publish' })
   await waitFor(() => expect(confirm).toBeEnabled())
@@ -130,16 +136,17 @@ async function publish({ refused = false }: { refused?: boolean } = {}) {
  */
 beforeEach(() => preferJsonView('landing/hero'))
 
-describe('publishing from the top bar', () => {
+describe('publishing from the page bar', () => {
   it('publishes the open document alone, and says which version is live', async () => {
     const recorded = recordPublish()
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
-    expect(within(topBar()).getByText('Draft')).toBeInTheDocument()
+    expect(within(pageBar()).getByText('Draft')).toBeInTheDocument()
 
     await publish()
 
-    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Published')).toBeInTheDocument()
+    await expectBarVersion('Version 1')
     // The version the summary showed, sent with it: confirming publishes what
     // was reviewed rather than whatever is current when the button is pressed.
     expect(recorded.body).toEqual({
@@ -152,7 +159,7 @@ describe('publishing from the top bar', () => {
     // And the history agrees, which is the other half of what a publish moves.
     // The confirmation is already out of the way — `publish()` waited for it —
     // so the sheet is the only dialog this asks for.
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(within(sheet).getByRole('listitem')).getByText('Published')).toBeInTheDocument()
   })
@@ -160,7 +167,7 @@ describe('publishing from the top bar', () => {
   it('asks for a fresh summary when the draft moved on between the summary and the confirm', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publish' }))
     const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
     const confirm = within(dialog).getByRole('button', { name: 'Publish' })
     await waitFor(() => expect(confirm).toBeEnabled())
@@ -189,16 +196,16 @@ describe('publishing from the top bar', () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
     await publish()
-    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Published')).toBeInTheDocument()
 
     retype(container, '{"title": "Newer"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
-    // v2 is saved, v1 is live: the pill still names what readers see, and says
-    // in words that it is not what is on screen.
-    expect(await within(topBar()).findByText(copy.unpublishedChanges)).toBeInTheDocument()
-    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+    // v2 is saved, v1 is live: the pill says in words that what is on screen
+    // is not what readers get, and its tooltip says which versions.
+    expect(await within(pageBar()).findByText('Changed since published')).toBeInTheDocument()
+    await expectBarVersion('Version 2 · version 1 is published')
   })
 
   // The confirmation is opened from a menu item, which is gone by the time it
@@ -208,7 +215,7 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    const actions = within(topBar()).getByRole('button', { name: 'Publishing actions' })
+    const actions = within(pageBar()).getByRole('button', { name: 'Publishing actions' })
     await userEvent.click(actions)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     await screen.findByRole('dialog')
@@ -224,15 +231,15 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
-    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Draft')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.body).not.toHaveFocus()
-    expect(within(topBar()).getByRole('button', { name: 'Publish' })).toHaveFocus()
+    expect(within(pageBar()).getByRole('button', { name: 'Publish' })).toHaveFocus()
   })
 
   // The same, with an edit pending: Publish is refused while the draft is
@@ -242,15 +249,15 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.type(screen.getByLabelText('Title'), '!')
-    const publish = within(topBar()).getByRole('button', { name: 'Publish' })
+    const publish = within(pageBar()).getByRole('button', { name: 'Publish' })
     await waitFor(() => expect(publish).toHaveAccessibleDescription('Save first'))
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
-    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Draft')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.body).not.toHaveFocus()
     expect(publish).toHaveFocus()
@@ -263,7 +270,7 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
@@ -277,20 +284,20 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('docs/intro')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
-    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    expect(await within(pageBar()).findByText('Draft')).toBeInTheDocument()
     expect(state.documents.get(documentId('docs/intro', 'en-US'))?.publishedVersion).toBeNull()
 
     // Nothing is live any more, so nothing in the history claims to be — the
     // version keeps its `publishedAt` and gains an `unpublishedAt`, which is
     // the pair the badge reads.
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).queryByText('Published')).toBeNull()
   })
@@ -300,7 +307,7 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     const dialog = await screen.findByRole('dialog')
     const confirm = within(dialog).getByRole('button', { name: 'Unpublish' })
@@ -317,7 +324,8 @@ describe('publishing from the top bar', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+    // Still live, and still behind the draft: nothing was taken down.
+    expect(within(pageBar()).getByText('Changed since published')).toBeInTheDocument()
   })
 
   it('keeps a refused unpublish out of the page banner while its dialog is open', async () => {
@@ -325,7 +333,7 @@ describe('publishing from the top bar', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
@@ -361,10 +369,9 @@ describe('publishing from the top bar', () => {
     // And the pill is untouched by it: it says what the API last reported,
     // which after a failed publish is still the truth. `hidden: true` on both
     // of these, because the modal marks the whole page behind it aria-hidden
-    // and a default query would find neither the top bar nor a banner there.
-    expect(
-      within(screen.getByRole('banner', { hidden: true })).getByText('Draft'),
-    ).toBeInTheDocument()
+    // and a default query would find neither the page bar nor an alert there.
+    const hiddenPageBar = screen.getByRole('navigation', { name: 'Breadcrumb', hidden: true })
+    expect(within(hiddenPageBar.parentElement!).getByText('Draft')).toBeInTheDocument()
     // Answered once: the page-level banner is gone with the reason for it.
     expect(screen.queryByText('Could not change what is published')).toBeNull()
     expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
@@ -377,7 +384,7 @@ describe('the history sheet', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
 
     const sheet = await screen.findByRole('dialog')
     const rows = within(sheet).getAllByRole('listitem')
@@ -405,7 +412,7 @@ describe('the history sheet', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
 
     const sheet = await screen.findByRole('dialog')
     await waitFor(() => expect(within(sheet).getAllByRole('listitem')).toHaveLength(60))
@@ -435,7 +442,7 @@ describe('the history sheet', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
 
     const sheet = await screen.findByRole('dialog')
     const rows = within(sheet).getAllByRole('listitem')
@@ -450,7 +457,7 @@ describe('the history sheet', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
 
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).queryByText(/Promoted from|Cloned from/)).toBeNull()
@@ -461,7 +468,7 @@ describe('the history sheet', () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    await userEvent.click(within(pageBar()).getByRole('button', { name: 'History' }))
 
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByText('No versions yet')).toBeInTheDocument()

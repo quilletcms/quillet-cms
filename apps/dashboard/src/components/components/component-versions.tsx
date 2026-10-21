@@ -1,9 +1,11 @@
 import { useId, useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { History } from 'lucide-react'
 import { bodyErrorMessage } from '@/api/errors'
 import { usePerson } from '@/api/hooks/auth'
 import { usePutDocument } from '@/api/hooks/documents'
 import { useVersions } from '@/api/hooks/publishing'
+import { IconNameTip } from '@/components/shell/icon-name-tip'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -138,11 +140,17 @@ export function ComponentVersions({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetTrigger asChild>
-        <Button variant="outline" size="sm">
-          Versions
-        </Button>
-      </SheetTrigger>
+      {/* Quiet, as the editor's History is (spec §5.3): Save and Publish are
+          what the builder's bar is for. The icon alone below 1280 px, keeping
+          its name, which the tooltip then shows. */}
+      <IconNameTip name="Versions">
+        <SheetTrigger asChild>
+          <Button variant="ghost" size="sm">
+            <History aria-hidden="true" />
+            <span className="max-xl:sr-only">Versions</span>
+          </Button>
+        </SheetTrigger>
+      </IconNameTip>
       <SheetContent side="right" className="gap-0 overflow-y-auto data-[side=right]:sm:max-w-3xl">
         <SheetHeader>
           <SheetTitle>Versions of {name}</SheetTitle>

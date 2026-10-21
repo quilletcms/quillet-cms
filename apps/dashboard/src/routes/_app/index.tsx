@@ -1,26 +1,33 @@
+import { useId } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { useProjects } from '@/api/hooks/projects'
-import { AppHeader } from '@/components/shell/app-header'
+import { PageHeader } from '@/components/page-header'
+import { AppFrame } from '@/components/shell/app-frame'
+import { ProjectTile } from '@/components/shell/project-tile'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
+import { relativeTime } from '@/lib/relative-time'
 import { useDocumentTitle } from '@/lib/use-document-title'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
 
 export const Route = createFileRoute('/_app/')({
   component: ProjectsPage,
 })
 
 /**
- * The way in to everything else, and the one signed-in page outside the project
- * shell — there is no project yet to draw a sidebar for, so the session lives
- * in this page's own header instead.
+ * The way in to everything else, and the first signed-in page outside a
+ * project — there is no project yet to draw tabs for, so it sits under the
+ * shared header instead (spec §5.1).
  *
- * Two rows rather than one: the logo and the session are about the application,
- * the heading and New project are about the list underneath. Putting them on
- * one line made "Projects" compete with the product's own name for the same
- * corner, and left the only way to create one floating in a row of its own.
+ * The header row is about the application, the page header about the list
+ * under it, so "Projects" never competes with the product's own name for the
+ * same corner. New project is the page's one violet button.
  */
 function ProjectsPage() {
   const projects = useProjects()
@@ -28,22 +35,26 @@ function ProjectsPage() {
   useDocumentTitle('Projects')
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <AppHeader />
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-heading text-2xl font-semibold">Projects</h1>
-        {/* Only once there is a list to add to: an empty screen offers the same
-            action in the middle of it, and two of them is one too many. */}
-        {hasProjects ? (
-          <Button asChild>
-            <Link to="/projects/new">New project</Link>
-          </Button>
-        ) : null}
-      </div>
+    <AppFrame className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 sm:p-8">
+      <PageHeader
+        title="Projects"
+        description="Each project is one site: its own documents, environments and keys."
+        actions={
+          // Only once there is a list to add to: an empty screen offers the
+          // same action in the middle of it, and two of them is one too many.
+          hasProjects ? (
+            <Button asChild>
+              <Link to="/projects/new">
+                <Plus aria-hidden="true" />
+                New project
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
 
       <ProjectList projects={projects} />
-    </main>
+    </AppFrame>
   )
 }
 
@@ -69,24 +80,65 @@ function ProjectList({ projects }: { projects: ReturnType<typeof useProjects> })
     )
   }
 
+  // Three across from 1024 px, two from 640 px, one on a phone (§5.1).
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {projects.data.map((project) => (
-        <li key={project.id}>
-          <Link
-            to="/p/$project"
-            params={{ project: project.slug }}
-            className="flex flex-col gap-0.5 rounded-xl border p-4 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <span className="font-medium">{project.name}</span>
-            {/* Slug and locales, because they are what tells two projects with
-                similar names apart — and the slug is what the CLI asks for. */}
-            <span className="text-sm text-muted-foreground">
-              {project.slug} · {project.locales.join(', ')}
-            </span>
-          </Link>
+        <li key={project.id} className="min-w-0">
+          <ProjectCard project={project} />
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * One project, as a card that is a link from edge to edge.
+ *
+ * The link is named by the project's name alone, through `aria-labelledby`:
+ * a list of links is read by their names, and "Acme, acme, en-US, de-DE,
+ * Created 2 hours ago" buries the one word somebody is listening for. The rest
+ * is the link's description, so it is still said once the name has been.
+ *
+ * Slug and locales because they are what tells two projects with similar
+ * names apart, and the slug is what the CLI asks for. Created, because it is
+ * the one date a project has: the mockup's document count, environments and
+ * "Updated" are not in what the API sends about a project (§5.1's ruling).
+ */
+function ProjectCard({ project }: { project: ProjectView }) {
+  const id = useId()
+  const name = `${id}-name`
+  const slug = `${id}-slug`
+  const details = `${id}-details`
+
+  return (
+    <Link
+      to="/p/$project"
+      params={{ project: project.slug }}
+      aria-labelledby={name}
+      aria-describedby={`${slug} ${details}`}
+      className="flex h-full flex-col gap-4 rounded-xl border bg-card p-5 outline-none transition-colors hover:border-foreground/20 focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <ProjectTile name={project.name} className="size-10 rounded-lg text-sm" />
+        <div className="min-w-0">
+          <p id={name} className="truncate font-semibold">
+            {project.name}
+          </p>
+          <p id={slug} className="truncate font-mono text-xs text-muted-foreground">
+            {project.slug}
+          </p>
+        </div>
+      </div>
+      <div id={details} className="flex flex-col gap-3 border-t pt-4 text-xs">
+        <p className="text-foreground">{project.locales.join(', ')}</p>
+        <p className="text-muted-foreground">
+          Created{' '}
+          <time dateTime={project.createdAt} title={project.createdAt}>
+            {relativeTime(project.createdAt)}
+          </time>
+        </p>
+      </div>
+    </Link>
   )
 }

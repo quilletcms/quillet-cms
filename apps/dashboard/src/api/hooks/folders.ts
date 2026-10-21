@@ -19,7 +19,7 @@ const ONE = '/api/v1/projects/{project}/folders/{folderId}'
 /**
  * A project's folders, flat. Not paged and not filtered — a project's folders
  * are made by hand and number in the dozens, and every screen that shows them
- * (a picker, a sidebar tree) wants the whole thing to assemble itself from.
+ * (a picker, the left panel's tree) wants the whole thing to assemble itself from.
  */
 export const foldersQuery = (slug: string) =>
   queryOptions({

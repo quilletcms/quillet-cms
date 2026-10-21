@@ -21,7 +21,7 @@ export interface FolderNavProps {
 }
 
 /**
- * The project's folders, in the shell's sidebar, as the structure they are.
+ * The project's folders, in the shell's left panel, as the structure they are.
  *
  * The Media page used to draw folders as tiles above the file grid, one level
  * at a time. That answered "what is in here" and never "where am I" — the
@@ -53,13 +53,12 @@ export function FolderNav({
   const { rows, toggle } = useFolderTree({ folders, value: at, rootLabel: 'All files' })
   const rowProps = useTreeRoving({ rows, toggle, onActivate: (row) => onNavigate(row.id) })
 
+  // No heading of its own: the panel's title row already says Media (spec
+  // §3.3), and the tree is named Folders for whoever moves through it. New
+  // folder comes after the folders it adds to, as the mockup has it.
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-xs font-medium text-muted-foreground">Folders</h2>
-        <NewFolder slug={slug} parentId={at} />
-      </div>
-      <div role="tree" aria-label="Folders">
+      <div role="tree" aria-label="Folders" className="flex flex-col gap-0.5">
         {rows.map((row, index) => {
           const { tabbable, ...spread } = rowProps(index)
           return (
@@ -79,12 +78,13 @@ export function FolderNav({
           )
         })}
       </div>
+      <NewFolder slug={slug} parentId={at} />
     </div>
   )
 }
 
 /**
- * One folder in the sidebar.
+ * One folder in the left panel.
  *
  * Its own component because it owns a drop target, and a hook cannot be called
  * from inside a loop body.
@@ -144,9 +144,13 @@ function NavRow({
       onClick={onNavigate}
       style={{ paddingLeft: `${row.depth * 12 + 4}px` }}
       className={cn(
-        'group/nav-row flex items-center gap-1 rounded-md py-1 pr-1 text-sm outline-none',
+        'group/nav-row flex items-center gap-1.5 rounded-md py-1.5 pr-1 text-sm outline-none',
         'cursor-default focus-visible:ring-3 focus-visible:ring-ring/50',
-        current ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-muted/60',
+        // The open folder lifted off the panel as a card, the mockup's mark
+        // for where you are; the rest a step quieter than the page's text.
+        current
+          ? 'bg-background font-medium shadow-sm ring-1 ring-foreground/10'
+          : 'text-foreground/80 hover:bg-muted/60',
         target.over && DROP_OVER,
         row.id !== null && source.active && 'opacity-50',
       )}

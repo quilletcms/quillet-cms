@@ -53,7 +53,8 @@ describe('the session guard', () => {
   it('signs out, and the guard catches the next visit', async () => {
     state.me = { ...fx.user }
     const { router } = await renderRoute('/')
-    await userEvent.click(screen.getByRole('button', { name: copy.signOut }))
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(state.me).toBeNull()
 

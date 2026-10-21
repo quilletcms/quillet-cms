@@ -8,6 +8,7 @@ import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { relativeTime } from '@/lib/relative-time'
+import { SideCard } from './side-card'
 import type { components } from '@/api/schema'
 
 type TranslationStatus = components['schemas']['TranslationStatus']
@@ -93,7 +94,6 @@ export function TranslationsPanel({
 }: TranslationsPanelProps) {
   const query = useTranslations(slug, env, documentKey)
   const markReviewed = useMarkReviewed(slug, env)
-  const headingId = useId()
   const hintId = useId()
 
   const open = query.data?.locales.find((row) => row.locale === locale)
@@ -106,11 +106,7 @@ export function TranslationsPanel({
   const conflict = isApiError(markReviewed.error) && markReviewed.error.code === 'conflict'
 
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2">
-      <h3 id={headingId} className="font-heading text-sm font-medium">
-        Translations
-      </h3>
-
+    <SideCard title="Translations" className="gap-3">
       {query.isPending ? (
         <LoadingState label="Loading translations" rows={2} />
       ) : query.isError ? (
@@ -234,6 +230,6 @@ export function TranslationsPanel({
           )}
         </>
       )}
-    </section>
+    </SideCard>
   )
 }

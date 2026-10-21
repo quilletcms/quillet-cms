@@ -17,6 +17,18 @@ import { VIEWS } from './work-queue-view'
 export const indexSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
   type: z.enum(['page', 'document', 'instance', 'schema']).optional().catch(undefined),
+  /**
+   * The Status filter (spec §5.2), in the words the select uses rather than
+   * `ContentState`'s: an address is read by people, and `?status=published`
+   * says what `?status=live` would leave them to translate.
+   */
+  status: z.enum(['published', 'changed', 'draft']).optional().catch(undefined),
+  /**
+   * Every sort the index has ever written, kept although Key, Version and
+   * Created are no longer columns (spec §5.2's ruling): the Sort by select
+   * offers all five, so a remembered address or an old link still opens the
+   * list it named.
+   */
   sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional().catch(undefined),
   dir: z.enum(['asc', 'desc']).optional().catch(undefined),
   /** Which kind of unfinished work is on screen; absent is All content. */

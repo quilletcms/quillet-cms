@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -163,5 +163,24 @@ describe('the locale picker', () => {
     expect(await screen.findByText(FAILED)).toBeInTheDocument()
     const chip = screen.getByRole('button', { name: 'Remove en-US' })
     expect(chip.closest('li')).toHaveTextContent(/^en-US$/)
+  })
+
+  // A field low in the window opened its list past the bottom edge, where
+  // nobody typing into it could see what they were choosing from.
+  it('scrolls its popup into view once the list has arrived in it', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    try {
+      renderPicker()
+      await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'french')
+      const list = await screen.findByRole('listbox', { name: 'Locales' })
+      // Capped, with its own scrolling, so the box is never taller than the
+      // window can show and `nearest` never pushes the field out of sight.
+      expect(list).toHaveClass('max-h-60', 'overflow-y-auto')
+      const popup = scrolled.mock.contexts.at(-1) as Element | undefined
+      expect(popup?.contains(list)).toBe(true)
+      expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' })
+    } finally {
+      scrolled.mockRestore()
+    }
   })
 })

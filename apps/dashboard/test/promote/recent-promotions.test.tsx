@@ -12,7 +12,7 @@ const ALL = '/p/acme/promote?from=staging'
 /** The panel, once its listing has answered. */
 async function panel() {
   await renderRoute(ALL)
-  const region = await screen.findByRole('region', { name: copy.promote.recentInto('main') })
+  const region = await screen.findByRole('region', { name: copy.promote.recentInto('Main') })
   await waitFor(() =>
     expect(
       within(region).queryByRole('status', { name: 'Loading the recent promotions' }),
@@ -25,7 +25,7 @@ describe('recent promotions', () => {
   it('is open by default, and can be collapsed', async () => {
     await panel()
 
-    const toggle = screen.getByRole('button', { name: copy.promote.recentInto('main') })
+    const toggle = screen.getByRole('button', { name: copy.promote.recentInto('Main') })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
     await userEvent.click(toggle)
@@ -84,7 +84,7 @@ describe('recent promotions', () => {
     await panel()
 
     expect(screen.getByText(copy.promote.noPromotionsYet)).toBeInTheDocument()
-    expect(screen.getByText(copy.promote.promotionsListedHere('main'))).toBeInTheDocument()
+    expect(screen.getByText(copy.promote.promotionsListedHere('Main'))).toBeInTheDocument()
   })
 
   it('draws three skeleton rows while the listing is on its way', async () => {

@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { History } from 'lucide-react'
+import { IconNameTip } from '@/components/shell/icon-name-tip'
 import { usePerson } from '@/api/hooks/auth'
 import { useVersions } from '@/api/hooks/publishing'
 import { ErrorState } from '@/components/states/error-state'
@@ -38,10 +40,17 @@ interface HistorySheetProps {
    *
    * A component's history is **Versions** everywhere the builder says it — the
    * library's row action, the builder's own sheet — and pressing View in that
-   * sheet used to land on a screen whose top bar called the same list History.
+   * sheet used to land on a screen whose page bar called the same list History.
    * One list, two names, two screens apart.
    */
   label?: string
+  /**
+   * The editor's page bar draws its trigger quiet — ghost, with the icon, the
+   * words hidden below 1280 px — because Save and Publish are what that bar is
+   * for (spec §5.3). The builder's own Versions sheet draws its trigger the
+   * same way; version mode keeps the outlined button, its bar's one action.
+   */
+  quiet?: boolean
 }
 
 /**
@@ -64,6 +73,7 @@ export function HistorySheet({
   open: controlledOpen,
   onOpenChange,
   label = 'History',
+  quiet = false,
 }: HistorySheetProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const navigate = useNavigate()
@@ -78,11 +88,23 @@ export function HistorySheet({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button variant="outline" size="sm">
-          {label}
-        </Button>
-      </SheetTrigger>
+      {quiet ? (
+        <IconNameTip name={label}>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="sm">
+              <History aria-hidden="true" />
+              {/* `sr-only` rather than gone: the button keeps its name. */}
+              <span className="max-xl:sr-only">{label}</span>
+            </Button>
+          </SheetTrigger>
+        </IconNameTip>
+      ) : (
+        <SheetTrigger asChild>
+          <Button variant="outline" size="sm">
+            {label}
+          </Button>
+        </SheetTrigger>
+      )}
       <SheetContent side="right" className="gap-0 overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{label}</SheetTitle>

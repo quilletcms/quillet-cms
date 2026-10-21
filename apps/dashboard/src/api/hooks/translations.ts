@@ -24,9 +24,9 @@ export const translationsQuery = (slug: string, env: string, key: string) =>
   })
 
 /**
- * `enabled` is for the callers that ask before they need the answer: the panel
- * that shows this is one section of a sidebar, and nothing has asked how the
- * other locales are doing until it is open.
+ * `enabled` is for the callers that ask before they need the answer: the card
+ * that shows this is one of several in the editor's details column, and
+ * nothing has asked how the other locales are doing until it is open.
  */
 export const useTranslations = (
   slug: string,

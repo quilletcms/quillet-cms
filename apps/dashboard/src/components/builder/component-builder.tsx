@@ -3,11 +3,13 @@ import { Ban } from 'lucide-react'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { useSchemas } from '@/api/hooks/schemas'
 import { isApiError } from '@/api/errors'
+import { DocumentStatus } from '@/components/editor/document-status'
 import { UnsavedGuard } from '@/components/editor/unsaved-guard'
-import { TopBarActions } from '@/components/shell/slots'
+import { PageBarMeta, TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
 import { ComponentVersions } from '@/components/components/component-versions'
 import { InstancesList } from '@/components/components/instances-list'
 import { useDocumentSchema } from '@/components/editor/use-document-schema'
@@ -129,7 +131,7 @@ export function ComponentBuilder({
   const publish = usePublish(project.slug, env.key)
   const unpublish = useUnpublish(project.slug, env.key)
   // This document and no other. Publishing takes a batch — a release is many
-  // documents at once — but the top bar is about the one that is open.
+  // documents at once — but the page bar is about the one that is open.
   // Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => (doc === null ? [] : [{ key: doc.key, locale: doc.locale }]), [doc])
 
@@ -168,62 +170,86 @@ export function ComponentBuilder({
   // the same thing whichever tab wrote it last.
   const pageNotice = useMemo(() => pageComponentNotice(draft.body), [draft.body])
 
+  // Outline beside Publish, the default where there is no Publish yet: one
+  // violet button per screen, on whichever action moves the work forward.
+  const save = (
+    <Button
+      type="button"
+      size="sm"
+      variant={doc === null ? 'default' : 'outline'}
+      aria-disabled={!savable || undefined}
+      className="aria-disabled:opacity-70"
+      onClick={() => {
+        if (!savable) return
+        draft.save()
+      }}
+    >
+      Save
+    </Button>
+  )
+
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
+      {/* Where the component stands, as the editor says it (spec §5.3): the
+          dot pill after the breadcrumb, with the version in its tooltip
+          rather than as a bare `v2` among the actions. Nothing on a new
+          component, which has no version to stand anywhere yet. */}
+      {doc === null ? null : (
+        <PageBarMeta>
+          <DocumentStatus version={doc.version} publishedVersion={doc.publishedVersion} />
+        </PageBarMeta>
+      )}
+      {/* The editor's arrangement (spec §5.3): the list of versions is the
+          quiet one and comes first, and the two that change the component
+          come last — Save, then Publish, the screen's one primary (spec §4).
+          A component nobody has saved has nothing to publish, so there Save
+          is the primary itself. */}
       <TopBarActions>
-        {doc?.version === null || doc === null ? null : (
-          <span className="text-xs text-muted-foreground tabular-nums">v{doc.version}</span>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          aria-disabled={!savable || undefined}
-          className="aria-disabled:opacity-70"
-          onClick={() => {
-            if (!savable) return
-            draft.save()
-          }}
-        >
-          Save
-        </Button>
         {doc === null ? null : (
-          <>
-            <PublishControls
-              slug={project.slug}
-              env={env.key}
-              document={doc}
-              dirty={draft.dirty}
-              defaultLocale={project.defaultLocale}
-              // Awaited, both of them: the confirmation stays open until the
-              // call lands and closes only if it worked. The publish carries
-              // the version the confirmation summarised, so a schema saved by
-              // somebody else meanwhile is refused rather than made live.
-              onPublish={async (version) => {
-                await publish.mutateAsync([{ key: doc.key, locale: doc.locale, version }])
-              }}
-              onUnpublish={async () => {
-                await unpublish.mutateAsync(targets)
-              }}
-              // Answered inside the confirmation that asked, in front of the
-              // overlay rather than behind it — a banner under a modal is a
-              // message nobody can read.
-              publishError={publish.error === null ? null : readMessage(publish.error)}
-              publishErrorCode={isApiError(publish.error) ? publish.error.code : null}
-              onPublishClosed={publish.reset}
-              unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
-              onUnpublishClosed={unpublish.reset}
-            />
-            <ComponentVersions
-              slug={project.slug}
-              env={env.key}
-              doc={doc}
-              name={heading}
-              dirty={draft.dirty}
-              open={versionsOpen}
-              onOpenChange={(next) => onVersionsChange?.(next)}
-              onRestored={() => onRestored?.()}
-            />
-          </>
+          <ComponentVersions
+            slug={project.slug}
+            env={env.key}
+            doc={doc}
+            name={heading}
+            dirty={draft.dirty}
+            open={versionsOpen}
+            onOpenChange={(next) => onVersionsChange?.(next)}
+            onRestored={() => onRestored?.()}
+          />
+        )}
+        {doc === null ? (
+          save
+        ) : (
+          <PublishControls
+            slug={project.slug}
+            env={env.key}
+            document={doc}
+            dirty={draft.dirty}
+            defaultLocale={project.defaultLocale}
+            // Said on the bar's left instead, by `DocumentStatus`.
+            status={false}
+            // Awaited, both of them: the confirmation stays open until the
+            // call lands and closes only if it worked. The publish carries
+            // the version the confirmation summarised, so a schema saved by
+            // somebody else meanwhile is refused rather than made live.
+            onPublish={async (version) => {
+              await publish.mutateAsync([{ key: doc.key, locale: doc.locale, version }])
+            }}
+            onUnpublish={async () => {
+              await unpublish.mutateAsync(targets)
+            }}
+            // Answered inside the confirmation that asked, in front of the
+            // overlay rather than behind it — a banner under a modal is a
+            // message nobody can read.
+            publishError={publish.error === null ? null : readMessage(publish.error)}
+            publishErrorCode={isApiError(publish.error) ? publish.error.code : null}
+            onPublishClosed={publish.reset}
+            unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
+            onUnpublishClosed={unpublish.reset}
+          >
+            <Separator orientation="vertical" className="h-6 w-px" />
+            {save}
+          </PublishControls>
         )}
       </TopBarActions>
 

@@ -50,7 +50,7 @@ interface Options {
  * A tree is one control, not thirty: tabbing into it should land on one row and
  * tabbing again should leave, with the arrows moving between rows — which is
  * the roving `tabIndex` pattern the ARIA tree pattern asks for. Anything else
- * makes a sidebar of forty documents forty presses deep on the way to the
+ * makes a panel of forty documents forty presses deep on the way to the
  * content.
  *
  * Enter, F2 and Delete all work the same way: they click a control inside the

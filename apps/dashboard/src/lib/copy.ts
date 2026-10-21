@@ -99,7 +99,7 @@ export const copy = {
   /** The Help under the environment's preview URL field (spec §7). */
   previewUrlHelp:
     'Where the site turns a preview token into a page, such as https://www.example.com/api/preview.',
-  /** Why **Preview on website** is unavailable (spec §7). */
+  /** Why Preview › **On website** is unavailable (spec §7). */
   setPreviewUrlFirst: 'Set a website preview URL in Settings › Environments.',
   /** The built-in pane, named apart from the website preview (spec §7). */
   contentPreview: 'Content preview',
@@ -147,7 +147,12 @@ export const copy = {
     compareAndPromote: 'Compare & promote',
 
     // ── the setup (§9.2) ───────────────────────────────────────────────────
-    folderHelp: 'A folder path like landing/, or leave it empty for everything.',
+    /**
+     * The folder field's placeholder, which is all the help it needs (spec
+     * §5.6): an empty field means everything, and the example is the shape
+     * of a folder path.
+     */
+    folderPlaceholder: 'Everything, or a folder like landing/',
     keepOneLocale: 'Choose at least one locale, or leave them all on.',
     /** Why "Add folder" stops, on the button itself rather than after a refusal. */
     maxFolders: `A compare covers at most ${MAX_SCOPE_ENTRIES} folders.`,
@@ -207,7 +212,7 @@ export const copy = {
      * What a viewer is given in place of the footer (§9.1).
      *
      * In place of, not over: the controls are absent for a *known* viewer for
-     * the reason the Keys tab is absent rather than disabled (R31), and a role
+     * the reason the Keys link is absent rather than disabled (R31), and a role
      * nobody could work out leaves them up for the API to answer.
      */
     viewersCanCompare: 'Viewers can compare. Ask an editor to promote.',

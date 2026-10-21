@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { copy } from '@/lib/copy'
+import { useKeepInView } from '@/lib/use-keep-in-view'
 import { localeName } from './locale-fields'
 import {
   TOKEN_CLASS,
@@ -80,6 +81,7 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
   // `aria-controls` at, and saying otherwise would announce a listbox that is
   // not there. The panel still says why it is empty.
   const expanded = open && matches.length > 0
+  const popup = useKeepInView<HTMLDivElement>(open, matches.length)
   const at = active === null ? null : Math.min(active, matches.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 
@@ -224,7 +226,10 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
         </p>
 
         {open ? (
-          <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
+          <div
+            ref={popup}
+            className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md"
+          >
             <p
               aria-hidden="true"
               className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden"
