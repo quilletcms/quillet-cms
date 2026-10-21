@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
+import { PANEL_NARROW } from '@/components/shell/shell-panel'
 
 const panel = () => screen.getByRole('complementary', { name: 'Project' })
 
@@ -44,7 +45,7 @@ const wide = window.matchMedia
 function narrowWindow() {
   window.matchMedia = ((query: string) =>
     ({
-      matches: query === '(max-width: 1023px)',
+      matches: query === PANEL_NARROW,
       media: query,
       onchange: null,
       addEventListener: () => {},
@@ -92,6 +93,25 @@ describe('the left panel in a narrow window', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Content' })).toBeNull())
     // On the page that just opened, as any other change of page leaves it.
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  it('stays closed on the way back to the page it was opened on', async () => {
+    narrowWindow()
+    const { router } = await renderRoute('/p/acme/content?prefix=landing%2F')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show Content' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Content' })
+    const instances = await within(sheet).findByRole('tree', { name: 'Component instances' })
+    const hero = await within(instances).findByRole('treeitem', { name: 'hero' })
+    await userEvent.click(within(hero).getByRole('link'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Content' })).toBeNull())
+
+    router.history.back()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content'))
+    await screen.findByRole('button', { name: 'Show Content', hidden: true })
+    // Closed by the page changing is closed: coming back is not reopening it.
+    expect(screen.queryByRole('dialog', { name: 'Content' })).toBeNull()
   })
 
   it('offers nothing to show on a section with no panel', async () => {

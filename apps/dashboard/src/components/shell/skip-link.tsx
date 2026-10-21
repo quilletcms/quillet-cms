@@ -2,12 +2,13 @@
 export const CONTENT_ID = 'content'
 
 /**
- * The first thing Tab reaches on every project page: a way past the sidebar.
+ * The first thing Tab reaches on every project page: a way past the chrome.
  *
- * The sidebar is the environment, three sections and a tree of every document
- * in the folder, and all of it comes before the content in the source. A
- * keyboard user opening a document would otherwise press Tab through every
- * one of those on every page (spec §9.4). Invisible until it has focus, and
+ * The header (the project, the environment, the person), five section tabs
+ * and, on Content, a panel with a tree of every document in the folder all
+ * come before the content in the source. A keyboard user opening a document
+ * would otherwise press Tab through every one of those on every page (spec
+ * §9.4). Invisible until it has focus, and
  * drawn over the page rather than in it when it does, so showing it never
  * moves anything else.
  *

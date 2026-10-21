@@ -244,7 +244,7 @@ function MediaPage() {
           (spec §8). The condition is the project's folders rather than the
           current position — a project *with* folders shows the crumb while
           "All files" is showing too, which is what makes it the way back. */}
-      {/* The project's folder structure, in the shell's sidebar — the same
+      {/* The project's folder structure, in the shell's panel — the same
           portal the Content route mounts its document tree through. The
           content area below is only ever content. */}
       <SidebarSlot>

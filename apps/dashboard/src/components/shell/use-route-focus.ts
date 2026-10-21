@@ -4,10 +4,10 @@ import { useRouterState } from '@tanstack/react-router'
 /**
  * Moves focus to the content when the address changes.
  *
- * Following a link in the sidebar draws a new page in the content area and
- * leaves focus on the link, or on `<body>` if the link went with the old page
- * — so a screen reader says nothing about what just arrived and a keyboard
- * user is at the top of a page they did not open (spec §9.4). Focus goes to
+ * Following a section tab or a link in the panel draws a new page in the
+ * content area and leaves focus on the link, or on `<body>` if the link went
+ * with the old page — so a screen reader says nothing about what just arrived
+ * and a keyboard user is at the top of a page they did not open (spec §9.4). Focus goes to
  * `target`, the `<main>`, from where the next Tab is the first thing on the
  * new page and a screen reader reads the page from its start.
  *

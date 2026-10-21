@@ -71,6 +71,11 @@ export function ShellPanelToggle() {
   const [openOn, setOpenOn] = useState<string | null>(null)
   // Whether the person closed it, as against the page changing under it.
   const closedByHand = useRef(false)
+  // Forgotten as soon as the page moves away, rather than merely not matching:
+  // Radix reports a close only when the person makes it, so a sheet the page
+  // closed would otherwise remember where it was opened and pop back over that
+  // page — and pull focus into itself — on the way back to it.
+  if (openOn !== null && openOn !== pathname) setOpenOn(null)
   if (panelFillers === 0 || !narrow) return null
 
   // A route that fills the panel names it; until it has, "panel" is still true.

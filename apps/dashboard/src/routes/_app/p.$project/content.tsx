@@ -11,9 +11,10 @@ import { leafName, prefixSegments } from '@/lib/tree'
  * The documents of one project, in one environment.
  *
  * A layout rather than a page: the tree belongs to every screen below this one,
- * so it is mounted into the sidebar here and stays put while the editor comes
- * and goes underneath it. What is drawn in the content area is the `<Outlet/>`
- * — the folder summary at `/content`, and the editor once a document is open.
+ * so it is mounted into the shell's panel here and stays put while the editor
+ * comes and goes beside it. What is drawn in the content area is the
+ * `<Outlet/>` — the folder summary at `/content`, and the editor once a
+ * document is open.
  *
  * The folder in view is `?prefix=` rather than component state, which is what
  * makes an opened folder a link somebody can send, survive a reload, and share
