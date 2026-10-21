@@ -29,7 +29,9 @@ interface RecentPromotionsProps {
  *
  * Under the setup and above the table, open by default, because it answers the
  * question somebody arrives with: "has this already been promoted?" A panel
- * that had to be opened to answer it would be a panel nobody opens.
+ * that had to be opened to answer it would be a panel nobody opens. A card
+ * like every other block on an index page (spec §3.5, §5.6), its title the
+ * card's header row; the title is still the button that folds it.
  *
  * The listing carries summaries only — ten records cost ten small rows — so a
  * record's entries are fetched when a row is opened and not before.
@@ -44,13 +46,13 @@ export function RecentPromotions({ slug, to }: RecentPromotionsProps) {
   const title = copy.promote.recentInto(to)
 
   return (
-    <section aria-label={title} className="rounded-xl border">
+    <section aria-label={title} className="overflow-hidden rounded-xl border bg-card">
       <h2>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
-          className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex w-full items-center gap-2 px-5 py-3 text-left text-sm font-semibold outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
           onClick={() => setOpen(!open)}
         >
           {open ? (
@@ -62,7 +64,7 @@ export function RecentPromotions({ slug, to }: RecentPromotionsProps) {
         </button>
       </h2>
 
-      <div id={panelId} hidden={!open} className="border-t p-4">
+      <div id={panelId} hidden={!open} className="border-t px-5 py-4">
         {promotions.isPending ? (
           <LoadingState label="Loading the recent promotions" rows={3} />
         ) : promotions.isError ? (

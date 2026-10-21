@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
@@ -10,9 +11,10 @@ import {
   type PromotionRun,
   type ScopeEntry,
 } from '@/api/hooks/promotion'
+import { PageHeader } from '@/components/page-header'
 import { CompareTable, rowId, type RowMark } from '@/components/promote/compare-table'
 import { PromoteDialog } from '@/components/promote/promote-dialog'
-import { PromoteFooter } from '@/components/promote/promote-footer'
+import { PROMOTE_WIDTH, PromoteFooter } from '@/components/promote/promote-footer'
 import { PromoteRefusals } from '@/components/promote/promote-refusals'
 import { PromoteResults } from '@/components/promote/promote-results'
 import { RecentPromotions } from '@/components/promote/recent-promotions'
@@ -234,15 +236,25 @@ function PromotePage() {
   }
 
   const running = showing?.state === 'running' || showing?.state === 'done'
+  /**
+   * Whether the selection footer is up, and whether its button is the step
+   * that moves the work forward (spec §5.6).
+   *
+   * Only once a comparison has been asked for: before one there is nothing to
+   * select, and a "Promote 0 documents" under the empty state would be a
+   * second violet button offering nothing. While it is up and can promote,
+   * Compare steps down to outline and the footer's button is the one violet
+   * on the screen; a viewer's footer is a sentence, so Compare keeps it.
+   */
+  const footer = request !== null && !running
+  const footerActs = footer && role !== 'viewer'
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold">Promote</h1>
-        <p className="text-sm text-muted-foreground">
-          Compare two of this project’s environments, and move documents from one into the other.
-        </p>
-      </div>
+    <div className={cn('mx-auto flex w-full flex-col gap-6', PROMOTE_WIDTH)}>
+      <PageHeader
+        title="Promote"
+        description="Compare two environments, then move the documents you choose from one into the other."
+      />
 
       <ScopeForm
         environments={environments}
@@ -252,6 +264,7 @@ function PromotePage() {
         rows={rows}
         fields={fields}
         pending={report.state === 'pending'}
+        primary={!footerActs}
         onFrom={(key) => {
           void navigate({ to: '.', search: (was) => ({ ...was, from: key }), replace: true })
         }}
@@ -320,15 +333,17 @@ function PromotePage() {
             marks={marks}
           />
 
-          <PromoteFooter
-            to={to}
-            count={selected.length}
-            publish={publish}
-            onPublish={setPublish}
-            onClear={() => takeOver(new Set())}
-            role={role}
-            onPromote={() => setConfirming(true)}
-          />
+          {footer ? (
+            <PromoteFooter
+              to={to}
+              count={selected.length}
+              publish={publish}
+              onPublish={setPublish}
+              onClear={() => takeOver(new Set())}
+              role={role}
+              onPromote={() => setConfirming(true)}
+            />
+          ) : null}
         </>
       )}
 
