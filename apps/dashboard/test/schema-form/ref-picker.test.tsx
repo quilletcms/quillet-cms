@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -333,5 +333,21 @@ describe('the reference picker', () => {
     // No banner and no blanked field: the property still points where it did.
     expect(input).toHaveValue('landing/hero')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // A field low in the window opened its list past the bottom edge, where
+  // nobody could see the documents they were choosing between.
+  it('scrolls its popup into view once the candidates have arrived in it', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    try {
+      renderField(spec())
+      await userEvent.click(screen.getByRole('combobox', { name: 'Target' }))
+      const list = await screen.findByRole('listbox')
+      const popup = scrolled.mock.contexts.at(-1) as Element | undefined
+      expect(popup?.contains(list)).toBe(true)
+      expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' })
+    } finally {
+      scrolled.mockRestore()
+    }
   })
 })

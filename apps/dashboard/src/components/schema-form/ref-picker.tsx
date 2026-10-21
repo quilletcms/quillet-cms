@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { ChevronsUpDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useKeepInView } from '@/lib/use-keep-in-view'
 import { ANY, matching, nameOf, useRefCandidates, type Candidate } from './ref-candidates'
 import type { FieldWiring } from '@/components/form/field'
 
@@ -67,6 +68,7 @@ export function RefPicker({
   const listId = `${baseId}-listbox`
   const hintId = `${baseId}-hint`
   const [open, setOpen] = useState(false)
+  const popup = useKeepInView<HTMLDivElement>(open)
   /**
    * What has been typed, or `null` for "nothing yet": the box then shows the
    * document that is chosen. One state rather than two, so closing the list
@@ -246,7 +248,10 @@ export function RefPicker({
       ) : null}
 
       {open ? (
-        <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
+        <div
+          ref={popup}
+          className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md"
+        >
           {/* The same sentence, drawn rather than announced: the live region
               above is the one a screen reader reads, and two of them would say
               everything twice. Said here and nowhere else — the field still

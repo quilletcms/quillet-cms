@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { copy } from '@/lib/copy'
+import { useKeepInView } from '@/lib/use-keep-in-view'
 import { localeName } from './locale-fields'
 import {
   TOKEN_CLASS,
@@ -58,6 +59,7 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
   const listId = `${baseId}-listbox`
   const failedId = `${baseId}-failed`
   const [open, setOpen] = useState(false)
+  const popup = useKeepInView<HTMLDivElement>(open)
   const [typed, setTyped] = useState('')
   /** Which option the keyboard is on, or `null` for none — where an opened list starts. */
   const [active, setActive] = useState<number | null>(null)
@@ -224,7 +226,10 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
         </p>
 
         {open ? (
-          <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
+          <div
+            ref={popup}
+            className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md"
+          >
             <p
               aria-hidden="true"
               className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden"
