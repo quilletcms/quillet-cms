@@ -2871,7 +2871,7 @@ it runs on DOKS; optional Bitnami subcharts stand a self-contained evaluation
 install up instead. The whole minimal values file is four keys:
 
 ```yaml
-image: { repository: registry.example.com/quillet, tag: '1.0.0' }
+image: { repository: registry.example.com/quillet, tag: '1.1.0' }
 ingress: { enabled: true, host: cms.example.com }
 config:
   baseUrl: https://cms.example.com
