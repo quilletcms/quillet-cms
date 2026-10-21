@@ -2454,7 +2454,11 @@ ID (web application). Authorised redirect URI
 `localhost`. Set `AUTH_GOOGLE=on`, the id and secret, and
 `AUTH_GOOGLE_ALLOWED_DOMAINS=example.com`. The consent screen may be internal or
 external: the domain check is Quillet's own, against the account's hosted
-domain, so a personal Gmail account is refused whatever its address.
+domain, so a personal Gmail account is refused whatever its address. To admit
+any Google account instead, personal ones included, set
+`AUTH_GOOGLE_ALLOWED_DOMAINS=*`: anybody with a verified Google address can then
+sign in, and gets an account on first use whether or not registration is closed.
+On a public instance that is open registration through Google.
 
 **Closing registration.** `AUTH_REGISTRATION=closed` makes
 `POST /api/v1/auth/register` answer 403 and hides the form. Everyone who
@@ -2549,17 +2553,17 @@ Signing in has a group of its own. Each provider sits behind a switch, and its
 three variables are read only while the switch is `on` — so
 [`.env.example`](.env.example) ships them filled with placeholders beside `off`.
 
-| Variable                      | Default | What it does                                                                                                                                                     |
-| ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTH_REGISTRATION`           | `open`  | `closed` turns the password sign-up form off for everyone; existing accounts keep working, and a provider below still creates one for a member.                  |
-| `AUTH_GITHUB`                 | `off`   | Sign in with GitHub, `on` or `off`.                                                                                                                              |
-| `AUTH_GITHUB_CLIENT_ID`       | —       | The OAuth App's client id. Read only under `on`.                                                                                                                 |
-| `AUTH_GITHUB_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                    |
-| `AUTH_GITHUB_ALLOWED_ORGS`    | —       | Comma-separated organisation logins whose members may sign in. Checked on every sign-in. Read only under `on`.                                                   |
-| `AUTH_GOOGLE`                 | `off`   | Sign in with Google, `on` or `off`.                                                                                                                              |
-| `AUTH_GOOGLE_CLIENT_ID`       | —       | The OAuth client id. Read only under `on`.                                                                                                                       |
-| `AUTH_GOOGLE_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                    |
-| `AUTH_GOOGLE_ALLOWED_DOMAINS` | —       | Comma-separated Google Workspace domains whose accounts may sign in, matched against the hosted-domain claim; a personal account has none. Read only under `on`. |
+| Variable                      | Default | What it does                                                                                                                                                                                                            |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_REGISTRATION`           | `open`  | `closed` turns the password sign-up form off for everyone; existing accounts keep working, and a provider below still creates one for a member.                                                                         |
+| `AUTH_GITHUB`                 | `off`   | Sign in with GitHub, `on` or `off`.                                                                                                                                                                                     |
+| `AUTH_GITHUB_CLIENT_ID`       | —       | The OAuth App's client id. Read only under `on`.                                                                                                                                                                        |
+| `AUTH_GITHUB_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                                                                           |
+| `AUTH_GITHUB_ALLOWED_ORGS`    | —       | Comma-separated organisation logins whose members may sign in. Checked on every sign-in. Read only under `on`.                                                                                                          |
+| `AUTH_GOOGLE`                 | `off`   | Sign in with Google, `on` or `off`.                                                                                                                                                                                     |
+| `AUTH_GOOGLE_CLIENT_ID`       | —       | The OAuth client id. Read only under `on`.                                                                                                                                                                              |
+| `AUTH_GOOGLE_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                                                                           |
+| `AUTH_GOOGLE_ALLOWED_DOMAINS` | —       | Comma-separated Google Workspace domains whose accounts may sign in, matched against the hosted-domain claim; a personal account has none. `*` admits any Google account with a verified address. Read only under `on`. |
 
 Assets have a group of their own. The five `ASSET_S3_*` variables are read
 **only** when `ASSET_BACKEND=s3`, and are then required together — under `disk`

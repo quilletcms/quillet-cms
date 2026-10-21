@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Controller, useWatch } from 'react-hook-form'
 import { Plus } from 'lucide-react'
@@ -81,6 +81,13 @@ interface NewDocumentDialogProps {
   prefix: string
   /** The folder's `_index` type, where it has one. */
   defaultType: DocumentType | null
+  /**
+   * Something to open the Page branch with, in place of the New menu.
+   *
+   * For a screen that offers a page and nothing else — Start here's card —
+   * and would otherwise need a dialog of its own that drifted from this one.
+   */
+  renderTrigger?: (openPage: () => void) => ReactNode
 }
 
 /**
@@ -108,6 +115,7 @@ export function NewDocumentDialog({
   urlEnv,
   prefix,
   defaultType,
+  renderTrigger,
 }: NewDocumentDialogProps) {
   const [kind, setKind] = useState<Kind | null>(null)
   const library = useSchemas(project.slug, env)
@@ -125,44 +133,45 @@ export function NewDocumentDialog({
   const [component, setComponent] = useState<SchemaSummary | null>(null)
   /** Whether the Component select's last entry has opened its naming step. */
   const [naming, setNaming] = useState(false)
+  const openPage = () => {
+    setComponent(null)
+    setNaming(false)
+    setKind('page')
+  }
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="sm">
-            <Plus aria-hidden="true" />
-            New
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {/* First: a page is what most people come to this menu to make, and
-              offered whether or not the environment has one yet — the branch
-              below says so rather than the entry hiding itself. */}
-          <DropdownMenuItem
-            onSelect={() => {
-              setComponent(null)
-              setNaming(false)
-              setKind('page')
-            }}
-          >
-            Page
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setKind('document')}>Document</DropdownMenuItem>
-          {/* Offered whether or not the environment has components: an empty
-              list says so inside the dialog, which is a better answer than a
-              menu item that is missing for a reason nobody can see. */}
-          <DropdownMenuItem
-            onSelect={() => {
-              setComponent(null)
-              setNaming(false)
-              setKind('instance')
-            }}
-          >
-            Component instance
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {renderTrigger ? (
+        renderTrigger(openPage)
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm">
+              <Plus aria-hidden="true" />
+              New
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {/* First: a page is what most people come to this menu to make, and
+                offered whether or not the environment has one yet — the branch
+                below says so rather than the entry hiding itself. */}
+            <DropdownMenuItem onSelect={openPage}>Page</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setKind('document')}>Document</DropdownMenuItem>
+            {/* Offered whether or not the environment has components: an empty
+                list says so inside the dialog, which is a better answer than a
+                menu item that is missing for a reason nobody can see. */}
+            <DropdownMenuItem
+              onSelect={() => {
+                setComponent(null)
+                setNaming(false)
+                setKind('instance')
+              }}
+            >
+              Component instance
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       <Dialog
         open={kind !== null}

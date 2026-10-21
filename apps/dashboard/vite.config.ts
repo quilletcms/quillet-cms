@@ -2,9 +2,19 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const api = process.env.VITE_API_ORIGIN ?? 'http://localhost:3000'
+
+/**
+ * The release this build is, for the sign-in page's footer (`lib/version.ts`).
+ * Read from this package's manifest because the dashboard and the API ship
+ * under one version; `vitest.config.ts` defines the same constant the same way.
+ */
+const { version } = JSON.parse(
+  readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'),
+) as { version: string }
 
 /**
  * One line when the dev server is actually listening, in the shape the API
@@ -52,6 +62,7 @@ export default defineConfig(({ mode }) => ({
     announce(),
   ],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
+  define: { __APP_VERSION__: JSON.stringify(version) },
   server: {
     port: 5173,
     proxy: {

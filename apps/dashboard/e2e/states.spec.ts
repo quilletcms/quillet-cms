@@ -124,8 +124,10 @@ test.describe('the document tree', () => {
     // A line per empty section — Pages, Documents, Component instances and
     // Schemas since pages became a kind of their own (`21b3849`) — and the New
     // button on the index beside them rather than four of it in the sidebar.
+    // Exact, because the empty index also offers Start here's "New page",
+    // which "New" matches by substring.
     await expect(page.getByText('None here')).toHaveCount(4)
-    await expect(page.getByRole('button', { name: 'New' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible()
     await shot(page, 'tree-empty')
   })
 

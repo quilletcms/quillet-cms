@@ -83,17 +83,24 @@ export function QuilletMark({ className, id = 'q-grad' }: { className?: string; 
  * path: it is selectable, it scales with the rest of the type, and it is what
  * gives a link wrapped around this logo its accessible name. A picture of the
  * word would need alt text saying the word, which is the same word twice.
+ *
+ * `markId` is the mark's `id`, for a screen that draws two logos and hides one
+ * with CSS: a gradient inside a `display: none` subtree paints nothing, so a
+ * shared id would leave the visible tile blank whenever the hidden copy came
+ * first.
  */
 export function QuilletLogo({
   className,
   markClassName,
+  markId,
 }: {
   className?: string
   markClassName?: string
+  markId?: string
 }) {
   return (
     <span className={cn('flex items-center gap-2', className)}>
-      <QuilletMark className={markClassName} />
+      <QuilletMark className={markClassName} id={markId} />
       <span className="font-heading text-base font-semibold tracking-tight">Quillet</span>
     </span>
   )

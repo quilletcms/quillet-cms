@@ -449,7 +449,7 @@ export type AuthConfig = {
   registration: 'open' | 'closed'
   /** `null` under `AUTH_GITHUB=off`. `allowed` is the org logins. */
   github: OAuthProviderConfig | null
-  /** `null` under `AUTH_GOOGLE=off`. `allowed` is the Workspace domains. */
+  /** `null` under `AUTH_GOOGLE=off`. `allowed` is the Workspace domains, or `*` for any account. */
   google: OAuthProviderConfig | null
 }
 

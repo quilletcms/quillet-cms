@@ -28,6 +28,13 @@ import { representabilityOf } from '@/lib/markdown/representable'
  * the assertions measuring the steady state — which is also the state the
  * editor is in from the second keystroke on, and the only one a regression in
  * this check could hide in.
+ *
+ * Timed in CPU, not by the clock. Vitest runs this file in a process of its own
+ * beside the other test files, and on a two-core CI runner the clock also
+ * counted the time this process spent waiting for them: the same steady-state
+ * call that measures 0.9 s here measured 3.1 s there, against the 2 s bound.
+ * `process.cpuUsage` counts only the work this process did, which is what a
+ * return to a quadratic scan would multiply.
  */
 const PROSE = 'see ~/dir '.repeat(20000)
 
@@ -40,9 +47,10 @@ describe('the check answers a large document quickly', () => {
     ['200 KB of prose with a tilde in every path', PROSE],
     ['a tilde every third character', '~a '.repeat(66000)],
   ])('answers for %s', (_name, markdown) => {
-    const started = performance.now()
+    const started = process.cpuUsage()
     const answer = representabilityOf(markdown)
-    const took = performance.now() - started
+    const spent = process.cpuUsage(started)
+    const took = (spent.user + spent.system) / 1000
     // Both are prose whose tildes pair with nothing: accepted, respelled.
     expect(answer).toEqual({ representable: true, canonical: false })
     expect(took).toBeLessThan(2000)

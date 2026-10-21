@@ -1,10 +1,14 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { z } from 'zod'
 import { useLocales } from '@/api/hooks/locales'
 import { useCreateProject } from '@/api/hooks/projects'
 import { ApiForm } from '@/components/form/api-form'
+import { ActionBar } from '@/components/form/action-bar'
 import { Field } from '@/components/form/field'
+import { SettingsRow } from '@/components/form/settings-row'
+import { SubmitButton } from '@/components/form/submit-button'
 import { useApiForm } from '@/components/form/use-api-form'
 import {
   DEFAULT_ENVIRONMENT_KEY,
@@ -22,9 +26,13 @@ import {
   wiringOf,
 } from '@/components/settings/locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-picker'
+import { AppHeader } from '@/components/shell/app-header'
+import { Breadcrumb } from '@/components/shell/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { PROJECT_CREATED } from '@/lib/project-created'
+import { slugFromName } from '@/lib/slug'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
 /** The API's own slug grammar: lowercase, hyphenated, never starting on a hyphen. */
@@ -94,6 +102,21 @@ function NewProjectPage() {
    */
   const [defaultChosen, setDefaultChosen] = useState(false)
   /**
+   * Whether the slug has been typed in, which is when it stops following the
+   * name. Clearing it hands it back to the name: an empty slug is nobody's
+   * choice, and the name is the best guess there is (spec §5.4).
+   */
+  const [slugEdited, setSlugEdited] = useState(false)
+  /**
+   * Whether the project exists and the page is on its way out.
+   *
+   * `useApiForm` stops being pending as soon as the request answers, which is
+   * before the route has changed; a press in between would send the create
+   * again and be refused as a taken slug on a page that is leaving. So the
+   * button stays busy from the answer until the page is gone.
+   */
+  const [created, setCreated] = useState(false)
+  /**
    * The locales the last submit sent, which a 422 keyed by position is about.
    * A ref for the reason the settings form's docblock gives: `fields` cannot
    * read a form it is being passed to.
@@ -136,118 +159,236 @@ function NewProjectPage() {
     // has to be built from. Straight into the project rather than back to the
     // list — creating one is the first step of working in it, and an empty tree
     // is where that starts.
-    onSuccess: (project) =>
-      void navigate({ to: '/p/$project/content', params: { project: project.slug } }),
+    //
+    // The flag in history state tells the content screen this is the project's
+    // first visit, without putting it in an address a reload would repeat.
+    onSuccess: (project) => {
+      setCreated(true)
+      void navigate({
+        to: '/p/$project/content',
+        params: { project: project.slug },
+        state: PROJECT_CREATED,
+      })
+    },
   })
   const chosen = form.watch('locales')
   const environments = form.watch('environments')
+  /**
+   * Whether a value this form sets on somebody's behalf is checked as it is
+   * set. Before the first submit nothing is marked, so there is nothing to
+   * check; after it, a slug filled in from the name or a default filled in by
+   * picking a locale clears the error it fixes at once, rather than at the
+   * next submit (spec §5.6).
+   *
+   * Read here, during render, rather than inside the handlers: react-hook-form
+   * only re-renders for the parts of its state a render has read.
+   */
+  const revalidate = { shouldValidate: form.formState.isSubmitted }
 
   return (
-    <main className="mx-auto flex max-w-lg flex-col gap-6 p-6">
-      <div>
+    <main className="mx-auto flex max-w-5xl flex-col px-4 pt-6 sm:px-8">
+      <AppHeader
+        crumbs={
+          // The project shell's breadcrumb, so a crumb looks and reads the same
+          // on both sides of the project. The slash before it parts it from
+          // the logo, which the shared one has no reason to draw.
+          <>
+            <span aria-hidden="true" className="text-sm text-muted-foreground">
+              /
+            </span>
+            <Breadcrumb items={[{ label: 'Projects', link: { to: '/' } }, { label: 'New' }]} />
+          </>
+        }
+      />
+
+      <div className="border-b py-8">
         <h1 className="font-heading text-2xl font-semibold">Create a project</h1>
         <p className="mt-1 text-sm text-muted-foreground">{copy.whatAProjectIs}</p>
       </div>
 
+      {/* Rows and bar both inside the form, so the submit button is the form's
+          own and Enter still submits. The rows get a parent of their own: each
+          draws the hairline under itself but the last, and anything after them
+          in the same parent would turn that last line back on. */}
       <ApiForm form={form} onSubmit={submit} banner={banner}>
-        <Field control={form.control} name="name" label="Name">
-          {(field) => <Input autoComplete="off" {...field} />}
-        </Field>
-        <Field
-          control={form.control}
-          name="slug"
-          label="Slug"
-          help="Used in URLs and the CLI; cannot be changed later."
-        >
-          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
-        </Field>
-        <Field control={form.control} name="locales" label="Locales" help={localeCopy.localesHelp}>
-          {(field) => (
-            // The watched value rather than the field's own: `Field` types its
-            // render props across every path in the form, so `field.value` is
-            // the union of what any of them holds. `chosen` is the same state,
-            // read at the one path, and comes back as the list it is.
-            <LocalePicker
-              value={chosen}
-              onChange={(next) => {
-                field.onChange(next)
-                if (defaultChosen) return
-                const current = form.getValues('defaultLocale')
-                if (current === '' || !next.includes(current)) {
-                  form.setValue('defaultLocale', next[0] ?? '')
+        <div>
+          <SettingsRow
+            title="General"
+            description="The name people see in the dashboard, and the slug URLs and the CLI use."
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field control={form.control} name="name" label="Name" helpPlacement="below">
+                {(field) => (
+                  <Input
+                    autoComplete="off"
+                    {...field}
+                    onChange={(event) => {
+                      field.onChange(event)
+                      if (slugEdited) return
+                      form.setValue('slug', slugFromName(event.target.value), revalidate)
+                    }}
+                  />
+                )}
+              </Field>
+              <Field
+                control={form.control}
+                name="slug"
+                label="Slug"
+                help={
+                  slugEdited
+                    ? 'Cannot be changed later.'
+                    : 'Filled in from the name. It cannot be changed later.'
                 }
-              }}
-              onBlur={field.onBlur}
-              label="Locales"
-              wiring={wiringOf(field)}
-            />
-          )}
-        </Field>
-        <Field
-          control={form.control}
-          name="defaultLocale"
-          label="Default locale"
-          help="The locale every other one falls back to."
-        >
-          {(field) => (
-            <DefaultLocaleSelect
-              locales={chosen}
-              catalogue={catalogue.data}
-              {...field}
-              onChange={(event) => {
-                setDefaultChosen(true)
-                field.onChange(event)
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          control={form.control}
-          name="environments"
-          label="Environments"
-          help={environmentCopy.environmentsHelp}
-        >
-          {(field) => (
-            // The watched value rather than the field's own, for the reason the
-            // locale picker gives: `Field` types its render props across every
-            // path in the form, and `environments` read at its own path is the
-            // list it is.
-            <EnvironmentPicker
-              value={environments}
-              onChange={(next) => {
-                field.onChange(next)
-                // Keep the default pointing at something that exists, the way
-                // the locale fields do: removing the chip the default names
-                // moves it to whatever is left rather than leaving the form
-                // refusing itself over a choice nobody made.
-                const current = form.getValues('defaultEnvironment')
-                if (!next.includes(current)) {
-                  form.setValue('defaultEnvironment', next[0] ?? '')
-                }
-              }}
-              onBlur={field.onBlur}
+                helpPlacement="below"
+              >
+                {(field) => (
+                  <SlugInput
+                    {...field}
+                    onChange={(event) => {
+                      field.onChange(event)
+                      setSlugEdited(event.target.value !== '')
+                    }}
+                  />
+                )}
+              </Field>
+            </div>
+          </SettingsRow>
+
+          <SettingsRow
+            title="Locales"
+            description="Every locale this project is written in. Documents fall back to the default when a translation is missing."
+          >
+            <Field control={form.control} name="locales" label="Locales" helpPlacement="below">
+              {(field) => (
+                // The watched value rather than the field's own: `Field` types its
+                // render props across every path in the form, so `field.value` is
+                // the union of what any of them holds. `chosen` is the same state,
+                // read at the one path, and comes back as the list it is.
+                <LocalePicker
+                  value={chosen}
+                  onChange={(next) => {
+                    field.onChange(next)
+                    if (defaultChosen) return
+                    const current = form.getValues('defaultLocale')
+                    if (current === '' || !next.includes(current)) {
+                      form.setValue('defaultLocale', next[0] ?? '', revalidate)
+                    }
+                  }}
+                  onBlur={field.onBlur}
+                  label="Locales"
+                  wiring={wiringOf(field)}
+                />
+              )}
+            </Field>
+            <div className="max-w-xs">
+              <Field
+                control={form.control}
+                name="defaultLocale"
+                label="Default locale"
+                help="The locale every other one falls back to."
+                helpPlacement="below"
+              >
+                {(field) => (
+                  <DefaultLocaleSelect
+                    locales={chosen}
+                    catalogue={catalogue.data}
+                    {...field}
+                    onChange={(event) => {
+                      setDefaultChosen(true)
+                      field.onChange(event)
+                    }}
+                  />
+                )}
+              </Field>
+            </div>
+          </SettingsRow>
+
+          <SettingsRow
+            title="Environments"
+            description="Each one is a separate copy of the content with its own delivery URL. The default is the one the dashboard opens."
+          >
+            <Field
+              control={form.control}
+              name="environments"
               label="Environments"
-              wiring={wiringOf(field)}
-            />
-          )}
-        </Field>
-        <Field
-          control={form.control}
-          name="defaultEnvironment"
-          label="Default environment"
-          help="The one this dashboard opens, and the one a key with no environment reaches."
-        >
-          {(field) => <DefaultEnvironmentSelect environments={environments} {...field} />}
-        </Field>
-        <div className="flex items-center gap-3">
-          <Button type="submit" disabled={pending}>
-            Create project
-          </Button>
+              helpPlacement="below"
+            >
+              {(field) => (
+                // The watched value rather than the field's own, for the reason the
+                // locale picker gives: `Field` types its render props across every
+                // path in the form, and `environments` read at its own path is the
+                // list it is.
+                <EnvironmentPicker
+                  value={environments}
+                  onChange={(next) => {
+                    field.onChange(next)
+                    // Keep the default pointing at something that exists, the way
+                    // the locale fields do: removing the chip the default names
+                    // moves it to whatever is left rather than leaving the form
+                    // refusing itself over a choice nobody made.
+                    const current = form.getValues('defaultEnvironment')
+                    if (!next.includes(current)) {
+                      form.setValue('defaultEnvironment', next[0] ?? '', revalidate)
+                    }
+                  }}
+                  onBlur={field.onBlur}
+                  label="Environments"
+                  wiring={wiringOf(field)}
+                />
+              )}
+            </Field>
+            <div className="max-w-xs">
+              <Field
+                control={form.control}
+                name="defaultEnvironment"
+                label="Default environment"
+                help="The one this dashboard opens, and the one a key with no environment reaches."
+                helpPlacement="below"
+              >
+                {(field) => <DefaultEnvironmentSelect environments={environments} {...field} />}
+              </Field>
+            </div>
+          </SettingsRow>
+        </div>
+
+        <ActionBar note="Name, locales and environments can change later in Settings.">
           <Button asChild variant="ghost">
             <Link to="/">Cancel</Link>
           </Button>
-        </div>
+          <SubmitButton pending={pending || created} idle="Create project" busy="Creating…" />
+        </ActionBar>
       </ApiForm>
     </main>
+  )
+}
+
+/**
+ * The slug's input, with the start of the address it becomes drawn inside the
+ * border (spec §5.4).
+ *
+ * The box is the wrapper's, so the focus and invalid rings go round the prefix
+ * as well as the text; the input inside loses its own. The prefix is hidden
+ * from screen readers: it is not part of the value or the label, and the help
+ * under the field already says where the slug is used.
+ */
+function SlugInput({ className, ...props }: ComponentProps<typeof Input>) {
+  return (
+    <div className="flex h-8 w-full min-w-0 overflow-hidden rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:bg-input/30 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40">
+      <span
+        aria-hidden="true"
+        className="flex items-center border-r bg-muted px-2.5 font-mono text-base text-on-muted select-none md:text-sm"
+      >
+        /p/
+      </span>
+      <Input
+        autoComplete="off"
+        spellCheck={false}
+        {...props}
+        className={cn(
+          'h-full rounded-none border-0 bg-transparent font-mono focus-visible:ring-0 aria-invalid:ring-0 dark:bg-transparent',
+          className,
+        )}
+      />
+    </div>
   )
 }

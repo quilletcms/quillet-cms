@@ -165,7 +165,9 @@ test('a page is made from Content, offered only page components, and opens with 
   const slug = await aProjectWithAPageComponent(page.request)
   await page.goto(`/p/${slug}/content`)
 
-  await page.getByRole('button', { name: 'New' }).click()
+  // Exact: with no page written yet, Start here offers a "New page" button,
+  // and "New" matches it by substring.
+  await page.getByRole('button', { name: 'New', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Page' }).click()
   const dialog = page.getByRole('dialog', { name: 'New page' })
   await expect(dialog).toBeVisible()

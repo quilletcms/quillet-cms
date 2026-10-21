@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createRouter, RouterProvider } from '@tanstack/react-router'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { renderRoute } from '../render'
+import { routeTree } from '@/routeTree.gen'
 
 const path = `/p/${fx.project.slug}/content`
 const table = () => screen.getByRole('table', { name: 'Content' })
@@ -128,6 +131,8 @@ describe('the content index', () => {
   })
 
   it('says an empty environment is empty, not that a filter emptied it', async () => {
+    // A viewer, since an editor or an owner is offered a way to start instead.
+    state.role = 'viewer'
     state.documents.clear()
     await renderRoute(path)
     // Read off the unfiltered count rather than off the rendered rows, which
@@ -183,6 +188,123 @@ describe('the content index', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New' }))
     expect(screen.getByRole('menuitem', { name: 'Document' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Component instance' })).toBeInTheDocument()
+  })
+
+  describe('where to start', () => {
+    it('offers a way to start in an empty environment', async () => {
+      state.documents.clear()
+      await renderRoute(path)
+      expect(await screen.findByRole('heading', { name: 'Start here' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'New component' })).toHaveAttribute(
+        'href',
+        `/p/${fx.project.slug}/components/new`,
+      )
+      expect(screen.getByRole('link', { name: 'Create a key' })).toHaveAttribute(
+        'href',
+        `/p/${fx.project.slug}/settings/keys`,
+      )
+      expect(screen.getByRole('button', { name: 'New page' })).toBeInTheDocument()
+      expect(screen.queryByText(/No content yet/)).toBeNull()
+    })
+
+    it('keeps the environment on its links', async () => {
+      state.documents.clear()
+      await renderRoute(`${path}?env=staging`)
+      expect(await screen.findByRole('link', { name: 'New component' })).toHaveAttribute(
+        'href',
+        `/p/${fx.project.slug}/components/new?env=staging`,
+      )
+    })
+
+    it('shows editors no key card', async () => {
+      state.role = 'editor'
+      state.documents.clear()
+      await renderRoute(path)
+      expect(await screen.findByRole('heading', { name: 'Start here' })).toBeInTheDocument()
+      // Keys is owner-only, so the card would lead an editor to a refusal.
+      expect(screen.queryByRole('link', { name: 'Create a key' })).toBeNull()
+      expect(screen.getByRole('link', { name: 'New component' })).toBeInTheDocument()
+    })
+
+    it('still offers a way to start when only components exist', async () => {
+      for (const [id, document] of state.documents) {
+        if (!document.key.startsWith('_schemas/')) state.documents.delete(id)
+      }
+      await renderRoute(path)
+      expect(await screen.findByRole('heading', { name: 'Start here' })).toBeInTheDocument()
+      // A component is the first step rather than the end of the checklist, and
+      // the ones already made are still where they would be.
+      expect(within(rowFor('_schemas/hero')).getByText('Schema')).toBeInTheDocument()
+    })
+
+    it('gets out of the way once there is a page or a document', async () => {
+      await renderRoute(path)
+      await screen.findByRole('table', { name: 'Content' })
+      expect(screen.queryByRole('heading', { name: 'Start here' })).toBeNull()
+    })
+  })
+
+  describe('the ready banner', () => {
+    /** Creates the project Beta through the form, and waits to arrive in it. */
+    async function createBeta() {
+      const rendered = await renderRoute('/projects/new')
+      await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+      await userEvent.clear(screen.getByLabelText('Slug'))
+      await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+      await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'engl')
+      await userEvent.click(await screen.findByRole('option', { name: /· en-US$/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+      await waitFor(() => expect(rendered.router.state.location.pathname).toBe('/p/beta/content'))
+      return rendered
+    }
+
+    it('says the project is ready on arrival from the create form', async () => {
+      await createBeta()
+      // The live region is the text, with the dismiss button outside it.
+      const banner = (await screen.findByText('Beta is ready')).closest('[role="status"]')
+      expect(banner).toHaveTextContent('Beta is ready')
+      expect(banner).toHaveTextContent('1 locale (en-US) and 2 environments (Main, Staging).')
+      expect(banner).toHaveTextContent('The CLI calls it beta')
+    })
+
+    it('does not say it again after a reload', async () => {
+      const { router, queryClient, unmount } = await createBeta()
+      await screen.findByText(/Beta is ready/)
+      // The same entry of the same history, read by a router starting cold —
+      // which is what a reload is. A fresh history at the URL would pass
+      // without the flag ever having been cleared.
+      unmount()
+      const reloaded = createRouter({
+        routeTree,
+        context: { queryClient },
+        history: router.history,
+      })
+      await reloaded.load()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={reloaded} />
+        </QueryClientProvider>,
+      )
+      await screen.findByRole('table', { name: 'Content' })
+      expect(screen.queryByText(/is ready/)).toBeNull()
+      expect(reloaded.state.location.state.projectCreated).toBeUndefined()
+    })
+
+    it('is dismissed by its button', async () => {
+      await createBeta()
+      await screen.findByText(/Beta is ready/)
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(screen.queryByText(/is ready/)).toBeNull()
+      // The button goes with the banner, and focus must not go with it to the
+      // top of the document: it lands on the heading the banner sat above.
+      expect(screen.getByRole('heading', { level: 1, name: 'Content' })).toHaveFocus()
+    })
+
+    it('is not shown on a direct visit', async () => {
+      await renderRoute(path)
+      await screen.findByRole('table', { name: 'Content' })
+      expect(screen.queryByText(/is ready/)).toBeNull()
+    })
   })
 
   describe('the views over unfinished work', () => {

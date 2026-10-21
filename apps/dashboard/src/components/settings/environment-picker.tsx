@@ -4,6 +4,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { environmentCopy, environmentKeyProblem, environmentNameFor } from './environment-fields'
+import {
+  TOKEN_CLASS,
+  TOKEN_INPUT_CLASS,
+  TOKEN_REMOVE_CLASS,
+  TokenField,
+} from '@/components/form/token-field'
 import type { FieldWiring } from '@/components/form/field'
 
 interface EnvironmentPickerProps {
@@ -66,58 +72,61 @@ export function EnvironmentPicker({
   const describedBy =
     [wiring['aria-describedby'], problem ? problemId : null].filter(Boolean).join(' ') || undefined
 
+  const chips =
+    value.length > 0 ? (
+      <ul aria-label={`Chosen ${label.toLowerCase()}`} className="flex flex-wrap gap-1">
+        {value.map((key) => (
+          <li key={key} className={TOKEN_CLASS}>
+            {/* The name the API will give it, so the chip says what the
+                environment switcher is about to read. The key is not
+                repeated beside it: it is the same word in two type sizes. */}
+            <span>{environmentNameFor(key)}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={TOKEN_REMOVE_CLASS}
+              aria-label={`Remove ${environmentNameFor(key)}`}
+              onClick={() => onChange(value.filter((chosen) => chosen !== key))}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    ) : null
+
   return (
     <div className="flex flex-col gap-2">
-      {value.length > 0 ? (
-        <ul aria-label={`Chosen ${label.toLowerCase()}`} className="flex flex-wrap gap-2">
-          {value.map((key) => (
-            <li
-              key={key}
-              className="flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-3 text-sm"
-            >
-              {/* The name the API will give it, so the chip says what the
-                  environment switcher is about to read. The key is not
-                  repeated beside it: it is the same word in two type sizes. */}
-              <span>{environmentNameFor(key)}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 rounded-full"
-                aria-label={`Remove ${environmentNameFor(key)}`}
-                onClick={() => onChange(value.filter((chosen) => chosen !== key))}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="flex items-center gap-2">
-        <Input
-          {...wiring}
-          aria-describedby={describedBy}
-          aria-invalid={problem ? 'true' : wiring['aria-invalid']}
-          aria-label={environmentCopy.addLabel}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={environmentCopy.addPlaceholder}
-          value={typed}
-          onChange={(event) => {
-            setTyped(event.target.value)
-            setProblem(null)
-          }}
-          onBlur={onBlur}
-          // Enter adds the key rather than submitting the form around it:
-          // somebody who has just typed `staging` means to add `staging`, and
-          // creating the project instead would create it without.
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter') return
-            event.preventDefault()
-            add()
-          }}
-        />
+      {/* Add outside the field's border rather than inside it: the field is
+          the list being edited, and the button is what edits it. */}
+      <div className="flex items-start gap-2">
+        <TokenField tokens={chips} invalid={problem !== null || wiring['aria-invalid']}>
+          <Input
+            {...wiring}
+            aria-describedby={describedBy}
+            aria-invalid={problem ? 'true' : wiring['aria-invalid']}
+            aria-label={environmentCopy.addLabel}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={environmentCopy.addPlaceholder}
+            className={TOKEN_INPUT_CLASS}
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value)
+              setProblem(null)
+            }}
+            onBlur={onBlur}
+            // Enter adds the key rather than submitting the form around it:
+            // somebody who has just typed `staging` means to add `staging`, and
+            // creating the project instead would create it without.
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              add()
+            }}
+          />
+        </TokenField>
         <Button type="button" variant="outline" onClick={add}>
           Add
         </Button>

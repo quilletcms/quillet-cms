@@ -78,16 +78,20 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await page.keyboard.press('Escape')
   await expect(page.getByRole('listbox')).toHaveCount(0)
 
-  // --- An empty content index ---------------------------------------------
-  // The index of everything the environment holds (`ccc2f07`), which is what
-  // a project opens on rather than a tree of documents.
-  await expect(page.getByText('No content yet')).toBeVisible()
+  // --- An empty project ---------------------------------------------------
+  // Said once, on arrival: what was made, and the slug the CLI will want —
+  // which is the one typed into Slug above, not one derived from the name.
+  const ready = page.getByRole('status').filter({ hasText: 'Acme is ready' })
+  await expect(ready).toBeVisible()
+  await expect(ready).toContainText(`The CLI calls it ${slug}.`)
+  await expect(page.getByRole('heading', { name: 'Start here' })).toBeVisible()
   await shot(page, 'flow-docs-empty')
 
   // --- A new structured document ------------------------------------------
-  // One New menu for every kind (`d9bb190`); a document is the plain one.
+  // Exact: Start here's "New page" is a button too, and "New" matches it by
+  // substring.
   await page.getByRole('button', { name: 'New', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Document', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Document' }).click()
   await page.getByLabel('Key').fill('landing/hero')
   await page.getByRole('button', { name: 'Create document' }).click()
 

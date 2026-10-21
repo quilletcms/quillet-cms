@@ -10,6 +10,7 @@
   --font-sans: 'Geist Variable', sans-serif;
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-auth-panel: var(--auth-panel);
   --color-code-string: var(--code-string);
   --color-code-number: var(--code-number);
   --color-code-keyword: var(--code-keyword);
@@ -91,12 +92,27 @@
  * contrast varies along the diagonal. That is a logo, which WCAG exempts from
  * the non-text contrast rule, and the mark is `aria-hidden` with the word
  * "Quillet" beside it carrying the meaning — nothing is only readable here.
+ *
+ * There is one other place, and only one: the panel beside the sign-in and
+ * create-account forms (`auth/auth-layout.tsx`), where `--brand` and
+ * `--brand-2` are two blurred glows behind the panel's text. Those two pages
+ * are the only ones a person sees before there is any content to look at, so
+ * nothing on them is competing with it, and they are where somebody decides
+ * whether this is the product they meant to open. The glows are `aria-hidden`
+ * and carry nothing; the text over them is white on `--auth-panel`. Nothing
+ * else in the dashboard gains brand colour.
+ *
+ * `--auth-panel` is that panel's surface, near-black in both themes so the
+ * glows read the same in either and the page does not change character with
+ * the theme. It lives here, beside the brand, because it is the brand's
+ * backdrop and not a surface anything else should use.
  */
 :root,
 .dark {
   --brand: #5559e6;
   --brand-2: #22b8d6;
   --brand-foreground: oklch(1 0 0);
+  --auth-panel: oklch(0.17 0 0);
 }
 
 /**
