@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { ContentTable } from '@/components/content/content-table'
 import { ProjectReady, useProjectCreated } from '@/components/content/project-ready'
 import { StartHere } from '@/components/content/start-here'
@@ -36,7 +37,9 @@ import {
   narrow,
   order,
   SORT_LABEL,
+  SORTS,
   STATE_FOR,
+  STATUS_FILTERS,
   type SortDir,
   type SortKey,
   type StatusFilter,
@@ -286,6 +289,7 @@ function AllContent() {
       ) : null}
       <PageHeader
         title="Content"
+        focusable
         headingRef={heading}
         description={summary}
         actions={
@@ -394,7 +398,7 @@ function AllContent() {
             rows={visible}
             slug={project.slug}
             urlEnv={urlEnv}
-            caption={`${ordered.length} of ${rows.length} in this environment, ${sort} ${dir}.`}
+            caption={`${ordered.length} of ${rows.length} in this environment, sorted by ${SORT_LABEL[sort]}, ${dir === 'asc' ? 'ascending' : 'descending'}.`}
           />
           {ordered.length > visible.length ? (
             <div className="flex justify-center">
@@ -562,12 +566,6 @@ function counted(n: number, noun: string): string {
 /** The Status select's value for no status at all. */
 const ANY = 'any'
 
-/** In the order a document moves through them. */
-const STATUS_FILTERS: readonly StatusFilter[] = ['published', 'changed', 'draft']
-
-/** In the order the Sort by select offers them: the two columns first. */
-const SORTS: readonly SortKey[] = ['updatedAt', 'title', 'key', 'version', 'createdAt']
-
 interface SortControlProps {
   sort: SortKey
   dir: SortDir
@@ -609,21 +607,30 @@ function SortControl({ sort, dir, onChange }: SortControlProps) {
         </NativeSelect>
         {/* One name whichever way it points, and `aria-pressed` for the
             state: a button whose name changed with every press would leave a
-            screen reader unsure whether it said what is or what will be. */}
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label="Ascending"
-          aria-pressed={ascending}
-          onClick={() => onChange({ dir: ascending ? 'desc' : 'asc' })}
-        >
-          {ascending ? (
-            <ArrowUpNarrowWide aria-hidden="true" />
-          ) : (
-            <ArrowDownWideNarrow aria-hidden="true" />
-          )}
-        </Button>
+            screen reader unsure whether it said what is or what will be. The
+            tooltip says the same name to a pointer, since the button itself
+            is only an icon. */}
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Ascending"
+                aria-pressed={ascending}
+                onClick={() => onChange({ dir: ascending ? 'desc' : 'asc' })}
+              >
+                {ascending ? (
+                  <ArrowUpNarrowWide aria-hidden="true" />
+                ) : (
+                  <ArrowDownWideNarrow aria-hidden="true" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Ascending</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
     </div>
   )

@@ -8,9 +8,13 @@ interface PageHeaderProps {
   /** The page's actions, the primary one last. */
   actions?: ReactNode
   /**
-   * For a page that hands focus to its heading — the content index does, when
-   * the banner above it is dismissed and takes its button away.
+   * Whether something on the page hands focus to the heading — the content
+   * index does, when the banner above it is dismissed and takes its button
+   * away. Only then is the heading focusable, and only by script: a heading
+   * every page made focusable would take focus on any click, for nothing.
    */
+  focusable?: boolean
+  /** The heading, for the page that moves focus to it. */
   headingRef?: Ref<HTMLHeadingElement>
 }
 
@@ -27,16 +31,19 @@ interface PageHeaderProps {
  * Nothing about spacing below: the page decides what follows the header, and
  * a gap from its own layout keeps one rule in one place.
  */
-export function PageHeader({ title, description, actions, headingRef }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+  focusable = false,
+  headingRef,
+}: PageHeaderProps) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        {/* Focusable by script on every page, never by Tab: where a page
-            hands focus after something above the heading goes away, the
-            heading is where somebody picks up from. */}
         <h1
           ref={headingRef}
-          tabIndex={-1}
+          tabIndex={focusable ? -1 : undefined}
           className="text-2xl font-semibold tracking-tight outline-none"
         >
           {title}

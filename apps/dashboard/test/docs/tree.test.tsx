@@ -865,6 +865,28 @@ describe('a row’s component', () => {
     ).toHaveLength(2)
   })
 
+  it('gives way in its metadata before its name when the panel is narrow', async () => {
+    // The panel is 256 px: a long component and a list of locales beside the
+    // name must be cut before the name is, so the row still says which
+    // document it is. Asserted as structure — jsdom lays nothing out.
+    await renderRoute('/p/acme/content?prefix=landing%2F')
+    const instances = await screen.findByRole('tree', { name: 'Component instances' })
+    const spring = within(instances).getByRole('treeitem', { name: 'spring' })
+    const name = within(spring).getByText('spring')
+    expect(name).toHaveClass('min-w-0', 'truncate')
+    expect(name).not.toHaveClass('shrink-0')
+    for (const meta of [
+      within(spring).getByText('page'),
+      within(spring).getByText('de-DE · en-US'),
+    ]) {
+      expect(meta).toHaveClass('min-w-0', 'truncate')
+      expect(meta).not.toHaveClass('shrink-0')
+    }
+    // The locales go first, then the component: the order the weights say.
+    expect(within(spring).getByText('de-DE · en-US')).toHaveClass('shrink-[1000]')
+    expect(within(spring).getByText('page')).toHaveClass('shrink-[100]')
+  })
+
   it('says nothing on a row that answers to no component', async () => {
     // A second `renderRoute` in one test leaves two DOMs and the query finds
     // the first, so the unbound half is a test of its own.

@@ -158,12 +158,17 @@ describe('the content index', () => {
     await waitFor(() => expect(within(table()).getAllByRole('row').length).toBeGreaterThan(201))
   })
 
-  /** The keys down the table, top to bottom, read off each row's key line. */
+  /**
+   * The keys down the table, top to bottom, read off each row's key line —
+   * the mono line under the title, which every seeded row has.
+   */
   const keysInOrder = () =>
     within(table())
       .getAllByRole('row')
       .slice(1)
-      .map((row) => within(row).getByText(/\//).textContent)
+      .map(
+        (row) => within(row).getAllByRole('cell')[0]?.querySelector('p > .font-mono')?.textContent,
+      )
 
   it('reorders from the Sort by select, and says which way in the URL', async () => {
     const { router } = await renderRoute(path)
@@ -196,6 +201,7 @@ describe('the content index', () => {
     expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveDisplayValue('Key')
     const keys = keysInOrder()
     expect(keys.length).toBeGreaterThan(1)
+    expect(keys).not.toContain(undefined)
     expect(keys).toEqual([...keys].sort((a, b) => (a ?? '').localeCompare(b ?? '')))
   })
 
@@ -211,7 +217,15 @@ describe('the content index', () => {
     expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveDisplayValue(label)
   })
 
+  it('says in the caption how the rows are ordered, in words', async () => {
+    await renderRoute(`${path}?sort=createdAt&dir=asc`)
+    await screen.findByRole('table', { name: 'Content' })
+    expect(within(table()).getByText(/, sorted by Created, ascending\.$/)).toBeInTheDocument()
+  })
+
   it('says a document edited since it was published is Changed, and one never published a Draft', async () => {
+    // Live at its head, so the third state has a row too.
+    state.documents.get(documentId('landing/spring', 'en-US'))!.publishedVersion = 1
     await renderRoute(path)
     await screen.findByRole('table', { name: 'Content' })
     // Columns: Title, Type, Status, Locales, Updated.
@@ -220,6 +234,13 @@ describe('the content index', () => {
     expect(status('docs/intro')).toHaveTextContent(/^Changed$/)
     // `landing/hero` has never been published.
     expect(status('landing/hero')).toHaveTextContent(/^Draft$/)
+    expect(status('landing/spring')).toHaveTextContent(/^Published$/)
+  })
+
+  it('names the status when it is the filter that emptied the list', async () => {
+    // Nothing in the seed is live at its head.
+    await renderRoute(`${path}?status=published`)
+    expect(await screen.findByText('Nothing matches the status Published.')).toBeInTheDocument()
   })
 
   it('narrows by status from the address, and writes the choice to it', async () => {

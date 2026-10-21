@@ -103,7 +103,7 @@ export type SortKey = 'title' | 'key' | 'version' | 'createdAt' | 'updatedAt'
 export type SortDir = 'asc' | 'desc'
 
 /**
- * What the Sort by select calls each sort, in the order it offers them.
+ * What the Sort by select calls each sort.
  *
  * All five, though only Title and Updated are still columns: the select is
  * where every `?sort=` the index has ever written stays reachable.
@@ -116,6 +116,9 @@ export const SORT_LABEL: Record<SortKey, string> = {
   updatedAt: 'Updated',
 }
 
+/** The order the Sort by select offers them in: the two columns first. */
+export const SORTS: readonly SortKey[] = ['updatedAt', 'title', 'key', 'version', 'createdAt']
+
 /** An index is read to find what changed (spec §5.4). */
 export const DEFAULT_SORT: SortKey = 'updatedAt'
 export const DEFAULT_DIR: SortDir = 'desc'
@@ -123,12 +126,19 @@ export const DEFAULT_DIR: SortDir = 'desc'
 /** The Status filter's values, as the address spells them. */
 export type StatusFilter = NonNullable<IndexSearch['status']>
 
-/** Which state each filter value keeps: the address says "published", the state "live". */
+/**
+ * Which state each filter value keeps: the address says "published", the
+ * state "live". In the order a document moves through them, which is the
+ * order the Status select offers them in.
+ */
 export const STATE_FOR: Record<StatusFilter, ContentState> = {
   published: 'live',
   changed: 'changed',
   draft: 'draft',
 }
+
+/** The Status select's options, read off `STATE_FOR` so the two cannot drift. */
+export const STATUS_FILTERS = Object.keys(STATE_FOR) as StatusFilter[]
 
 /**
  * The rows a search, a kind and a status leave, in the order they came.

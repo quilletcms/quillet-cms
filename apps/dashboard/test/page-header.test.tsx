@@ -19,6 +19,14 @@ describe('PageHeader', () => {
     expect(screen.getByRole('button', { name: 'Upload files' })).toBeInTheDocument()
   })
 
+  it('makes the heading focusable by script only when the page asks for it', () => {
+    const { unmount } = render(<PageHeader title="Promote" />)
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveAttribute('tabindex')
+    unmount()
+    render(<PageHeader title="Content" focusable />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('tabindex', '-1')
+  })
+
   it('draws nothing for a description or actions it was not given', () => {
     const { container } = render(<PageHeader title="Promote" />)
     expect(screen.getByRole('heading', { level: 1, name: 'Promote' })).toBeInTheDocument()
