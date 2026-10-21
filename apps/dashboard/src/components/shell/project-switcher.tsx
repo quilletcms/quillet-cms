@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { initials } from '@/lib/initials'
+import { ProjectTile } from './project-tile'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -50,12 +50,7 @@ export function ProjectSwitcher({ project }: { project: ProjectView }) {
             nothing: the trigger would hold a long name at full width and push
             the header past a phone's edge instead of truncating it (§3.6). */}
         <Button variant="ghost" className="min-w-0 max-w-72 shrink gap-2 px-2">
-          <span
-            aria-hidden="true"
-            className="grid size-5 shrink-0 place-items-center rounded bg-muted text-[10px] font-semibold text-on-muted"
-          >
-            {initials(project.name)}
-          </span>
+          <ProjectTile name={project.name} className="size-5 rounded text-[10px]" />
           <span className="truncate">{project.name}</span>
           <ChevronsUpDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
         </Button>

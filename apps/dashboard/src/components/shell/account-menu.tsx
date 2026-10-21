@@ -18,7 +18,8 @@ import { initials } from '@/lib/initials'
 /**
  * The person, in the corner people look for themselves: a round button with
  * their initials, and behind it who they are signed in as, their Account page
- * and the way out (spec §3.1).
+ * and the way out (spec §3.1). The same menu on every signed-in page, inside a
+ * project or outside one (`AppHeader`, §5.1).
  *
  * `children` is what the header has no room for on a phone — the environment
  * switcher, today — drawn at the top of the menu below 640 px and hidden above
@@ -33,12 +34,16 @@ import { initials } from '@/lib/initials'
  * then — an Escape would leave the person on `<body>` rather than where they
  * opened the menu from.
  *
- * Signing out keeps `SignOutButton`'s rules: only a success leaves for the
- * sign-in page, because a logout the server refused leaves the cookie alive,
- * and the refusal is said out loud in the API's own words. The sentence is
- * drawn beside the button rather than inside the menu: choosing an item closes
- * the menu, which would take the reason with it, and a menu may hold only
- * items — an alert inside one is a role it is not allowed to own.
+ * Signing out leaves for the sign-in page only on success: a logout the
+ * server refused leaves the cookie alive, and showing the sign-in page over a
+ * session that still works would be a lie found out on the next click — so
+ * the refusal is said out loud, in the API's own words. `mutate` with a
+ * callback rather than `await mutateAsync()`, whose rejection out of a menu
+ * handler would be a console error nobody reads; the hook clears the cache.
+ *
+ * The refusal is drawn beside the button rather than inside the menu: choosing
+ * an item closes the menu, which would take the reason with it, and a menu may
+ * hold only items — an alert inside one is a role it is not allowed to own.
  *
  * Beside the button means over the top of the page, where the editor keeps
  * Save and Publish, so it cannot be allowed to stay there for good: it has a

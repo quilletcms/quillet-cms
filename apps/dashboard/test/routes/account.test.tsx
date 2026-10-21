@@ -20,6 +20,23 @@ function stubClipboard() {
 }
 
 describe('/account', () => {
+  it('names the page and who is signed in, under the shared header', async () => {
+    await renderRoute('/account')
+    expect(screen.getByRole('heading', { level: 1, name: copy.account })).toBeInTheDocument()
+    expect(screen.getByText(`Signed in as ${fx.user.email}.`)).toBeInTheDocument()
+    const header = within(screen.getByRole('banner'))
+    expect(header.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/')
+    expect(header.getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'content')
+  })
+
+  it('signs out from the account menu', async () => {
+    const { router } = await renderRoute('/account')
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+  })
+
   it('lists the tokens, and says what one can do before any is minted', async () => {
     await renderRoute('/account')
 
@@ -29,14 +46,25 @@ describe('/account', () => {
     expect(within(row).getAllByText('Never')).toHaveLength(2)
     // The warning is above the list rather than inside the form: a token is
     // everything its owner may do, and that has to be read before minting.
-    expect(screen.getByRole('heading', { name: 'Personal access tokens' })).toBeInTheDocument()
-    expect(screen.getByText(/every right you hold in every project/)).toBeInTheDocument()
+    // A settings row: the explanation beside the list, both in one region
+    // named by the row's heading.
+    const tokens = screen.getByRole('region', { name: 'Personal access tokens' })
+    expect(within(tokens).getByText(/every right you hold in every project/)).toBeInTheDocument()
+    expect(within(tokens).getByRole('table')).toBeInTheDocument()
+    expect(within(tokens).getByRole('button', { name: 'New token' })).toBeInTheDocument()
   })
 
-  it('shows the empty state when there are none', async () => {
+  it('shows the empty state when there are none, and mints from it', async () => {
     state.tokens = []
     await renderRoute('/account')
     expect(await screen.findByRole('heading', { name: 'No tokens yet' })).toBeInTheDocument()
+    // The one New token, in the middle of the empty card.
+    expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'New token' }))
+    await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Name'), 'laptop')
+    await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    expect(await screen.findByDisplayValue('qs_token_once')).toBeInTheDocument()
+    expect(state.tokens).toHaveLength(1)
   })
 
   it('mints a token and shows the secret once, with the sentence and a copy button', async () => {
@@ -141,11 +169,15 @@ describe('/account', () => {
 })
 
 describe('finding the Account page', () => {
-  it('is linked beside Sign out on the projects page', async () => {
+  it('is linked beside Sign out in the projects page’s account menu', async () => {
     await renderRoute('/')
-    const link = await screen.findByRole('link', { name: copy.account })
-    expect(link).toHaveAttribute('href', '/account')
-    expect(screen.getByRole('button', { name: copy.signOut })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: copy.account })).toHaveAttribute(
+      'href',
+      '/account',
+    )
+    expect(within(menu).getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
   })
 
   it('is linked beside Sign out in the project header’s account menu', async () => {

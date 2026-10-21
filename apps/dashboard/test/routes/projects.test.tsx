@@ -19,14 +19,32 @@ describe('the project list', () => {
     expect(screen.queryByRole('status', { name: 'Loading projects' })).toBeNull()
   })
 
-  it('lists projects and links to them', async () => {
+  it('draws each project as a card that links to it by name', async () => {
+    // Two hours old, so the date is one a person reads rather than a stamp.
+    state.projects[0].createdAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     await renderRoute('/')
-    const link = await screen.findByRole('link', { name: /Acme/ })
+    // Named by the project alone: the slug, the locales and the date are
+    // read with it, not as part of what the link is called.
+    const link = await screen.findByRole('link', { name: 'Acme' })
     expect(link).toHaveAttribute('href', '/p/acme')
-    // Slug and locales are on the row because they are what tells two projects
-    // with similar names apart.
+    // Slug and locales are on the card because they are what tells two
+    // projects with similar names apart.
     expect(link).toHaveTextContent('acme')
     expect(link).toHaveTextContent('en-US, de-DE')
+    expect(link).toHaveTextContent('Created 2 hours ago')
+    expect(link).toHaveAccessibleDescription(/acme.*en-US, de-DE.*Created 2 hours ago/)
+  })
+
+  it('offers New project in the page header once there is a list', async () => {
+    await renderRoute('/')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Each project is one site: its own documents, environments and keys.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'New project' })).toHaveAttribute(
+      'href',
+      '/projects/new',
+    )
   })
 
   it('shows the empty state with a create action when there are no projects', async () => {
@@ -39,13 +57,59 @@ describe('the project list', () => {
     )
   })
 
-  it('keeps the header the list has always had', async () => {
+  it('draws the shared header: the mark, the theme and the account menu', async () => {
     await renderRoute('/')
     const header = within(screen.getByRole('banner'))
-    expect(await header.findByText(fx.user.email)).toBeInTheDocument()
-    expect(header.getByRole('link', { name: 'Account' })).toBeInTheDocument()
+    expect(header.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/')
+    expect(header.getByText('Quillet')).toBeInTheDocument()
     expect(header.getByRole('button', { name: /theme/i })).toBeInTheDocument()
-    expect(header.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+
+    // The session is behind the initials, as it is inside a project — and
+    // with no project, the menu has no environments to offer.
+    await userEvent.click(header.getByRole('button', { name: 'Account menu' }))
+    const menu = within(await screen.findByRole('menu'))
+    expect(menu.getByText(fx.user.email)).toBeInTheDocument()
+    expect(menu.getByRole('menuitem', { name: copy.account })).toHaveAttribute('href', '/account')
+    expect(menu.getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
+    expect(menu.queryByText('Search content')).toBeNull()
+    expect(menu.queryByText('Environment')).toBeNull()
+  })
+
+  it('signs out from the account menu', async () => {
+    const { router } = await renderRoute('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+  })
+
+  it('has the skip link, and the content landmark it jumps to', async () => {
+    await renderRoute('/')
+    const skip = screen.getByRole('link', { name: 'Skip to content' })
+    expect(skip).toHaveAttribute('href', '#content')
+    await userEvent.click(skip)
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'content')
+    expect(screen.getByRole('main')).toHaveFocus()
+  })
+
+  it('leaves focus where the browser put it on the first load', async () => {
+    await renderRoute('/')
+    await screen.findByRole('link', { name: 'Acme' })
+    expect(screen.getByRole('main')).not.toHaveFocus()
+  })
+
+  it('moves focus to the content when the account menu opens another page', async () => {
+    const { router } = await renderRoute('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.account }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account'))
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  it('moves focus to the content on arriving from inside a project', async () => {
+    const { router } = await renderRoute('/p/acme/content')
+    await userEvent.click(await screen.findByRole('link', { name: 'All projects' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 
   it('says what went wrong when the list cannot be loaded', async () => {
@@ -234,6 +298,15 @@ describe('the environments a project is created with', () => {
 })
 
 describe('creating a project', () => {
+  it('sits under the shared header, with the way back as a crumb', async () => {
+    await renderRoute('/projects/new')
+    const header = within(screen.getByRole('banner'))
+    expect(header.getByRole('link', { name: 'Projects' })).toHaveAttribute('href', '/')
+    expect(header.getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
+    // The form is the page's content, not the header's.
+    expect(within(screen.getByRole('main')).getByLabelText('Name')).toBeInTheDocument()
+  })
+
   it('creates a project and attaches a duplicate-slug error to the slug field', async () => {
     const { router } = await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Acme')

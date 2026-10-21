@@ -1,10 +1,9 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { ChevronLeft } from 'lucide-react'
+import { createFileRoute } from '@tanstack/react-router'
 import { usePerson } from '@/api/hooks/auth'
 import { TokensPanel } from '@/components/account/tokens-panel'
-import { QuilletLogo } from '@/components/brand/logo'
-import { SignOutButton } from '@/components/sign-out-button'
-import { ThemeToggle } from '@/components/theme-toggle'
+import { PageHeader } from '@/components/page-header'
+import { AppFrame } from '@/components/shell/app-frame'
+import { copy } from '@/lib/copy'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
 export const Route = createFileRoute('/_app/account')({
@@ -15,37 +14,27 @@ export const Route = createFileRoute('/_app/account')({
  * The person, rather than any project of theirs.
  *
  * Outside the project shell on purpose: nothing here belongs to a project — a
- * token is the person, in all of them at once — so a sidebar naming one would
- * be saying something untrue about what is being changed. It borrows the
- * projects page's own header for the same reason that page has one.
+ * token is the person, in all of them at once — so tabs naming one would be
+ * saying something untrue about what is being changed. It sits under the
+ * projects list's header for the same reason that page does (spec §5.8), and
+ * the page header says who is signed in, since that is whose tokens these are.
+ *
+ * The rows are settings rows, as on a project's settings pages, so a second
+ * thing about the person lands as a row under this one.
  */
 function AccountPage() {
   const me = usePerson()
   useDocumentTitle('Account')
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <QuilletLogo />
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm text-muted-foreground">{me?.email}</span>
-          <ThemeToggle />
-          <SignOutButton />
-        </div>
-      </header>
-
-      <div className="flex flex-col gap-1">
-        <Link
-          to="/"
-          className="flex w-fit items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ChevronLeft aria-hidden="true" className="size-3.5" />
-          All projects
-        </Link>
-        <h1 className="font-heading text-2xl font-semibold">Account</h1>
+    <AppFrame className="mx-auto max-w-4xl px-4 py-6 sm:p-8">
+      <div className="border-b pb-6">
+        <PageHeader
+          title={copy.account}
+          description={me?.email ? `Signed in as ${me.email}.` : undefined}
+        />
       </div>
-
       <TokensPanel />
-    </main>
+    </AppFrame>
   )
 }

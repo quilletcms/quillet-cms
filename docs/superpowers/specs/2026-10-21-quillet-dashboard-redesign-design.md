@@ -106,6 +106,8 @@ Index pages (content index, Media, Components, Promote, the settings pages, Proj
 
 Header without a project: the mark and "Quillet", then theme and the account menu (the shared `AppHeader` from #21, restyled). Page header "Projects", "Each project is one site: its own documents, environments and keys.", and "New project" (primary). Projects as cards in a grid of three (two below 1024 px, one below 640 px): initials tile, name, slug, then the locales and "Created …". The whole card is the link, named by the project's name. The empty state stays as today. **(ruling)** The mockup's Documents, Environments and "Updated" are left out: `ProjectView` carries `createdAt` but no update time, document count or environments, and fetching them per project, or changing the API, is out of scope.
 
+- **Builder's choices (Task 10).** `AppHeader` is the project header's row without the project: 56 px, the mark as the link "All projects" (as in §3.1) with the word "Quillet" beside it as plain text, then the theme toggle and the account menu, which holds only the person here since there is no environment or quick open to carry. Projects, Account and the create-project page share an `AppFrame`: the skip link, `AppHeader` as a landmark above the content, and `main#content`, which takes focus on arriving from another page (not on a first load), as the shell's does on a change of route. A card's link is named by `aria-labelledby` on the name and described by the slug, the locales and "Created ‹relative date›"; the initials tile is the project switcher's (`ProjectTile`), larger. Projects is `max-w-5xl`, Account `max-w-4xl`.
+
 ### 5.2 Content index (`/p/$project/content`)
 
 Page header "Content", with "Everything in ‹environment›: N documents, M components." and the "New" menu (primary). Filters: search, type and a new **status** filter (Any, Published, Changed, Draft) beside the existing View select. The table: Title (title above, key below in mono), Type badge, Status (dot and word: Published when `publishedVersion` equals the current version, Changed when it is lower, Draft when it is `null`), Locales (the locales it exists in; "2 missing" only when the project has locales it lacks), Updated (relative time). Component definitions keep their own type and show their name instead of "—". The "ready" banner and "Start here" from #21 stay above the table.
@@ -162,6 +164,8 @@ The settings routes and their addresses do not change.
 ### 5.8 Account (`/account`)
 
 The same header as Projects: **(ruling)** both pages move onto the shared `AppHeader` (Account draws its own header today). Page header "Account", "Signed in as ‹email›." Personal access tokens as a settings row: the explanation on the left, the token list or the empty state ("No tokens yet", with "New token" primary) in a card on the right.
+
+- **Builder's choices (Task 10).** The tokens row keeps today's explanation and empty-state sentence. New token is the one violet button and is in one place at a time: in the empty card, or above the table once there is one, and not while the list loads or has failed. The dialog wraps the list rather than its button, so minting the first token, which swaps the empty card for the table, does not take the secret with it. The table runs to the card's edges with a muted header row; Revoke is the destructive text colour; below 640 px a row is the name and token id, then "used …" and "expires …" on one muted line.
 
 ## 6. Pieces
 

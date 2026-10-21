@@ -26,7 +26,7 @@ import {
   wiringOf,
 } from '@/components/settings/locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-picker'
-import { AppHeader } from '@/components/shell/app-header'
+import { AppFrame } from '@/components/shell/app-frame'
 import { Breadcrumb } from '@/components/shell/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -186,21 +186,20 @@ function NewProjectPage() {
   const revalidate = { shouldValidate: form.formState.isSubmitted }
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col px-4 pt-6 sm:px-8">
-      <AppHeader
-        crumbs={
-          // The project shell's breadcrumb, so a crumb looks and reads the same
-          // on both sides of the project. The slash before it parts it from
-          // the logo, which the shared one has no reason to draw.
-          <>
-            <span aria-hidden="true" className="text-sm text-muted-foreground">
-              /
-            </span>
-            <Breadcrumb items={[{ label: 'Projects', link: { to: '/' } }, { label: 'New' }]} />
-          </>
-        }
-      />
-
+    <AppFrame
+      className="mx-auto flex max-w-5xl flex-col px-4 sm:px-8"
+      crumbs={
+        // The project shell's breadcrumb, so a crumb looks and reads the same
+        // on both sides of the project. The slash before it parts it from
+        // the word, which the shared one has no reason to draw.
+        <>
+          <span aria-hidden="true" className="text-sm text-muted-foreground">
+            /
+          </span>
+          <Breadcrumb items={[{ label: 'Projects', link: { to: '/' } }, { label: 'New' }]} />
+        </>
+      }
+    >
       <div className="border-b py-8">
         <h1 className="font-heading text-2xl font-semibold">Create a project</h1>
         <p className="mt-1 text-sm text-muted-foreground">{copy.whatAProjectIs}</p>
@@ -358,7 +357,7 @@ function NewProjectPage() {
           <SubmitButton pending={pending || created} idle="Create project" busy="Creating…" />
         </ActionBar>
       </ApiForm>
-    </main>
+    </AppFrame>
   )
 }
 

@@ -30,7 +30,8 @@ describe('signing out', () => {
       ),
     )
     await renderRoute('/')
-    await userEvent.click(await screen.findByRole('button', { name: copy.signOut }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The session store is unreachable.')
   })
 
@@ -38,7 +39,7 @@ describe('signing out', () => {
     // The cookie may be gone regardless; the next person at this browser must
     // not see the last one's projects.
     const { queryClient } = await renderRoute('/')
-    await screen.findByRole('button', { name: copy.signOut })
+    await screen.findByRole('link', { name: 'Acme' })
     expect(queryClient.getQueryData(qk.projects())).toBeDefined()
     server.use(
       http.post('/api/v1/auth/logout', () =>
@@ -50,7 +51,8 @@ describe('signing out', () => {
     // depends on nothing re-rendering the page, which is not the fact under
     // test.
     const clear = vi.spyOn(queryClient, 'clear')
-    await userEvent.click(screen.getByRole('button', { name: copy.signOut }))
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
     await screen.findByRole('alert')
     expect(clear).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(queryClient.getQueryData(qk.projects())).toBeUndefined())

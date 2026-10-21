@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { SecretReveal } from '@/components/secret-reveal'
 import { Button } from '@/components/ui/button'
@@ -24,8 +24,15 @@ type MintedPersonalTokenView = components['schemas']['MintedPersonalTokenView']
  * *result* of what was just filled in, and while it is showing `onOpenChange`
  * is ignored outright — no Escape, no click on the overlay, no close button.
  * The only way out is the button that says what leaving means.
+ *
+ * The dialog wraps the list rather than sitting beside its button, and the
+ * button is `NewTokenButton`, wherever the list puts it: in the empty card at
+ * first, above the table once there is one. Minting the first token is what
+ * moves it from one to the other, and a dialog that lived with the empty
+ * card's button would go with that card — secret and all — the moment the
+ * list refetched.
  */
-export function NewTokenDialog() {
+export function NewTokenDialog({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [minted, setMinted] = useState<MintedPersonalTokenView | null>(null)
 
@@ -37,12 +44,7 @@ export function NewTokenDialog() {
         setOpen(next)
       }}
     >
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Plus aria-hidden="true" />
-          New token
-        </Button>
-      </DialogTrigger>
+      {children}
       <DialogContent showCloseButton={minted === null}>
         <DialogHeader>
           <DialogTitle>{minted ? 'Your new token' : 'New token'}</DialogTitle>
@@ -68,5 +70,17 @@ export function NewTokenDialog() {
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** What opens `NewTokenDialog`, from anywhere inside it. */
+export function NewTokenButton() {
+  return (
+    <DialogTrigger asChild>
+      <Button>
+        <Plus aria-hidden="true" />
+        New token
+      </Button>
+    </DialogTrigger>
   )
 }
