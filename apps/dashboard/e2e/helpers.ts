@@ -695,6 +695,19 @@ export async function openComponent(page: Page, slug: string, name: string): Pro
 }
 
 /**
+ * Takes the components library's door to a new component: the New menu, then
+ * the kind. A menu since `1897737`, because Component and Page open the same
+ * builder route and differ only in the seed (`?kind=page`).
+ */
+export async function chooseNewComponent(
+  page: Page,
+  kind: 'Component' | 'Page' = 'Component',
+): Promise<void> {
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: kind, exact: true }).click()
+}
+
+/**
  * One row of the builder's field list, by the field's name.
  *
  * The row names itself `<name>, <type>` (`builder/field-row.tsx`), so the

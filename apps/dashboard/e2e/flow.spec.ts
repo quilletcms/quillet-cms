@@ -69,16 +69,25 @@ test('a person registers, publishes a document, and a delivery key reads it back
 
   // Both environments exist, `prod` is the one the project opened in, and the
   // switcher offers the other — which is the whole of what the form promised.
+  // The switcher is a Radix select: a button showing the current name, and a
+  // listbox of every environment only while it is open.
   const environments = page.getByRole('combobox', { name: 'Environment' })
-  await expect(environments).toHaveValue('prod')
-  await expect(environments.locator('option')).toHaveText(['Prod', 'Staging'])
+  await expect(environments).toHaveText('Prod')
+  await environments.click()
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Prod', 'Staging'])
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
 
-  // --- An empty document tree ---------------------------------------------
-  await expect(page.getByText('No documents yet')).toBeVisible()
+  // --- An empty content index ---------------------------------------------
+  // The index of everything the environment holds (`ccc2f07`), which is what
+  // a project opens on rather than a tree of documents.
+  await expect(page.getByText('No content yet')).toBeVisible()
   await shot(page, 'flow-docs-empty')
 
   // --- A new structured document ------------------------------------------
-  await page.getByRole('button', { name: 'New document' }).click()
+  // One New menu for every kind (`d9bb190`); a document is the plain one.
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Document', exact: true }).click()
   await page.getByLabel('Key').fill('landing/hero')
   await page.getByRole('button', { name: 'Create document' }).click()
 

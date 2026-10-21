@@ -205,7 +205,9 @@ test.describe('deleting an environment', () => {
     await expect(dialog).toHaveCount(0)
     await expect(page.getByRole('main').getByText('Staging', { exact: true })).toHaveCount(0)
     await expect(page).toHaveURL(/env=prod/)
-    await expect(page.getByRole('combobox', { name: 'Environment' })).toHaveText('Main')
+    // `prod` is called Prod: what a project gets when nobody names its
+    // environments (`3c7e369`), which replaced the old `Main`.
+    await expect(page.getByRole('combobox', { name: 'Environment' })).toHaveText('Prod')
     await expectFitsWhenNarrow(page)
     await shot(page, 'settings-environments-after-delete')
 

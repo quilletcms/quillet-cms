@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import {
   addBlock,
+  chooseNewComponent,
   createDeliveryKey,
   createProject,
   expect,
@@ -188,7 +189,7 @@ test.describe('writing a new component', () => {
   test('refuses a name the API would, and writes the one it accepts', async ({ page }) => {
     const slug = await aProjectWithOneComponent(page.request)
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('link', { name: 'New component' }).click()
+    await chooseNewComponent(page)
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
 
     const name = page.getByLabel('Name')
@@ -388,7 +389,7 @@ async function savedSchema(
 /** Opens the builder on a component that did not exist, through §3.1's route. */
 async function newComponent(page: Page, slug: string, name: string): Promise<void> {
   await page.goto(`/p/${slug}/components`)
-  await page.getByRole('link', { name: 'New component' }).click()
+  await chooseNewComponent(page)
   await page.getByLabel('Name').fill(name)
   // The first save is the create, and it lands on the component's own address.
   // Exact: a field's settings carry their own `Save <field>` buttons since

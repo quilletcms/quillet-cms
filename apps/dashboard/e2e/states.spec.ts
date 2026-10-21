@@ -121,9 +121,10 @@ test.describe('the document tree', () => {
 
   test('empty', async ({ page, seed }) => {
     await page.goto(`/p/${seed.empty}/content`)
-    // A line per empty section, and the New button on the index beside them
-    // rather than three of it in the sidebar.
-    await expect(page.getByText('None here')).toHaveCount(3)
+    // A line per empty section — Pages, Documents, Component instances and
+    // Schemas since pages became a kind of their own (`21b3849`) — and the New
+    // button on the index beside them rather than four of it in the sidebar.
+    await expect(page.getByText('None here')).toHaveCount(4)
     await expect(page.getByRole('button', { name: 'New' })).toBeVisible()
     await shot(page, 'tree-empty')
   })
