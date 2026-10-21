@@ -101,8 +101,11 @@ test.describe('the project list', () => {
 
   test('populated', async ({ page, seed }) => {
     await page.goto('/')
-    await expect(page.getByRole('link', { name: /^Demo/ })).toBeVisible()
-    await expect(page.getByRole('link', { name: new RegExp(seed.empty) })).toBeVisible()
+    // A card is named by the project alone; its slug is the address it opens.
+    await expect(page.getByRole('link', { name: 'Demo', exact: true })).toBeVisible()
+    const blank = page.getByRole('link', { name: 'Blank', exact: true })
+    await expect(blank).toBeVisible()
+    await expect(blank).toHaveAttribute('href', `/p/${seed.empty}`)
     await expectFitsWhenNarrow(page)
     await shot(page, 'projects-populated')
   })

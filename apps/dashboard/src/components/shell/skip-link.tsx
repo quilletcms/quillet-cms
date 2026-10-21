@@ -2,15 +2,17 @@
 export const CONTENT_ID = 'content'
 
 /**
- * The first thing Tab reaches on every project page: a way past the chrome.
+ * The first thing Tab reaches on every signed-in page: a way past the chrome.
  *
- * The header (the project, the environment, the person), five section tabs
- * and, on Content, a panel with a tree of every document in the folder all
- * come before the content in the source. A keyboard user opening a document
- * would otherwise press Tab through every one of those on every page (spec
- * §9.4). Invisible until it has focus, and
- * drawn over the page rather than in it when it does, so showing it never
- * moves anything else.
+ * On a project page the header (the project, the environment, the person),
+ * five section tabs and, on Content, a panel with a tree of every document in
+ * the folder all come before the content in the source. A keyboard user
+ * opening a document would otherwise press Tab through every one of those on
+ * every page (spec §9.4). The pages outside a project — the list, Account and
+ * creating a project — have less in the way, the shared header alone, but
+ * they draw the same link (`AppFrame`), so the way past it is where it always
+ * is. Invisible until it has focus, and drawn over the page rather than in it
+ * when it does, so showing it never moves anything else.
  *
  * The jump is done by hand rather than left to the fragment: the target is
  * the `<main>` with `tabIndex={-1}`, and focusing it is the whole point —

@@ -65,6 +65,40 @@ describe('/account', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
     expect(await screen.findByDisplayValue('qs_token_once')).toBeInTheDocument()
     expect(state.tokens).toHaveLength(1)
+
+    // The empty card has gone by now, and with it the button that opened the
+    // dialog: closing it hands focus to the New token above the table instead
+    // of dropping it on the page.
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const tokens = screen.getByRole('region', { name: 'Personal access tokens' })
+    expect(within(tokens).getByRole('table')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(tokens).getByRole('button', { name: 'New token' })).toHaveFocus(),
+    )
+  })
+
+  // Below 640 px (dashboard redesign §3.6): the date columns are a wide
+  // window's, and the name cell carries the two that say whether a token is
+  // alive, on one muted line.
+  it('stacks a token row on a phone', async () => {
+    await renderRoute('/account')
+    const table = await screen.findByRole('table', { name: 'Personal access tokens' })
+    const [row] = within(table).getAllByRole('row').slice(1)
+    const [name, created, lastUsed, expires, actions] = within(row).getAllByRole('cell')
+    for (const cell of [created, lastUsed, expires]) {
+      expect(cell).toHaveClass('hidden', 'sm:table-cell')
+    }
+    const line = within(name).getByTestId('stacked')
+    expect(line).toHaveClass('sm:hidden')
+    // The seeded token, never used and never expiring.
+    expect(line).toHaveTextContent(/^never used · never expires$/)
+    // Created stays a wide window's.
+    expect(line).not.toHaveTextContent(created.textContent!)
+    expect(actions).not.toHaveClass('hidden')
+    expect(within(actions).getByRole('button', { name: 'Revoke laptop' })).toHaveClass(
+      'text-destructive',
+    )
   })
 
   it('mints a token and shows the secret once, with the sentence and a copy button', async () => {
