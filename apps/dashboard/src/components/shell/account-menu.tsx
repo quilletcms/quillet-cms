@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { LogOut, UserRound } from 'lucide-react'
+import { LogOut, UserRound, X } from 'lucide-react'
 import { errorMessage } from '@/api/errors'
 import { useLogout, usePerson } from '@/api/hooks/auth'
 import { Button } from '@/components/ui/button'
@@ -31,19 +31,35 @@ import { initials } from '@/lib/initials'
  * and the refusal is said out loud in the API's own words. The sentence is
  * drawn beside the button rather than inside the menu: choosing an item closes
  * the menu, which would take the reason with it, and a menu may hold only
- * items — an alert inside one is a role it is not allowed to own. It stays
- * until the next attempt, as it did under the sidebar's button.
+ * items — an alert inside one is a role it is not allowed to own.
+ *
+ * Beside the button means over the top of the page, where the editor keeps
+ * Save and Publish, so it cannot be allowed to stay there for good: it has a
+ * Dismiss of its own, which hands focus back to the button it came from, and
+ * opening the menu again clears it — the person is about to try again, and
+ * the answer to that attempt is the one worth showing.
+ *
+ * Not modal, the trade every menu in this dashboard makes: a modal one puts
+ * `aria-hidden` over the whole page behind it, focusable controls and all,
+ * which axe reports as `aria-hidden-focus`.
  */
 export function AccountMenu({ children }: { children?: ReactNode }) {
   const me = usePerson()
   const navigate = useNavigate()
   const logout = useLogout()
+  const trigger = useRef<HTMLButtonElement>(null)
 
   return (
     <div className="relative">
-      <DropdownMenu>
+      <DropdownMenu
+        modal={false}
+        onOpenChange={(open) => {
+          if (open && logout.isError) logout.reset()
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <Button
+            ref={trigger}
             variant="ghost"
             size="icon"
             aria-label="Account menu"
@@ -60,7 +76,7 @@ export function AccountMenu({ children }: { children?: ReactNode }) {
             </div>
           ) : null}
           <DropdownMenuLabel className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-sm text-foreground">{me?.name}</span>
+            {me?.name ? <span className="truncate text-sm text-foreground">{me.name}</span> : null}
             <span className="truncate font-normal">{me?.email}</span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
@@ -86,12 +102,22 @@ export function AccountMenu({ children }: { children?: ReactNode }) {
         </DropdownMenuContent>
       </DropdownMenu>
       {logout.isError ? (
-        <p
-          role="alert"
-          className="absolute top-full right-0 z-40 mt-2 w-64 rounded-lg bg-popover p-3 text-sm text-destructive shadow-md ring-1 ring-foreground/10"
-        >
-          {errorMessage(logout.error)}
-        </p>
+        <div className="absolute top-full right-0 z-40 mt-2 flex w-72 items-start gap-2 rounded-lg bg-popover p-3 shadow-md ring-1 ring-foreground/10">
+          <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">
+            {errorMessage(logout.error)}
+          </p>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Dismiss"
+            onClick={() => {
+              logout.reset()
+              trigger.current?.focus()
+            }}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
       ) : null}
     </div>
   )

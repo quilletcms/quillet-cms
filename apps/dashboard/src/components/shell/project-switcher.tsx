@@ -41,9 +41,15 @@ export function ProjectSwitcher({ project }: { project: ProjectView }) {
   const list = projects.data ?? [project]
 
   return (
-    <DropdownMenu>
+    // Not modal, the trade every menu in this dashboard makes: a modal one
+    // puts `aria-hidden` over the whole page behind it, focusable controls
+    // and all, which axe reports as `aria-hidden-focus`.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="min-w-0 max-w-72 gap-2 px-2">
+        {/* `shrink` over the Button's own `shrink-0`, or `min-w-0` means
+            nothing: the trigger would hold a long name at full width and push
+            the header past a phone's edge instead of truncating it (§3.6). */}
+        <Button variant="ghost" className="min-w-0 max-w-72 shrink gap-2 px-2">
           <span
             aria-hidden="true"
             className="grid size-5 shrink-0 place-items-center rounded bg-muted text-[10px] font-semibold text-on-muted"

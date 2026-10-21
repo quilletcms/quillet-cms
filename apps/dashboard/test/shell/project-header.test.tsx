@@ -16,6 +16,18 @@ function addBeta() {
   state.projects.push({ ...structuredClone(fx.project), id: 'p2', slug: 'beta', name: 'Beta Docs' })
 }
 
+/** The API refusing to end the session, in its own words. */
+function refuseLogout() {
+  server.use(
+    http.post('/api/v1/auth/logout', () =>
+      HttpResponse.json(
+        { error: 'internal', message: 'The session store is unreachable.' },
+        { status: 503 },
+      ),
+    ),
+  )
+}
+
 async function openProjects() {
   await userEvent.click(within(header()).getByRole('button', { name: 'Acme' }))
   return screen.findByRole('menu')
@@ -72,6 +84,25 @@ describe('the project switcher', () => {
     expect(await within(header()).findByRole('button', { name: 'Beta Docs' })).toBeInTheDocument()
   })
 
+  // jsdom has no layout, so the classes are the assertion: the Button base is
+  // `shrink-0`, and a trigger that cannot shrink holds a long name at full
+  // width and pushes the header past a phone's edge (spec §3.6).
+  it('gives way to a long name rather than widening the header', async () => {
+    await renderRoute('/p/acme/content')
+    const trigger = within(header()).getByRole('button', { name: 'Acme' })
+    expect(trigger).toHaveClass('shrink', 'min-w-0')
+    expect(trigger).not.toHaveClass('shrink-0')
+    expect(within(trigger).getByText('Acme')).toHaveClass('truncate')
+  })
+
+  // Not modal, as every menu here: a modal one puts `aria-hidden` over the
+  // whole page behind it, focusable controls and all (axe: aria-hidden-focus).
+  it('leaves the page behind it alone while open', async () => {
+    const { container } = await renderRoute('/p/acme/content')
+    await openProjects()
+    expect(container).not.toHaveAttribute('aria-hidden')
+  })
+
   it('offers the list of projects and a new one after them', async () => {
     const { router } = await renderRoute('/p/acme/content')
     const menu = await openProjects()
@@ -113,14 +144,7 @@ describe('the account menu', () => {
   // The sign-out failure message, which moving the button must not lose: the
   // cookie may still work, so the page says so and stays.
   it('says why when signing out was refused, and stays', async () => {
-    server.use(
-      http.post('/api/v1/auth/logout', () =>
-        HttpResponse.json(
-          { error: 'internal', message: 'The session store is unreachable.' },
-          { status: 503 },
-        ),
-      ),
-    )
+    refuseLogout()
     const { router } = await renderRoute('/p/acme/content')
     const menu = await openAccount()
     await userEvent.click(within(menu).getByRole('menuitem', { name: copy.signOut }))
@@ -129,6 +153,48 @@ describe('the account menu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     expect(screen.getByRole('alert')).toHaveTextContent('The session store is unreachable.')
     expect(router.state.location.pathname).toBe('/p/acme/content')
+  })
+
+  // The sentence sits over the top of the page, where the editor's Save and
+  // Publish are, so it must not be able to stay there for good.
+  it('lets the person put the refusal away, and hands focus back', async () => {
+    refuseLogout()
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    await userEvent.click(within(menu).getByRole('menuitem', { name: copy.signOut }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(header()).getByRole('button', { name: 'Account menu' })).toHaveFocus()
+  })
+
+  it('clears the refusal when the menu opens again', async () => {
+    refuseLogout()
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    await userEvent.click(within(menu).getByRole('menuitem', { name: copy.signOut }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    await openAccount()
+    // `hidden` too: gone from the page, not merely from the accessibility tree.
+    expect(screen.queryByRole('alert', { hidden: true })).toBeNull()
+  })
+
+  it('draws no empty line for a person with no name', async () => {
+    state.me = { ...fx.user, name: '' }
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    const email = within(menu).getByText(fx.user.email)
+    expect(email.parentElement!.children).toHaveLength(1)
+  })
+
+  it('leaves the page behind it alone while open', async () => {
+    const { container } = await renderRoute('/p/acme/content')
+    await openAccount()
+    expect(container).not.toHaveAttribute('aria-hidden')
   })
 
   // Below 640 px the header has no room for the select, so the menu carries
