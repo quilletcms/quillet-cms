@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { useDocumentTitle } from '@/lib/use-document-title'
+import { ProjectHeader } from './project-header'
 import { Sidebar } from './sidebar'
 import { CONTENT_ID, SkipLink } from './skip-link'
 import { ShellSlotsProvider } from './slots'
@@ -20,10 +21,11 @@ interface AppShellProps {
 }
 
 /**
- * The frame every project page is drawn in (spec §9.2): a fixed sidebar, a top
- * bar, and the page itself in the space that is left.
+ * The frame every project page is drawn in: one header across the top for
+ * the project, the environment and the person (spec §3.1), and under it a
+ * sidebar, a top bar and the page itself in the space that is left.
  *
- * Only the content area scrolls. The tree, the environment and the document's
+ * Only the content area scrolls. The header, the tree and the document's
  * actions are always where they were a moment ago, which is what makes them
  * findable — a person switching environments mid-edit should not have to go
  * looking for the switcher first.
@@ -41,25 +43,30 @@ export function AppShell({ project, environments, env, children }: AppShellProps
   return (
     <ShellSlotsProvider>
       <ShellDocumentTitle project={project} />
-      {/* The one row is `minmax(0, 1fr)` rather than the implicit `auto`: an
-          auto row grows to its content, and a Details column taller than the
-          window then stretched the whole shell past it — the page scrolled,
-          sidebar and all, which is exactly what `main`'s own scrolling is
-          there to prevent. Capped at the window, the column is what shrinks
-          and `main` is what scrolls. */}
-      <div className="grid h-screen grid-cols-[280px_1fr] grid-rows-[minmax(0,1fr)]">
+      {/* Both rows that can grow are `minmax(0, 1fr)` rather than the implicit
+          `auto`: an auto row grows to its content, and a Details column taller
+          than the window then stretched the whole shell past it — the page
+          scrolled, sidebar and all, which is exactly what `main`'s own
+          scrolling is there to prevent. Capped at the window, the column is
+          what shrinks and `main` is what scrolls. The one column is capped
+          the same way, so the header is the window's width whatever the body
+          under it needs, and its project name is what gives way on a phone. */}
+      <div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[56px_minmax(0,1fr)]">
         <SkipLink />
-        <Sidebar project={project} environments={environments} env={env} />
-        <div className="grid min-h-0 min-w-0 grid-rows-[56px_1fr]">
-          <TopBar project={project} />
-          <main
-            ref={content}
-            id={CONTENT_ID}
-            tabIndex={-1}
-            className="overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
-          >
-            {children}
-          </main>
+        <ProjectHeader project={project} environments={environments} env={env} />
+        <div className="grid min-h-0 grid-cols-[280px_1fr] grid-rows-[minmax(0,1fr)]">
+          <Sidebar project={project} env={env} />
+          <div className="grid min-h-0 min-w-0 grid-rows-[56px_1fr]">
+            <TopBar project={project} />
+            <main
+              ref={content}
+              id={CONTENT_ID}
+              tabIndex={-1}
+              className="overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            >
+              {children}
+            </main>
+          </div>
         </div>
       </div>
     </ShellSlotsProvider>

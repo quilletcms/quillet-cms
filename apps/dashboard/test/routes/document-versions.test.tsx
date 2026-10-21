@@ -18,7 +18,12 @@ const INTRO = '/p/acme/content/docs/intro?locale=en-US'
 
 const WHEN_V1_WENT_LIVE = '2026-09-09T00:00:00.000Z'
 
-const topBar = () => screen.getByRole('banner')
+/**
+ * The bar the breadcrumb and the document's actions share. Found by the
+ * breadcrumb it opens with, because the project header above it is now the
+ * page's one banner (spec §3.1).
+ */
+const topBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 
 /** As `test/routes/document.test.tsx`: jsdom makes no mutations for CodeMirror. */
@@ -107,8 +112,8 @@ function refusePublish() {
  * where it is actually agreed to (feature review F1). The button waits for the
  * summary, so the click waits for the button — and the helper waits for the
  * confirmation to *close*, because a modal marks everything behind it
- * `aria-hidden`: `topBar()` is a plain `getByRole('banner')` that would not
- * find the header while the dialog is up, and would not retry if it did not.
+ * `aria-hidden`: `topBar()` is a plain `getByRole` of the breadcrumb that
+ * would not find it while the dialog is up, and would not retry if it did not.
  *
  * `refused` is the one publish that does not close: the API turns it down and
  * the dialog stays to say why. The dialog is handed back either way, so a
@@ -361,10 +366,9 @@ describe('publishing from the top bar', () => {
     // And the pill is untouched by it: it says what the API last reported,
     // which after a failed publish is still the truth. `hidden: true` on both
     // of these, because the modal marks the whole page behind it aria-hidden
-    // and a default query would find neither the top bar nor a banner there.
-    expect(
-      within(screen.getByRole('banner', { hidden: true })).getByText('Draft'),
-    ).toBeInTheDocument()
+    // and a default query would find neither the top bar nor an alert there.
+    const hiddenTopBar = screen.getByRole('navigation', { name: 'Breadcrumb', hidden: true })
+    expect(within(hiddenTopBar.parentElement!).getByText('Draft')).toBeInTheDocument()
     // Answered once: the page-level banner is gone with the reason for it.
     expect(screen.queryByText('Could not change what is published')).toBeNull()
     expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)

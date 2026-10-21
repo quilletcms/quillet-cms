@@ -46,10 +46,12 @@ describe('/settings (the project itself)', () => {
 
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
     expect(state.projects[0].name).toBe('Acme Corp')
-    // The sidebar reads the project from the shell's loader, so a rename that
+    // The header reads the project from the shell's loader, so a rename that
     // only reached the query cache would leave the old name on screen.
-    const sidebar = screen.getByRole('complementary', { name: 'Project' })
-    await waitFor(() => expect(within(sidebar).getByText('Acme Corp')).toBeInTheDocument())
+    const header = screen.getByRole('banner')
+    await waitFor(() =>
+      expect(within(header).getByRole('button', { name: 'Acme Corp' })).toBeInTheDocument(),
+    )
   })
 
   it('shows the project’s locales as named chips, with the default chosen among them', async () => {

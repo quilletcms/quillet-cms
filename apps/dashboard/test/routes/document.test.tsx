@@ -63,7 +63,12 @@ function retype(container: HTMLElement, text: string) {
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 const editor = () => screen.getByRole('textbox', { name: 'Document content' })
-const topBar = () => screen.getByRole('banner')
+/**
+ * The bar the breadcrumb and the document's actions share. Found by the
+ * breadcrumb it opens with, because the project header above it is now the
+ * page's one banner (spec §3.1).
+ */
+const topBar = () => screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
 
 /**
  * Every test here is about the text, the parse or the draft, and

@@ -41,20 +41,27 @@ function statusInMain(role: 'alert' | 'status') {
 const allProjects = () => screen.getByRole('link', { name: 'All projects' })
 
 describe('the project shell', () => {
-  it('lays a project out as a sidebar, a top bar and a content area', async () => {
+  it('lays a project out as a header, a sidebar, a top bar and a content area', async () => {
     await renderRoute('/p/acme/content')
 
+    // Where you are and who you are, in one row across the top (spec §3.1).
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('button', { name: 'Acme' })).toBeInTheDocument()
+    expect(within(header).getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
+
+    // Signing out is chrome, not a document action: it belongs with the
+    // person it signs out, behind their initials in the header's corner.
+    await userEvent.click(within(header).getByRole('button', { name: 'Account menu' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('igor@example.com')).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
     const sidebar = screen.getByRole('complementary', { name: 'Project' })
-    expect(within(sidebar).getByText('Acme')).toBeInTheDocument()
-    expect(within(sidebar).getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
-
-    // Signing out is chrome, not a document action: it belongs beside the
-    // person it signs out, at the foot of the sidebar.
-    expect(await within(sidebar).findByText('igor@example.com')).toBeInTheDocument()
-    expect(within(sidebar).getByRole('button', { name: copy.signOut })).toBeInTheDocument()
-
-    const topBar = screen.getByRole('banner')
-    expect(within(topBar).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Acme')
+    expect(
+      within(sidebar).getByRole('navigation', { name: 'Project sections' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Acme')
     expect(screen.getByRole('main')).toBeInTheDocument()
   })
 
@@ -187,8 +194,12 @@ describe('the shell slots', () => {
     const tree = await screen.findByRole('navigation', { name: 'Documents' })
     expect(screen.getByRole('complementary', { name: 'Project' })).toContainElement(tree)
 
+    // The bar the breadcrumb opens: the project header above it is the
+    // page's banner now (spec §3.1), and holds no document action.
     const save = screen.getByRole('button', { name: 'Save' })
-    expect(screen.getByRole('banner')).toContainElement(save)
+    const topBar = screen.getByRole('navigation', { name: 'Breadcrumb' }).parentElement!
+    expect(topBar).toContainElement(save)
+    expect(screen.getByRole('banner')).not.toContainElement(save)
     // Spec §9.2: document actions live in the top bar and nowhere else.
     expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Save' })).toBeNull()
 

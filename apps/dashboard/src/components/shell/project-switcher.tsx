@@ -1,0 +1,87 @@
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ChevronsUpDown, LayoutGrid, Plus } from 'lucide-react'
+import { useProjects } from '@/api/hooks/projects'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { initials } from '@/lib/initials'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
+
+/**
+ * Which project this is, and the way to any other (spec §3.1).
+ *
+ * The trigger is the project's name with its initials tile, so it reads as the
+ * header's "where am I" first and as a control second — its accessible name is
+ * the project's name, and Radix adds that it opens a menu.
+ *
+ * The open project is a checked radio rather than a highlighted link: there is
+ * nowhere to go by choosing it, and "checked" is what a screen reader already
+ * knows how to say. Another project opens at its content with no `?env=`: its
+ * environments are its own, a key from this one could name nothing there, and
+ * a bare address lands on that project's default.
+ *
+ * Until the list arrives — or if it never does — the menu holds the open
+ * project alone, which the shell's loader already has. A switcher that showed
+ * a spinner or an error over the project's own name would be louder about a
+ * secondary list than about the page it sits on; "All projects" is still there,
+ * and that page says what went wrong in full.
+ */
+export function ProjectSwitcher({ project }: { project: ProjectView }) {
+  const navigate = useNavigate()
+  const projects = useProjects()
+  const list = projects.data ?? [project]
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="min-w-0 max-w-72 gap-2 px-2">
+          <span
+            aria-hidden="true"
+            className="grid size-5 shrink-0 place-items-center rounded bg-muted text-[10px] font-semibold text-on-muted"
+          >
+            {initials(project.name)}
+          </span>
+          <span className="truncate">{project.name}</span>
+          <ChevronsUpDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuRadioGroup
+          aria-label="Projects"
+          value={project.slug}
+          onValueChange={(slug) => {
+            void navigate({ to: '/p/$project/content', params: { project: slug } })
+          }}
+        >
+          {list.map((candidate) => (
+            <DropdownMenuRadioItem key={candidate.id} value={candidate.slug}>
+              <span className="truncate">{candidate.name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/">
+            <LayoutGrid aria-hidden="true" />
+            All projects
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/projects/new">
+            <Plus aria-hidden="true" />
+            New project
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

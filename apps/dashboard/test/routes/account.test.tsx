@@ -148,13 +148,15 @@ describe('finding the Account page', () => {
     expect(screen.getByRole('button', { name: copy.signOut })).toBeInTheDocument()
   })
 
-  it('is linked beside Sign out in the project sidebar', async () => {
+  it('is linked beside Sign out in the project header’s account menu', async () => {
     await renderRoute('/p/acme/content')
-    const sidebar = await screen.findByRole('complementary', { name: 'Project' })
-    expect(within(sidebar).getByRole('link', { name: copy.account })).toHaveAttribute(
+    await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitem', { name: copy.account })).toHaveAttribute(
       'href',
       '/account',
     )
+    expect(within(menu).getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
   })
 
   it('is what the Keys page points a person at', async () => {

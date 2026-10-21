@@ -11,12 +11,16 @@ type ProjectView = components['schemas']['ProjectView']
  * what its actions are — and they are here, in one place, because a Save button
  * that sometimes sits above the editor and sometimes beside it is a Save button
  * people have to look for (spec §9.2).
+ *
+ * A `<div>` rather than a `<header>`: the project header above it is the
+ * page's one banner (spec §3.1), and a second would leave a screen reader two
+ * landmarks of the same name to choose between.
  */
 export function TopBar({ project }: { project: ProjectView }) {
   const { setActions, trail } = useShellChrome()
 
   return (
-    <header className="flex items-center gap-4 border-b px-4">
+    <div className="flex items-center gap-4 border-b px-4">
       <Breadcrumb
         items={[
           {
@@ -27,6 +31,6 @@ export function TopBar({ project }: { project: ProjectView }) {
         ]}
       />
       <div ref={setActions} className="ml-auto flex items-center gap-2" />
-    </header>
+    </div>
   )
 }
