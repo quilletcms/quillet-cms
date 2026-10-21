@@ -77,7 +77,7 @@ describe('the promote screen’s setup form', () => {
     expect(screen.getByText(copy.promote.keepOneLocale)).toBeInTheDocument()
   })
 
-  it('never offers the same environment on both sides', async () => {
+  it('offers every environment on both sides', async () => {
     addPreview()
     await renderRoute('/p/acme/promote?from=staging')
 
@@ -88,7 +88,44 @@ describe('the promote screen’s setup form', () => {
         .getAllByRole('option')
         .map((option) => (option as HTMLOptionElement).value)
 
-    expect(options(from)).toEqual(['staging', 'preview'])
-    expect(options(to)).toEqual(['main', 'preview'])
+    expect(options(from)).toEqual(['main', 'staging', 'preview'])
+    expect(options(to)).toEqual(['main', 'staging', 'preview'])
+  })
+
+  // With two environments, hiding the other side's choice left each select
+  // one option, and the direction could not be turned round at all.
+  it('swaps the two when To is set to what From was', async () => {
+    await renderRoute('/p/acme/promote?from=staging')
+
+    await userEvent.selectOptions(await screen.findByLabelText('To'), 'staging')
+
+    await waitFor(() => expect(screen.getByLabelText('To')).toHaveValue('staging'))
+    expect(screen.getByLabelText('From')).toHaveValue('main')
+  })
+
+  it('swaps the two when From is set to what To was', async () => {
+    await renderRoute('/p/acme/promote?from=staging')
+
+    await userEvent.selectOptions(await screen.findByLabelText('From'), 'main')
+
+    await waitFor(() => expect(screen.getByLabelText('To')).toHaveValue('staging'))
+    expect(screen.getByLabelText('From')).toHaveValue('main')
+  })
+
+  it('leaves From empty, and nothing to swap, when there is no other environment', async () => {
+    state.environments = state.environments.filter((environment) => environment.key === 'main')
+    await renderRoute('/p/acme/promote')
+
+    expect(await screen.findByLabelText('From')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Swap From and To' })).toBeDisabled()
+  })
+
+  it('swaps the two with the swap button', async () => {
+    await renderRoute('/p/acme/promote?from=staging')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Swap From and To' }))
+
+    await waitFor(() => expect(screen.getByLabelText('To')).toHaveValue('staging'))
+    expect(screen.getByLabelText('From')).toHaveValue('main')
   })
 })
