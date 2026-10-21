@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-react'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { useMyRole } from '@/api/hooks/members'
 import { useSchemas } from '@/api/hooks/schemas'
@@ -19,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/page-header'
 import { ContentTable } from '@/components/content/content-table'
 import { ProjectReady, useProjectCreated } from '@/components/content/project-ready'
 import { StartHere } from '@/components/content/start-here'
@@ -33,7 +35,13 @@ import {
   DEFAULT_SORT,
   narrow,
   order,
+  SORT_LABEL,
+  STATE_FOR,
+  type SortDir,
+  type SortKey,
+  type StatusFilter,
 } from '@/components/content/content-rows'
+import { CONTENT_STATE_LABEL } from '@/components/content/content-status-state'
 import { KIND_LABEL, KINDS, pageNamesOf, type ContentKind } from '@/lib/content-kind'
 
 const shell = getRouteApi('/_app/p/$project')
@@ -79,7 +87,9 @@ function ContentRoot() {
  * The "New" button lives here and nowhere else. It used to move into the tree's
  * empty state when a folder had nothing in it, so that exactly one of it was
  * ever drawn; the sidebar is three sections now and would have drawn three, so
- * the tree gave it up and this is the one place.
+ * the tree gave it up and this is the one place. It is drawn whatever the
+ * listing says — an empty folder is exactly when somebody wants it, and a
+ * listing that failed is no reason to stop anybody writing.
  */
 function FolderSummary() {
   const { project, env } = shell.useLoaderData()
@@ -107,13 +117,24 @@ function FolderSummary() {
   const title = folder.data?.title ?? here ?? 'Content'
 
   return (
-    <div className="flex max-w-prose flex-col gap-4">
-      <div>
-        <h1 className="font-heading text-lg font-medium">{title}</h1>
-        {folder.data?.description ? (
-          <p className="mt-1 text-sm text-muted-foreground">{folder.data.description}</p>
-        ) : null}
-      </div>
+    <div className="flex flex-col gap-6">
+      {/* The folder's own title and description, as before, and the New menu
+          beside them rather than under the count: a page header holds the
+          page's actions (spec §3.5). The folder's path stays in the count
+          below, which is where it always was. */}
+      <PageHeader
+        title={title}
+        description={folder.data?.description ?? undefined}
+        actions={
+          <NewDocumentDialog
+            project={project}
+            env={env.key}
+            urlEnv={urlEnv}
+            prefix={prefix}
+            defaultType={folder.data?.defaultType ?? null}
+          />
+        }
+      />
 
       {documents.isPending ? (
         <LoadingState label="Loading this folder" rows={2} />
@@ -122,7 +143,7 @@ function FolderSummary() {
         // failed has no count — silence would read as a folder of nothing.
         <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
       ) : (
-        <>
+        <div className="rounded-xl border bg-card px-4 py-3">
           <p className="text-sm text-muted-foreground">
             <strong className="font-medium text-foreground">{count}</strong>{' '}
             {count === 1 ? 'document' : 'documents'} in{' '}
@@ -134,21 +155,7 @@ function FolderSummary() {
               {prefix || '/'}
             </code>
           </p>
-          {/* Always, not only for a folder with something in it. The button
-              used to move into the tree's empty state so exactly one of it was
-              ever on screen; the tree is three sections now and could draw
-              three, so it gave the button up and this is the one place. An
-              empty folder is also exactly when somebody wants it. */}
-          <div>
-            <NewDocumentDialog
-              project={project}
-              env={env.key}
-              urlEnv={urlEnv}
-              prefix={prefix}
-              defaultType={folder.data?.defaultType ?? null}
-            />
-          </div>
-        </>
+        </div>
       )}
     </div>
   )
@@ -175,11 +182,12 @@ const PAGE = 200
 function useRememberedAddress() {
   const { project, env } = shell.useLoaderData()
   const { prefix } = docs.useSearch()
-  const { q, type, sort, dir, view, locale, schema } = Route.useSearch()
+  const { q, type, status, sort, dir, view, locale, schema } = Route.useSearch()
   useEffect(() => {
     rememberIndexAddress(project.slug, env.key, {
       q,
       type,
+      status,
       sort,
       dir,
       view,
@@ -187,7 +195,7 @@ function useRememberedAddress() {
       schema,
       prefix,
     })
-  }, [project.slug, env.key, q, type, sort, dir, view, locale, schema, prefix])
+  }, [project.slug, env.key, q, type, status, sort, dir, view, locale, schema, prefix])
 }
 
 /** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
@@ -220,7 +228,7 @@ function ViewRow({ view }: { view: WorkQueueView | undefined }) {
 function AllContent() {
   const { project, environments, env } = shell.useLoaderData()
   const { env: urlEnv } = docs.useSearch()
-  const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
+  const { q = '', type, status, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
   const set = useSetSearch()
   const documents = useAllDocuments(project.slug, env.key, '')
   const schemas = useSchemas(project.slug, env.key)
@@ -237,7 +245,10 @@ function AllContent() {
   // The list lags the box rather than the box lagging the typist: filtering a
   // whole environment on every keystroke is the work, and it is not urgent.
   const needle = useDeferredValue(q)
-  const matches = useMemo(() => narrow(rows, needle, type ?? null), [rows, needle, type])
+  const matches = useMemo(
+    () => narrow(rows, needle, type ?? null, status ?? null),
+    [rows, needle, type, status],
+  )
   const ordered = useMemo(() => order(matches, sort, dir), [matches, sort, dir])
   const visible = ordered.slice(0, shown)
   // Nothing to write in yet, for somebody who could write it (spec §8).
@@ -249,9 +260,17 @@ function AllContent() {
     !documents.isError &&
     (role === 'owner' || role === 'editor') &&
     rows.every((row) => row.kind === 'schema')
+  // Off the unfiltered rows: the line says what the environment holds, not
+  // what the filters left. Nothing until the listing is in, rather than a
+  // count of nothing that would read as an empty environment.
+  const components = rows.filter((row) => row.kind === 'schema').length
+  const summary =
+    documents.isPending || documents.isError
+      ? undefined
+      : `Everything in ${env.name}: ${counted(rows.length - components, 'document')}, ${counted(components, 'component')}.`
 
   return (
-    <div className="flex min-h-0 flex-col gap-4">
+    <div className="flex min-h-0 flex-col gap-6">
       {created.shown ? (
         <ProjectReady
           project={project}
@@ -265,18 +284,20 @@ function AllContent() {
           }}
         />
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 ref={heading} tabIndex={-1} className="font-heading text-lg font-medium outline-none">
-          Content
-        </h1>
-        <NewDocumentDialog
-          project={project}
-          env={env.key}
-          urlEnv={urlEnv}
-          prefix=""
-          defaultType={null}
-        />
-      </div>
+      <PageHeader
+        title="Content"
+        headingRef={heading}
+        description={summary}
+        actions={
+          <NewDocumentDialog
+            project={project}
+            env={env.key}
+            urlEnv={urlEnv}
+            prefix=""
+            defaultType={null}
+          />
+        }
+      />
 
       <div className="flex flex-wrap items-end gap-3">
         <ViewRow view={undefined} />
@@ -323,6 +344,30 @@ function AllContent() {
             </SelectContent>
           </Select>
         </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="content-status" className="text-xs font-medium text-muted-foreground">
+            Status
+          </label>
+          <NativeSelect
+            id="content-status"
+            className="w-36"
+            value={status ?? ANY}
+            onChange={(event) => {
+              setShown(PAGE)
+              const next = event.target.value
+              // Any is the absence of the parameter, as All content is.
+              set({ status: next === ANY ? undefined : (next as StatusFilter) })
+            }}
+          >
+            <option value={ANY}>Any</option>
+            {STATUS_FILTERS.map((one) => (
+              <option key={one} value={one}>
+                {CONTENT_STATE_LABEL[STATE_FOR[one]]}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <SortControl sort={sort} dir={dir} onChange={(next) => set(next)} />
       </div>
 
       {startHere ? (
@@ -342,16 +387,13 @@ function AllContent() {
           />
         )
       ) : ordered.length === 0 ? (
-        <EmptyState title="No content matches" description={describeFilter(needle, type)} />
+        <EmptyState title="No content matches" description={describeFilter(needle, type, status)} />
       ) : (
         <>
           <ContentTable
             rows={visible}
             slug={project.slug}
             urlEnv={urlEnv}
-            sort={sort}
-            dir={dir}
-            onSort={(nextSort, nextDir) => set({ sort: nextSort, dir: nextDir })}
             caption={`${ordered.length} of ${rows.length} in this environment, ${sort} ${dir}.`}
           />
           {ordered.length > visible.length ? (
@@ -388,10 +430,11 @@ function QueueIndex({ view }: { view: WorkQueueView }) {
   const items = useMemo(() => (queue.data?.pages ?? []).flatMap((page) => page.items), [queue.data])
 
   return (
-    <div className="flex min-h-0 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-heading text-lg font-medium">{VIEW_LABEL[view]}</h1>
-      </div>
+    <div className="flex min-h-0 flex-col gap-6">
+      {/* The view's name, and nothing to make here: a view is a question
+          about work already in the environment, and New stays on the index
+          and the folder summary. */}
+      <PageHeader title={VIEW_LABEL[view]} />
 
       <div className="flex flex-wrap items-end gap-3">
         <ViewRow view={view} />
@@ -494,14 +537,94 @@ function describeQueue(
 /**
  * Why nothing matched, naming the filters that did it.
  *
- * A search and a type are two different reasons to be empty and neither means
+ * A search, a type and a status are three reasons to be empty and none means
  * the environment is, so the sentence says which one is in force rather than
  * leaving somebody to guess which box to clear.
  */
-function describeFilter(q: string, type: ContentKind | undefined): string {
+function describeFilter(
+  q: string,
+  type: ContentKind | undefined,
+  status: StatusFilter | undefined,
+): string {
   const parts: string[] = []
   if (q.trim() !== '') parts.push(`the search “${q.trim()}”`)
   if (type !== undefined) parts.push(`the type ${KIND_LABEL[type]}`)
+  if (status !== undefined) parts.push(`the status ${CONTENT_STATE_LABEL[STATE_FOR[status]]}`)
   if (parts.length === 0) return 'Nothing here answers to the filters in force.'
   return `Nothing matches ${parts.join(' and ')}.`
+}
+
+/** "1 document", "3 components": the page header's count, in words. */
+function counted(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
+/** The Status select's value for no status at all. */
+const ANY = 'any'
+
+/** In the order a document moves through them. */
+const STATUS_FILTERS: readonly StatusFilter[] = ['published', 'changed', 'draft']
+
+/** In the order the Sort by select offers them: the two columns first. */
+const SORTS: readonly SortKey[] = ['updatedAt', 'title', 'key', 'version', 'createdAt']
+
+interface SortControlProps {
+  sort: SortKey
+  dir: SortDir
+  onChange: (next: { sort?: SortKey; dir?: SortDir }) => void
+}
+
+/**
+ * The order the table is in: which sort, and which way (spec §5.2's ruling).
+ *
+ * A select rather than clickable headers, because Key, Version and Created
+ * left the table as columns and every `?sort=` the index has written must
+ * still be one somebody can choose — and an old link to it still the list it
+ * named. The direction is a toggle of its own beside it rather than ten
+ * options in the select: the select then says only what it orders by, and
+ * turning the list round is one press, as a second click on a header was.
+ *
+ * Choosing another sort keeps the direction in force; the toggle beside it
+ * says which that is.
+ */
+function SortControl({ sort, dir, onChange }: SortControlProps) {
+  const ascending = dir === 'asc'
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="content-sort" className="text-xs font-medium text-muted-foreground">
+        Sort by
+      </label>
+      <div className="flex items-center gap-1">
+        <NativeSelect
+          id="content-sort"
+          className="w-36"
+          value={sort}
+          onChange={(event) => onChange({ sort: event.target.value as SortKey })}
+        >
+          {SORTS.map((one) => (
+            <option key={one} value={one}>
+              {SORT_LABEL[one]}
+            </option>
+          ))}
+        </NativeSelect>
+        {/* One name whichever way it points, and `aria-pressed` for the
+            state: a button whose name changed with every press would leave a
+            screen reader unsure whether it said what is or what will be. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Ascending"
+          aria-pressed={ascending}
+          onClick={() => onChange({ dir: ascending ? 'desc' : 'asc' })}
+        >
+          {ascending ? (
+            <ArrowUpNarrowWide aria-hidden="true" />
+          ) : (
+            <ArrowDownWideNarrow aria-hidden="true" />
+          )}
+        </Button>
+      </div>
+    </div>
+  )
 }

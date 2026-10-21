@@ -146,7 +146,7 @@ export function NewDocumentDialog({
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm">
+            <Button>
               <Plus aria-hidden="true" />
               New
             </Button>

@@ -14,6 +14,7 @@ const EN = fx.documentView({
   locale: 'en-US',
   title: 'Hero',
   version: 3,
+  publishedVersion: 2,
   createdAt: '2026-09-01T00:00:00.000Z',
   updatedAt: '2026-09-10T00:00:00.000Z',
 })
@@ -22,6 +23,7 @@ const DE = fx.documentView({
   locale: 'de-DE',
   title: 'Held',
   version: 1,
+  publishedVersion: 1,
   createdAt: '2026-09-02T00:00:00.000Z',
   updatedAt: '2026-09-12T00:00:00.000Z',
 })
@@ -39,6 +41,10 @@ describe('contentRows', () => {
     // The default locale's numbers, even though de-DE was edited later — the
     // known understatement of spec §5.1, asserted so it stays deliberate.
     expect(row?.version).toBe(3)
+    // And its published version from the same row, so the two numbers the
+    // Status column compares are one locale's (spec §5.2's ruling): de-DE is
+    // published at its head, and the row still says the default is behind.
+    expect(row?.publishedVersion).toBe(2)
     expect(row?.updatedAt).toBe('2026-09-10T00:00:00.000Z')
     expect(row?.locales).toEqual(['de-DE', 'en-US'])
   })
@@ -47,6 +53,13 @@ describe('contentRows', () => {
     const rows = contentRows([DE], 'en-US', NO_PAGES, LOCALES)
     expect(rows[0]?.title).toBe('Held')
     expect(rows[0]?.version).toBe(1)
+    expect(rows[0]?.publishedVersion).toBe(1)
+  })
+
+  it('takes the published version from the default locale when it arrives first, too', () => {
+    const [row] = contentRows([EN, DE], 'en-US', NO_PAGES, LOCALES)
+    expect(row?.version).toBe(3)
+    expect(row?.publishedVersion).toBe(2)
   })
 
   it('carries the kind and the component an instance answers to', () => {
@@ -100,6 +113,7 @@ const rows: ContentRow[] = [
     kind: 'document',
     component: null,
     version: 1,
+    publishedVersion: null,
     locales: ['en-US'],
     missing: [],
     createdAt: '2026-09-01T00:00:00.000Z',
@@ -111,6 +125,7 @@ const rows: ContentRow[] = [
     kind: 'instance',
     component: 'hero',
     version: 3,
+    publishedVersion: 3,
     locales: ['en-US'],
     missing: [],
     createdAt: '2026-09-02T00:00:00.000Z',
@@ -122,6 +137,7 @@ const rows: ContentRow[] = [
     kind: 'schema',
     component: null,
     version: 2,
+    publishedVersion: 1,
     locales: ['en-US'],
     missing: [],
     createdAt: '2026-09-03T00:00:00.000Z',
@@ -141,6 +157,13 @@ describe('narrow', () => {
   it('narrows to one kind, and combines with the search', () => {
     expect(narrow(rows, '', 'instance').map((r) => r.key)).toEqual(['landing/spring'])
     expect(narrow(rows, 'home', 'instance')).toEqual([])
+  })
+
+  it('narrows to one status, and combines with the kind', () => {
+    expect(narrow(rows, '', null, 'draft').map((r) => r.key)).toEqual(['home_page'])
+    expect(narrow(rows, '', null, 'published').map((r) => r.key)).toEqual(['landing/spring'])
+    expect(narrow(rows, '', null, 'changed').map((r) => r.key)).toEqual(['_schemas/hero'])
+    expect(narrow(rows, '', 'document', 'changed')).toEqual([])
   })
 })
 

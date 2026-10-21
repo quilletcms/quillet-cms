@@ -645,6 +645,20 @@ describe('the open document in the tree', () => {
     ).toHaveLength(1)
   })
 
+  it('draws the open document as the selected row, and no other', async () => {
+    // The mockup's one filled row (spec §3.3): what is marked for a screen
+    // reader is also what is marked for the eye.
+    await renderRoute('/p/acme/content/_schemas/hero')
+    const schemas = await screen.findByRole('tree', { name: 'Schemas' })
+    expect(linkIn(within(schemas).getByRole('treeitem', { name: 'hero' }))).toHaveClass(
+      'bg-muted',
+      'font-medium',
+    )
+    expect(linkIn(within(schemas).getByRole('treeitem', { name: 'cta' }))).not.toHaveClass(
+      'bg-muted',
+    )
+  })
+
   it('moves to the row opened next, and never marks two', async () => {
     const { router } = await renderRoute('/p/acme/content/_schemas/hero')
     const schemas = await screen.findByRole('tree', { name: 'Schemas' })

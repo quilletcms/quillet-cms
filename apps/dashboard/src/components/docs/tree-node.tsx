@@ -70,9 +70,17 @@ function RowIcon({ icon: Icon, name }: RowIconProps) {
   )
 }
 
-/** The one row shape, so a folder and a document line up down the sidebar. */
+/**
+ * The one row shape, so a folder and a document line up down the panel.
+ *
+ * Plain until pointed at or open (spec §3.3): the panel is a list to scan, and
+ * the one filled row is the document the page beside it is showing.
+ */
 const ROW =
-  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted'
+  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/90 outline-none hover:bg-muted/60'
+
+/** The open document's row: filled, and at full strength. */
+const CURRENT = 'bg-muted font-medium text-foreground hover:bg-muted'
 
 interface RowProps {
   /** What the row is called. Explicit, because its contents are not its name. */
@@ -168,11 +176,11 @@ export const FolderRow = memo(function FolderRow({
         to="/p/$project/content"
         params={{ project: slug }}
         search={{ env, prefix: folder.path }}
-        className={cn(ROW, 'font-medium')}
+        className={ROW}
       >
         <RowIcon {...folderIconFor(folder.path)} />
         <span className="truncate">{label}</span>
-        {/* A row tints itself `bg-muted` on hover, so its count is text on a
+        {/* A row tints itself muted on hover, so its count is text on a
             muted surface for as long as somebody is pointing at it. */}
         <span className="ml-auto shrink-0 text-xs text-on-muted">{folder.count}</span>
       </Link>
@@ -246,7 +254,7 @@ export const DocumentRow = memo(function DocumentRow({
         tabIndex={-1}
         to={documentPath(slug, document.key)}
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
-        className={ROW}
+        className={cn(ROW, current && CURRENT)}
       >
         <RowIcon {...icon} />
         <span className="truncate">{name}</span>

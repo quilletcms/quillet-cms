@@ -158,28 +158,105 @@ describe('the content index', () => {
     await waitFor(() => expect(within(table()).getAllByRole('row').length).toBeGreaterThan(201))
   })
 
-  it('reorders on a column, and says which way in the URL', async () => {
+  /** The keys down the table, top to bottom, read off each row's key line. */
+  const keysInOrder = () =>
+    within(table())
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByText(/\//).textContent)
+
+  it('reorders from the Sort by select, and says which way in the URL', async () => {
     const { router } = await renderRoute(path)
     await screen.findByRole('table', { name: 'Content' })
 
-    await userEvent.click(within(table()).getByRole('button', { name: 'Key' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'Key')
     await waitFor(() =>
-      expect(router.state.location.search).toEqual(
-        expect.objectContaining({ sort: 'key', dir: 'desc' }),
-      ),
+      expect(router.state.location.search).toEqual(expect.objectContaining({ sort: 'key' })),
     )
-    // A second press turns it round rather than doing it again.
-    await userEvent.click(within(table()).getByRole('button', { name: 'Key' }))
+    // The direction is its own control, and turning it round is one press.
+    await userEvent.click(screen.getByRole('button', { name: 'Ascending' }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual(
         expect.objectContaining({ sort: 'key', dir: 'asc' }),
       ),
     )
-    const keys = within(table())
-      .getAllByRole('row')
-      .slice(1)
-      .map((row) => within(row).getByRole('link').textContent)
+    expect(screen.getByRole('button', { name: 'Ascending' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const keys = keysInOrder()
     expect(keys).toEqual([...keys].sort())
+  })
+
+  it('orders by key from an old link, and the Sort by select says so', async () => {
+    // Key left the table as a column (spec §5.2's ruling), and a remembered
+    // address or an old link that sorts by it must still be the list it was.
+    await renderRoute(`${path}?sort=key&dir=asc`)
+    await screen.findByRole('table', { name: 'Content' })
+    expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveDisplayValue('Key')
+    const keys = keysInOrder()
+    expect(keys.length).toBeGreaterThan(1)
+    expect(keys).toEqual([...keys].sort((a, b) => (a ?? '').localeCompare(b ?? '')))
+  })
+
+  it.each([
+    ['title', 'Title'],
+    ['key', 'Key'],
+    ['version', 'Version'],
+    ['createdAt', 'Created'],
+    ['updatedAt', 'Updated'],
+  ])('keeps ?sort=%s, which the Sort by select shows as %s', async (sort, label) => {
+    await renderRoute(`${path}?sort=${sort}`)
+    await screen.findByRole('table', { name: 'Content' })
+    expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveDisplayValue(label)
+  })
+
+  it('says a document edited since it was published is Changed, and one never published a Draft', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+    // Columns: Title, Type, Status, Locales, Updated.
+    const status = (key: string) => within(rowFor(key)).getAllByRole('cell')[2]
+    // `docs/intro` is at v2 with v1 live.
+    expect(status('docs/intro')).toHaveTextContent(/^Changed$/)
+    // `landing/hero` has never been published.
+    expect(status('landing/hero')).toHaveTextContent(/^Draft$/)
+  })
+
+  it('narrows by status from the address, and writes the choice to it', async () => {
+    const { router } = await renderRoute(`${path}?status=draft`)
+    await screen.findByRole('table', { name: 'Content' })
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveDisplayValue('Draft')
+    const rows = within(table()).getAllByRole('row').slice(1)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('Draft')
+    // Edited since it was published, so not a draft.
+    expect(within(table()).queryByRole('row', { name: /docs\/intro/ })).toBeNull()
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Changed')
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ status: 'changed' })),
+    )
+    await waitFor(() => expect(rowFor('docs/intro')).toBeInTheDocument())
+    // And Any is the absence of the parameter, as All content is for View.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Any')
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('status'))
+  })
+
+  it('names a component definition by its name rather than a dash', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+    const hero = rowFor('_schemas/hero')
+    expect(within(hero).getByRole('link', { name: 'hero' })).toBeInTheDocument()
+    expect(within(hero).queryByText('—')).toBeNull()
+  })
+
+  it('says what the environment holds under the page heading', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Content' })).toBeInTheDocument()
+    // Five documents of three kinds and four components in the seed, counted
+    // as the table counts them: one per key, whatever its locales.
+    expect(screen.getByText('Everything in Main: 5 documents, 4 components.')).toBeInTheDocument()
   })
 
   it('offers New on the index, since the index is the root now', async () => {

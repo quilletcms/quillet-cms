@@ -83,7 +83,11 @@ test('indexes every kind, narrows it, and opens the right editor', async ({ page
   await page.getByLabel('Search').fill('')
 
   // A schema row opens the builder rather than the document editor (§5.3).
-  await table.getByRole('link', { name: '_schemas/hero' }).click()
+  // Its link is its name now, with the key on the line under it.
+  await table
+    .getByRole('row', { name: /_schemas\/hero/ })
+    .getByRole('link', { name: 'hero' })
+    .click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/hero`))
 })
 

@@ -224,7 +224,7 @@ export function DocumentTree({
       ref={frame}
       tabIndex={-1}
       data-slot="document-tree"
-      className="flex flex-col gap-2 outline-none"
+      className="flex flex-col gap-1 outline-none"
     >
       {showUp && prefix ? (
         <Link
@@ -264,7 +264,7 @@ export function DocumentTree({
               and vanished as somebody moved between folders would be three
               landmarks coming and going under a keyboard; empty, this is one
               that simply has no rows. The line below says so in words. */}
-          <div role="tree" aria-label={`${KIND_LABEL[kind]}s`} className="flex flex-col">
+          <div role="tree" aria-label={`${KIND_LABEL[kind]}s`} className="flex flex-col gap-0.5">
             {rows.map((row, index) =>
               row.kind === 'folder' ? (
                 <FolderRow

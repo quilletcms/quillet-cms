@@ -31,16 +31,16 @@ interface ContentSectionsProps {
  */
 export function ContentSections({ project, env, urlEnv, prefix, openKey }: ContentSectionsProps) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {KINDS.map((kind) => (
-        <section key={kind} className="flex flex-col gap-1">
+        <section key={kind} className="flex flex-col gap-0.5">
           {/* Drawn, not announced. The tree below already carries this as its
               `aria-label`, so a heading here would be the same name twice to a
               screen reader — and a sidebar heading in the page's outline sits
               ahead of the document's own `h1`, which is not where it belongs. */}
           <div
             aria-hidden="true"
-            className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            className="px-2 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
           >
             {KIND_LABEL[kind]}s
           </div>

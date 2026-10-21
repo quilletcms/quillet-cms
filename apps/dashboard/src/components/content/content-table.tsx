@@ -1,68 +1,62 @@
 import { Link } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
 import { KIND_LABEL } from '@/lib/content-kind'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { relativeTime } from '@/lib/relative-time'
 import { componentPath, documentPath } from '@/lib/tree'
-import type { ContentRow, SortDir, SortKey } from './content-rows'
+import type { ContentRow } from './content-rows'
+import { ContentStatus } from './content-status'
+import { contentStatus } from './content-status-state'
 
-/** The columns of spec §5.2, and which of them a click can order by. */
-const COLUMNS: { key: SortKey | null; label: string }[] = [
-  { key: 'title', label: 'Title' },
-  { key: 'key', label: 'Key' },
-  { key: null, label: 'Locales' },
-  { key: null, label: 'Type' },
-  { key: 'version', label: 'Version' },
-  { key: 'updatedAt', label: 'Updated' },
-  { key: 'createdAt', label: 'Created' },
-]
+/**
+ * The columns of spec §5.2. None of them sorts on a click any more: the order
+ * is the Sort by select's, because three of the five sorts (Key, Version,
+ * Created) no longer have a column to click.
+ */
+const COLUMNS = ['Title', 'Type', 'Status', 'Locales', 'Updated'] as const
+
+/**
+ * A cell only a wide window draws. Below 640 px the row is stacked instead —
+ * the title, then the key, status and date on one muted line (spec §3.6) — and
+ * the title cell carries that line itself.
+ */
+const WIDE = 'hidden px-4 py-3 sm:table-cell'
 
 interface ContentTableProps {
   rows: readonly ContentRow[]
   slug: string
   /** The `?env=` the URL carries, so a link out of here stays put. */
   urlEnv: string | undefined
-  sort: SortKey
-  dir: SortDir
-  onSort: (sort: SortKey, dir: SortDir) => void
   /** What the caption says is on screen, for a reader who cannot see it. */
   caption: string
 }
 
 /**
- * Everything the environment holds, as one table (spec §5).
+ * Everything the environment holds, as one table in a card (spec §3.5, §5.2).
  *
  * A plain `<table>` like the components library's, rather than a grid of divs:
  * the columns are a real table's — a value per row per column — and the
  * semantics come free.
  */
-export function ContentTable({
-  rows,
-  slug,
-  urlEnv,
-  sort,
-  dir,
-  onSort,
-  caption,
-}: ContentTableProps) {
+export function ContentTable({ rows, slug, urlEnv, caption }: ContentTableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-xl border bg-card">
       <table aria-label="Content" className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="text-xs text-muted-foreground">
+        <thead className="hidden border-b bg-muted/40 text-xs text-muted-foreground sm:table-header-group">
           <tr>
-            {COLUMNS.map((column) => (
-              <SortHeader
-                key={column.label}
-                column={column}
-                sort={sort}
-                dir={dir}
-                onSort={onSort}
-              />
+            {COLUMNS.map((label) => (
+              <th
+                key={label}
+                className={cn('px-4 py-2.5 font-medium', label === 'Updated' && 'text-right')}
+              >
+                {label}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y">
           {rows.map((row) => (
             <Row key={row.key} row={row} slug={slug} urlEnv={urlEnv} />
           ))}
@@ -72,68 +66,62 @@ export function ContentTable({
   )
 }
 
-interface SortHeaderProps {
-  column: { key: SortKey | null; label: string }
-  sort: SortKey
-  dir: SortDir
-  onSort: (sort: SortKey, dir: SortDir) => void
-}
-
-function SortHeader({ column, sort, dir, onSort }: SortHeaderProps) {
-  if (column.key === null) return <th className="px-3 py-2 font-medium">{column.label}</th>
-  const key = column.key
-  const on = sort === key
-  return (
-    // `aria-sort` on the cell and the button inside it: the cell is what
-    // carries the state, and the button is what changes it.
-    <th
-      aria-sort={on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className="px-3 py-2"
-    >
-      <button
-        type="button"
-        className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-        // A second press on the column you are already on turns it round
-        // rather than doing the same sort again.
-        onClick={() => onSort(key, on && dir === 'desc' ? 'asc' : 'desc')}
-      >
-        {column.label}
-        {on ? <span aria-hidden="true">{dir === 'asc' ? ' ↑' : ' ↓'}</span> : null}
-      </button>
-    </th>
-  )
-}
-
 function Row({ row, slug, urlEnv }: { row: ContentRow; slug: string; urlEnv: string | undefined }) {
+  // A component definition has no title of its own to show, and a dash for
+  // every one of them said nothing: its name is what the builder, the tree and
+  // every `$ref` call it (spec §5.2).
+  const name = row.kind === 'schema' ? row.key.slice(SCHEMAS_SEGMENT.length + 1) : null
   // A schema's editor is the builder (§5.3); everything else opens in the
   // document editor.
-  const href =
-    row.kind === 'schema'
-      ? componentPath(slug, row.key.slice(SCHEMAS_SEGMENT.length + 1))
-      : documentPath(slug, row.key)
+  const href = name === null ? documentPath(slug, row.key) : componentPath(slug, name)
+  // Untitled, the key is the title, as quick open has it: a link has to be
+  // called something, and the key is the one thing every row has.
+  const title = row.title ?? name
+  const status = contentStatus(row)
+  const updated = (
+    <time dateTime={row.updatedAt} title={row.updatedAt}>
+      {relativeTime(row.updatedAt)}
+    </time>
+  )
   return (
-    <tr className="border-t">
-      <td className="px-3 py-2">{row.title ?? <span className="text-muted-foreground">—</span>}</td>
-      <td className="px-3 py-2">
+    <tr>
+      <td className="px-4 py-3">
         <Link
           to={href}
           search={{ env: urlEnv }}
-          className="rounded-sm font-mono text-xs underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          className={cn(
+            'rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50',
+            title === null && 'font-mono text-xs',
+          )}
         >
-          {row.key}
+          {title ?? row.key}
         </Link>
+        {/* The key under the title; on a phone, the status and the date join
+            it on the same line, since their columns are not drawn there. An
+            untitled row's key is already its link, so on a wide window this
+            line would be empty and is not drawn at all. */}
+        <p
+          className={cn(
+            'mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground',
+            title === null && 'sm:hidden',
+          )}
+        >
+          {title === null ? null : <span className="font-mono">{row.key}</span>}
+          {title === null ? null : (
+            <span aria-hidden="true" className="sm:hidden">
+              ·
+            </span>
+          )}
+          <span className="sm:hidden">
+            <ContentStatus status={status} />
+          </span>
+          <span aria-hidden="true" className="sm:hidden">
+            ·
+          </span>
+          <span className="sm:hidden">{updated}</span>
+        </p>
       </td>
-      <td className="px-3 py-2 text-xs text-muted-foreground">
-        {row.locales.join(', ')}
-        {/* The count in the cell and the names in its tooltip: a project with
-            nine locales would otherwise turn this column into a paragraph. */}
-        {row.missing.length > 0 ? (
-          <span
-            title={`Missing: ${row.missing.join(', ')}`}
-          >{` · ${row.missing.length} missing`}</span>
-        ) : null}
-      </td>
-      <td className="px-3 py-2">
+      <td className={WIDE}>
         <span className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{KIND_LABEL[row.kind]}</Badge>
           {row.component === null ? null : (
@@ -141,18 +129,22 @@ function Row({ row, slug, urlEnv }: { row: ContentRow; slug: string; urlEnv: str
           )}
         </span>
       </td>
-      <td className="px-3 py-2 font-mono text-xs">
-        {row.version === null ? '—' : `v${row.version}`}
+      <td className={WIDE}>
+        <ContentStatus status={status} />
       </td>
-      <td className="px-3 py-2 text-xs text-muted-foreground">
-        <time dateTime={row.updatedAt} title={row.updatedAt}>
-          {relativeTime(row.updatedAt)}
-        </time>
+      <td className={cn(WIDE, 'text-xs text-muted-foreground')}>
+        {row.locales.join(', ')}
+        {/* The count in the cell and the names in its tooltip: a project with
+            nine locales would otherwise turn this column into a paragraph.
+            Only when something is missing, so a complete row says nothing. */}
+        {row.missing.length > 0 ? (
+          <span
+            title={`Missing: ${row.missing.join(', ')}`}
+          >{` · ${row.missing.length} missing`}</span>
+        ) : null}
       </td>
-      <td className="px-3 py-2 text-xs text-muted-foreground">
-        <time dateTime={row.createdAt} title={row.createdAt}>
-          {relativeTime(row.createdAt)}
-        </time>
+      <td className={cn(WIDE, 'text-right text-xs whitespace-nowrap text-muted-foreground')}>
+        {updated}
       </td>
     </tr>
   )

@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
 import { folderOf } from '@/lib/key'
 import { relativeTime } from '@/lib/relative-time'
@@ -11,6 +12,12 @@ const STATE_LABEL: Record<WorkQueueItem['state'], string> = {
   partial: 'Partial',
   translated: 'Translated',
 }
+
+/**
+ * A cell: padded like the content index's on a wide window, and on a phone
+ * one item of the stacked row's muted line rather than a column (spec §3.6).
+ */
+const CELL = 'px-4 py-3 max-sm:p-0'
 
 interface QueueTableProps {
   items: readonly WorkQueueItem[]
@@ -33,22 +40,27 @@ interface QueueTableProps {
  * completeness, review and publication are three separate facts: a translated
  * entry can need review and still hold unpublished edits, and saying only the
  * first would hide the other two.
+ *
+ * In a card with a muted header row, as the content index is (spec §3.5). On a
+ * phone each row stacks — the title, then everything else on one muted line
+ * that wraps — by laying the row out rather than drawing it twice, so the
+ * key's link is still the row's one link.
  */
 export function QueueTable({ items, slug, urlEnv, caption }: QueueTableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-xl border bg-card">
       <table aria-label="Unfinished work" className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="text-xs text-muted-foreground">
+        <thead className="border-b bg-muted/40 text-xs text-muted-foreground max-sm:hidden">
           <tr>
-            <th className="px-3 py-2 font-medium">Title</th>
-            <th className="px-3 py-2 font-medium">Key</th>
-            <th className="px-3 py-2 font-medium">Locale</th>
-            <th className="px-3 py-2 font-medium">Status</th>
-            <th className="px-3 py-2 font-medium">Updated</th>
+            <th className="px-4 py-2.5 font-medium">Title</th>
+            <th className="px-4 py-2.5 font-medium">Key</th>
+            <th className="px-4 py-2.5 font-medium">Locale</th>
+            <th className="px-4 py-2.5 font-medium">Status</th>
+            <th className="px-4 py-2.5 text-right font-medium">Updated</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y">
           {items.map((item) => (
             <Row key={`${item.key}@${item.locale}`} item={item} slug={slug} urlEnv={urlEnv} />
           ))}
@@ -68,11 +80,11 @@ function Row({
   urlEnv: string | undefined
 }) {
   return (
-    <tr className="border-t">
-      <td className="px-3 py-2">
+    <tr className="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3 max-sm:text-xs max-sm:text-muted-foreground">
+      <td className={cn(CELL, 'font-medium text-foreground max-sm:basis-full max-sm:text-sm')}>
         {item.title ?? <span className="text-muted-foreground">—</span>}
       </td>
-      <td className="px-3 py-2">
+      <td className={CELL}>
         <Link
           to={documentPath(slug, item.key)}
           // The locale the row is about, and the folder it sits in, so the
@@ -83,8 +95,8 @@ function Row({
           {item.key}
         </Link>
       </td>
-      <td className="px-3 py-2 font-mono text-xs">{item.locale}</td>
-      <td className="px-3 py-2">
+      <td className={cn(CELL, 'font-mono text-xs')}>{item.locale}</td>
+      <td className={CELL}>
         <span className="flex flex-wrap items-center gap-1.5">
           <Badge
             variant={item.state === 'missing' || item.state === 'partial' ? 'outline' : 'secondary'}
@@ -106,7 +118,7 @@ function Row({
           <Publication item={item} />
         </span>
       </td>
-      <td className="px-3 py-2 text-xs text-muted-foreground">
+      <td className={cn(CELL, 'text-right text-xs whitespace-nowrap text-muted-foreground')}>
         {item.updatedAt === null ? (
           '—'
         ) : (

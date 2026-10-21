@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 interface PageHeaderProps {
   /** The page's one `h1`. */
@@ -7,6 +7,11 @@ interface PageHeaderProps {
   description?: ReactNode
   /** The page's actions, the primary one last. */
   actions?: ReactNode
+  /**
+   * For a page that hands focus to its heading — the content index does, when
+   * the banner above it is dismissed and takes its button away.
+   */
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 /**
@@ -22,11 +27,20 @@ interface PageHeaderProps {
  * Nothing about spacing below: the page decides what follows the header, and
  * a gap from its own layout keeps one rule in one place.
  */
-export function PageHeader({ title, description, actions }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, headingRef }: PageHeaderProps) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {/* Focusable by script on every page, never by Tab: where a page
+            hands focus after something above the heading goes away, the
+            heading is where somebody picks up from. */}
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          {title}
+        </h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
