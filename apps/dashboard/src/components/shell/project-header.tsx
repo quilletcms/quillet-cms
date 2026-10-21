@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { QuilletMark } from '@/components/brand/logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { AccountMenu } from './account-menu'
 import { EnvMenuGroup, EnvSwitcher } from './env-switcher'
 import { ProjectSwitcher } from './project-switcher'
+import { QuickOpen } from './quick-open'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -41,12 +43,16 @@ function Divider({ className }: { className?: string }) {
  * The mark is the way home. Visually just the mark, named "All projects" for
  * whoever cannot see it, because that is where it goes.
  *
- * Below 640 px the environment switcher leaves the header for the top of the
- * account menu, and the project's name is what gives way (spec §3.6). The theme
- * toggle stays (the same section's ruling): nothing else offers the theme, so
- * hiding it would take the choice away from a phone rather than move it.
+ * Below 640 px the environment switcher and quick open leave the header for
+ * the top of the account menu, and the project's name is what gives way (spec
+ * §3.6). Quick open's dialog is one, opened from either place, so whether it
+ * is open lives here, above both. The theme toggle stays (the same section's
+ * ruling): nothing else offers the theme, so hiding it would take the choice
+ * away from a phone rather than move it.
  */
 export function ProjectHeader({ project, environments, env }: ProjectHeaderProps) {
+  const [searching, setSearching] = useState(false)
+
   return (
     <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b bg-background px-4 sm:gap-3">
       <Link
@@ -64,9 +70,9 @@ export function ProjectHeader({ project, environments, env }: ProjectHeaderProps
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {/* QuickOpen (spec §3.1, item 4) goes here, first on the right. */}
+        <QuickOpen project={project} env={env} open={searching} onOpenChange={setSearching} />
         <ThemeToggle />
-        <AccountMenu>
+        <AccountMenu onSearch={() => setSearching(true)}>
           <EnvMenuGroup environments={environments} env={env} />
         </AccountMenu>
       </div>

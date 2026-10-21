@@ -1,0 +1,35 @@
+import type { ReactNode } from 'react'
+
+interface PageHeaderProps {
+  /** The page's one `h1`. */
+  title: string
+  /** One line of muted explanation under the title. */
+  description?: ReactNode
+  /** The page's actions, the primary one last. */
+  actions?: ReactNode
+}
+
+/**
+ * How every index page starts (spec §3.5): what the page is, one line on what
+ * it is for, and what can be done from it.
+ *
+ * The page names itself here rather than in a bar above it, because an index
+ * page has no actions that must stay in reach while it scrolls — those are the
+ * editor's and the builder's, and they get the page bar (§3.4). The actions
+ * sit on the right with the primary one last, where the eye ends the row, and
+ * wrap under the title when a narrow window has no room beside it.
+ *
+ * Nothing about spacing below: the page decides what follows the header, and
+ * a gap from its own layout keeps one rule in one place.
+ */
+export function PageHeader({ title, description, actions }: PageHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  )
+}

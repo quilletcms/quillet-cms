@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { LogOut, UserRound, X } from 'lucide-react'
+import { LogOut, Search, UserRound, X } from 'lucide-react'
 import { errorMessage } from '@/api/errors'
 import { useLogout, usePerson } from '@/api/hooks/auth'
 import { Button } from '@/components/ui/button'
@@ -24,7 +24,14 @@ import { initials } from '@/lib/initials'
  * switcher, today — drawn at the top of the menu below 640 px and hidden above
  * it, where the header shows it itself (spec §3.6). CSS rather than a media
  * query in script, so the two never disagree for a frame about which one is
- * there.
+ * there. `onSearch` is the other thing that moves, quick open, as an item
+ * above them.
+ *
+ * Quick open's dialog is opened once the menu has closed and handed focus back
+ * to its button, not from the item itself: a dialog remembers what was focused
+ * when it opened, to give focus back when it closes, and the item is gone by
+ * then — an Escape would leave the person on `<body>` rather than where they
+ * opened the menu from.
  *
  * Signing out keeps `SignOutButton`'s rules: only a success leaves for the
  * sign-in page, because a logout the server refused leaves the cookie alive,
@@ -43,11 +50,19 @@ import { initials } from '@/lib/initials'
  * `aria-hidden` over the whole page behind it, focusable controls and all,
  * which axe reports as `aria-hidden-focus`.
  */
-export function AccountMenu({ children }: { children?: ReactNode }) {
+export function AccountMenu({
+  children,
+  onSearch,
+}: {
+  children?: ReactNode
+  /** Opens quick open; drawn as an item below 640 px only (spec §3.6). */
+  onSearch?: () => void
+}) {
   const me = usePerson()
   const navigate = useNavigate()
   const logout = useLogout()
   const trigger = useRef<HTMLButtonElement>(null)
+  const searchOnClose = useRef(false)
 
   return (
     <div className="relative">
@@ -68,9 +83,25 @@ export function AccountMenu({ children }: { children?: ReactNode }) {
             <span aria-hidden="true">{initials(me?.name || me?.email || '')}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
-          {children ? (
+        <DropdownMenuContent
+          align="end"
+          className="w-64"
+          onCloseAutoFocus={() => {
+            // Before Radix puts focus back on the button, so the dialog that
+            // opens next finds it there.
+            if (!searchOnClose.current) return
+            searchOnClose.current = false
+            onSearch?.()
+          }}
+        >
+          {children || onSearch ? (
             <div className="sm:hidden">
+              {onSearch ? (
+                <DropdownMenuItem onSelect={() => (searchOnClose.current = true)}>
+                  <Search aria-hidden="true" />
+                  Search content
+                </DropdownMenuItem>
+              ) : null}
               {children}
               <DropdownMenuSeparator />
             </div>
