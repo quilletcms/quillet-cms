@@ -5,6 +5,7 @@ import {
   createProject,
   expect,
   expectPublished,
+  expectStatus,
   fieldRow,
   openComponent,
   pathIs,
@@ -866,7 +867,9 @@ test('Versions says what changed and restores an old body as a new draft', async
     .getByRole('button', { name: 'Restore as new draft' })
     .click()
   await expect(sheet).toBeHidden()
-  await expect(page.getByText('v4', { exact: true })).toBeVisible()
+  // Never published, so the bar's pill says Draft, and its tooltip the
+  // version the restore made (dashboard redesign §5.5).
+  await expectStatus(page, 'Draft', 'Version 4')
   // The old body is a *version*, not a rewind: the history says where it came
   // from, and v3 is still there above it.
   await page.getByRole('button', { name: 'Versions' }).click()

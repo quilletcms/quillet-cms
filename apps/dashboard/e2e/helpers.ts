@@ -733,12 +733,25 @@ export async function addBlock(page: Page, kind: string): Promise<Locator> {
  * does not sit over whatever the test does next.
  */
 export async function expectPublished(page: Page, version?: number): Promise<void> {
-  const word = page.getByText('Published', { exact: true })
+  await expectStatus(page, 'Published', version === undefined ? undefined : `Version ${version}`)
+}
+
+/**
+ * The same pill, for any of its three words — the editor's and the builder's
+ * (dashboard redesign §5.3, §5.5) — and, when given, what its tooltip says:
+ * `Version 4`, or `Version 4 · version 3 is published` once it has changed.
+ */
+export async function expectStatus(
+  page: Page,
+  status: 'Draft' | 'Published' | 'Changed since published',
+  tooltip?: string,
+): Promise<void> {
+  const word = page.getByText(status, { exact: true })
   await expect(word).toBeVisible()
-  if (version === undefined) return
+  if (tooltip === undefined) return
   const pill = page.locator('[tabindex="0"]', { has: word })
   await pill.focus()
-  await expect(page.getByRole('tooltip')).toHaveText(`Version ${version}`)
+  await expect(page.getByRole('tooltip')).toHaveText(tooltip)
   await pill.blur()
 }
 
