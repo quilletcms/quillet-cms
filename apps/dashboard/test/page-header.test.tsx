@@ -33,4 +33,26 @@ describe('PageHeader', () => {
     expect(container.querySelectorAll('p')).toHaveLength(0)
     expect(container.firstElementChild?.children).toHaveLength(1)
   })
+
+  // The mockups keep the actions on the right however long the explanation
+  // runs (spec §3.5): from 640 px the row never wraps, the text gives way and
+  // the actions do not; on a phone the row may wrap them under the title.
+  it('keeps the actions beside a long explanation from 640 px, and wraps them only on a phone', () => {
+    render(
+      <PageHeader
+        title="Keys"
+        description={'A long explanation. '.repeat(12)}
+        actions={<button type="button">New key</button>}
+      />,
+    )
+    const heading = screen.getByRole('heading', { level: 1, name: 'Keys' })
+    const text = heading.parentElement!
+    const row = text.parentElement!
+    const actions = screen.getByRole('button', { name: 'New key' }).parentElement!
+    expect(row).toHaveClass('flex', 'flex-wrap', 'sm:flex-nowrap')
+    expect(text).toHaveClass('min-w-0')
+    expect(text).not.toHaveClass('shrink-0')
+    expect(actions).toHaveClass('shrink-0')
+    expect(actions.parentElement).toBe(row)
+  })
 })

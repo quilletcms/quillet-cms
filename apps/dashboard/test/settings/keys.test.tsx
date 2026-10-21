@@ -131,7 +131,8 @@ describe('/settings/keys', () => {
     // "Every environment" for a key that has none.
     await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
     const row = await screen.findByRole('row', { name: /CI main/ })
-    expect(within(row).getByText('main')).toBeInTheDocument()
+    // By the name the switcher gives it, not by its key.
+    expect(within(row).getByText('Main')).toBeInTheDocument()
   })
 
   it('tells a deleted environment apart from no environment at all', async () => {

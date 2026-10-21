@@ -156,7 +156,7 @@ function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
                 <tr key={member.userId}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{member.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p data-testid="stacked" className="text-xs text-muted-foreground">
                       <span className="break-all">{member.email}</span>
                       <span className="sm:hidden"> · {member.role}</span>
                     </p>
@@ -199,7 +199,7 @@ function RemoveMember({ slug, member }: { slug: string; member: MemberView }) {
         <Button
           variant="ghost"
           size="sm"
-          className="text-destructive"
+          className="text-destructive hover:text-destructive"
           aria-label={`Remove ${member.name}`}
         >
           Remove

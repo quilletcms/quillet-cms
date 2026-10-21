@@ -25,8 +25,10 @@ interface PageHeaderProps {
  * The page names itself here rather than in a bar above it, because an index
  * page has no actions that must stay in reach while it scrolls — those are the
  * editor's and the builder's, and they get the page bar (§3.4). The actions
- * sit on the right with the primary one last, where the eye ends the row, and
- * wrap under the title when a narrow window has no room beside it.
+ * sit on the right with the primary one last, where the eye ends the row.
+ * From 640 px they keep their place however long the explanation is: the row
+ * does not wrap, the text column shrinks and wraps its own lines, and the
+ * actions do not shrink. Only on a phone do they drop under the title.
  *
  * Nothing about spacing below: the page decides what follows the header, and
  * a gap from its own layout keeps one rule in one place.
@@ -39,7 +41,7 @@ export function PageHeader({
   headingRef,
 }: PageHeaderProps) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="flex flex-wrap items-end justify-between gap-4 sm:flex-nowrap">
       <div className="min-w-0">
         <h1
           ref={headingRef}
@@ -50,7 +52,7 @@ export function PageHeader({
         </h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   )
 }

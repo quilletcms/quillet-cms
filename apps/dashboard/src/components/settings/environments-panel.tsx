@@ -148,23 +148,32 @@ export function EnvironmentsPanel({
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Website preview
                 </th>
-                <th scope="col" className="px-4 py-2.5">
-                  <span className="sr-only">Actions</span>
-                </th>
+                {/* Only for somebody who has something to do on a row, as on
+                    Members: otherwise a column of empty cells. */}
+                {canManage ? (
+                  <th scope="col" className="px-4 py-2.5">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody className="divide-y">
               {environments.data.map((environment) => (
                 <tr key={environment.id}>
                   {/* The name, with the default marked beside it; then the key
-                      as the row's one muted line, which is all a phone keeps
-                      (spec §3.6). */}
+                      as the row's muted line, which on a phone also carries
+                      the preview URL the hidden column holds (spec §3.6). */}
                   <td className="px-4 py-3">
                     <p className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{environment.name}</span>
                       {environment.isDefault ? <Badge variant="secondary">Default</Badge> : null}
                     </p>
-                    <p className="font-mono text-xs text-muted-foreground">{environment.key}</p>
+                    <p data-testid="stacked" className="text-xs break-all text-muted-foreground">
+                      <span className="font-mono">{environment.key}</span>
+                      <span className="sm:hidden">
+                        {` · ${environment.previewUrl ?? 'No website preview'}`}
+                      </span>
+                    </p>
                     {clonedFrom[environment.key] ? (
                       <p className="text-xs text-muted-foreground">
                         {copy.clone.clonedFrom(clonedFrom[environment.key])}
@@ -185,33 +194,31 @@ export function EnvironmentsPanel({
                       <span className="text-muted-foreground">Not set</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {canManage ? (
-                        <>
-                          <CloneDialog
-                            slug={slug}
-                            environment={environment}
-                            onCloned={(key, from) =>
-                              setClonedFrom((previous) => ({ ...previous, [key]: from }))
-                            }
-                          />
-                          <EnvironmentDialog slug={slug} environment={environment} />
-                        </>
-                      ) : null}
-                      {/* Every environment but the default one: Delete is the
-                          only thing forbidden on it. */}
-                      {canManage && !environment.isDefault ? (
-                        <DeleteEnvironment
+                  {canManage ? (
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <CloneDialog
                           slug={slug}
                           environment={environment}
-                          current={environment.key === currentEnv}
-                          defaultEnv={defaultEnv}
-                          onGone={() => addEnvironment.current?.focus()}
+                          onCloned={(key, from) =>
+                            setClonedFrom((previous) => ({ ...previous, [key]: from }))
+                          }
                         />
-                      ) : null}
-                    </div>
-                  </td>
+                        <EnvironmentDialog slug={slug} environment={environment} />
+                        {/* Every environment but the default one: Delete is the
+                            only thing forbidden on it. */}
+                        {environment.isDefault ? null : (
+                          <DeleteEnvironment
+                            slug={slug}
+                            environment={environment}
+                            current={environment.key === currentEnv}
+                            defaultEnv={defaultEnv}
+                            onGone={() => addEnvironment.current?.focus()}
+                          />
+                        )}
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -417,7 +424,7 @@ function DeleteEnvironment({
         <Button
           variant="ghost"
           size="sm"
-          className="text-destructive"
+          className="text-destructive hover:text-destructive"
           aria-label={`Delete ${environment.name}`}
         >
           Delete

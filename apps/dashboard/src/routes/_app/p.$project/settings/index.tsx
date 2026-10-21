@@ -92,10 +92,13 @@ function ProjectSettings() {
  * The page around whichever of those it is: the header, ruled off from the
  * rows the way the mockup has it, then either the rows themselves or a state
  * standing in for them. The rows bring their own spacing; a state does not.
+ *
+ * No width of its own: every settings page shares the layout's, so the header
+ * stays put when somebody moves between the sections (§5.7's ruling).
  */
 function ProjectPage({ state, children }: { state?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col">
+    <div className="flex flex-col">
       <div className="border-b pb-6">
         <PageHeader
           title="Project"

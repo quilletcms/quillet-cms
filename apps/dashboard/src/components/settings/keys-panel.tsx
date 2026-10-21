@@ -75,8 +75,10 @@ export function KeysPanel({ slug, environments, role }: KeysPanelProps) {
 
 /**
  * A cell only a wide window draws. Below 640 px the row is stacked instead —
- * the name and key id, then the kind, the environment and the last use on one
- * muted line (spec §3.6), which the name cell carries itself.
+ * the name and key id, then the kind, the scopes, the environment and the
+ * last use on one muted line (spec §3.6), which the name cell carries itself.
+ * Created stays a wide window's: on a phone the last use is the date that
+ * answers "is this key still in use?".
  */
 const WIDE = 'hidden px-4 py-3 sm:table-cell'
 
@@ -153,7 +155,7 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
             </thead>
             <tbody className="divide-y">
               {keys.data.map((key) => (
-                <KeyRow key={key.id} slug={slug} apiKey={key} />
+                <KeyRow key={key.id} slug={slug} apiKey={key} environments={environments} />
               ))}
             </tbody>
           </table>
@@ -164,14 +166,6 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
 }
 
 /**
- * One key.
- *
- * The revoke button carries the key's name in its accessible name — "Revoke CI"
- * — because a column of identical "Revoke" buttons is a column nobody reading
- * with a screen reader can tell apart, and this is the one irreversible action
- * on the screen.
- */
-/**
  * What this key can reach, in the person's terms.
  *
  * `env: null` is two different keys and the column must not fold them into
@@ -180,13 +174,34 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
  * nothing. `envDeleted` is what the API sends to tell them apart, and this is
  * the screen somebody reads to answer "what could this credential reach?" —
  * the one place a guess is worse than no answer.
+ *
+ * A bound key is named by its environment's display name, as the switcher and
+ * Promote name it, and by its key only if the project's list has no such
+ * environment.
  */
-function scopeOf(apiKey: KeyView): string {
+function scopeOf(apiKey: KeyView, environments: EnvironmentView[]): string {
   if (apiKey.envDeleted) return 'Environment deleted'
-  return apiKey.env ?? 'Every environment'
+  if (apiKey.env === null) return 'Every environment'
+  return environments.find((environment) => environment.key === apiKey.env)?.name ?? apiKey.env
 }
 
-function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
+/**
+ * One key.
+ *
+ * The revoke button carries the key's name in its accessible name — "Revoke CI"
+ * — because a column of identical "Revoke" buttons is a column nobody reading
+ * with a screen reader can tell apart, and this is the one irreversible action
+ * on the screen.
+ */
+function KeyRow({
+  slug,
+  apiKey,
+  environments,
+}: {
+  slug: string
+  apiKey: KeyView
+  environments: EnvironmentView[]
+}) {
   const revoke = useRevokeKey(slug)
   const [failure, setFailure] = useState<string | null>(null)
   const revoked = apiKey.revokedAt !== null
@@ -210,7 +225,8 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
         <p data-testid="stacked" className="mt-0.5 text-xs text-muted-foreground sm:hidden">
           {[
             apiKey.kind,
-            scopeOf(apiKey),
+            apiKey.scopes.join(', '),
+            scopeOf(apiKey, environments),
             apiKey.lastUsedAt ? `used ${relativeTime(apiKey.lastUsedAt)}` : 'never used',
           ].join(' · ')}
         </p>
@@ -219,7 +235,7 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
         <Badge variant="secondary">{apiKey.kind}</Badge>
       </td>
       <td className={cn(WIDE, 'font-mono text-xs')}>{apiKey.scopes.join(', ')}</td>
-      <td className={WIDE}>{scopeOf(apiKey)}</td>
+      <td className={WIDE}>{scopeOf(apiKey, environments)}</td>
       <td className={cn(WIDE, 'whitespace-nowrap')}>{lastUsed}</td>
       <td className={cn(WIDE, 'whitespace-nowrap')}>
         <time dateTime={apiKey.createdAt} title={apiKey.createdAt}>
@@ -245,7 +261,7 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-destructive"
+                className="text-destructive hover:text-destructive"
                 aria-label={`Revoke ${apiKey.name}`}
               >
                 Revoke
