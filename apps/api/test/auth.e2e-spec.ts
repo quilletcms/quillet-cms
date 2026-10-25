@@ -246,9 +246,9 @@ describe('auth with registration closed', () => {
     await ctx?.close()
   })
 
-  it('answers 403 before it looks at the body', async () => {
-    const res = await http().post('/api/v1/auth/register').send({ nonsense: true }).expect(403)
-    expect(res.body).toEqual({ error: 'forbidden', message: 'Registration is closed.' })
+  it('answers 404 before it looks at the body', async () => {
+    const res = await http().post('/api/v1/auth/register').send({ nonsense: true }).expect(404)
+    expect(res.body).toEqual({ error: 'not_found', message: 'Registration is closed.' })
   })
 
   it('reports it on options', async () => {

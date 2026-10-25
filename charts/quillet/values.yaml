@@ -99,8 +99,8 @@ config:
   # Sign-in and registration attempts per address per window.
   authRateLimit: 10
   authRateLimitWindowMs: 60000
-  # Whether the password sign-up form is open: open or closed. Closed turns the
-  # route off for everyone; a provider below still creates accounts for members.
+  # Whether sign-up is open: open or closed. Closed turns the register route and
+  # page off (404), and a provider below no longer creates accounts either.
   authRegistration: open
   # Delivery reads per key per window.
   deliveryRateLimit: 600

@@ -106,17 +106,19 @@ export class AuthController {
     summary: 'Create an account',
     description:
       'Rate limited per address. Registering does not sign you in: call `login` next. ' +
-      'Answers 403 while `AUTH_REGISTRATION=closed`.',
+      'Answers 404 while `AUTH_REGISTRATION=closed`, as if the route did not exist.',
     auth: [],
     body: registerSchema,
     status: 201,
     response: view('UserView'),
     responseDescription: 'The account that was created.',
-    errors: ['forbidden', 'validation', 'rateLimited', 'unavailable'],
+    errors: ['notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async register(@Body() body: unknown) {
     // Before the body is looked at: nothing about a closed door is negotiable.
-    if (this.auth.registrationClosed) throw new ForbiddenException(REGISTRATION_CLOSED)
+    // 404 rather than 403, like a provider that is off: a closed instance does
+    // not have a sign-up route, and should not say that it would if asked nicely.
+    if (this.auth.registrationClosed) throw new NotFoundException(REGISTRATION_CLOSED)
     const parsed = registerSchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the account.')
@@ -229,8 +231,8 @@ export class AuthController {
       'Where GitHub sends the browser back. Checks the state, exchanges the code, reads the ' +
       'verified email and the organisation memberships, and either sets the session cookie and ' +
       'redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. ' +
-      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and ' +
-      '`oauth_failed`.',
+      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, ' +
+      '`oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.',
     auth: [],
     query: callbackSchema,
     status: 302,
@@ -271,8 +273,8 @@ export class AuthController {
       'Where Google sends the browser back. Checks the state, exchanges the code, reads the ' +
       'verified email and the Workspace domain, and either sets the session cookie and ' +
       'redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. ' +
-      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and ' +
-      '`oauth_failed`.',
+      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, ' +
+      '`oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.',
     auth: [],
     query: callbackSchema,
     status: 302,

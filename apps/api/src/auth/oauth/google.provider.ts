@@ -26,8 +26,8 @@ const SCOPE = 'openid email profile'
  * no list of domains can ever name it. The address must still be verified:
  * `identity` drops an unverified one, and the sign-in refuses an identity with
  * no email before it looks at membership. Like any provider sign-in, it creates
- * an account on first use whether or not registration is closed, so on a
- * public instance this is open registration through Google.
+ * an account on first use while registration is open, so on a public instance
+ * this is open registration through Google; closing registration closes it.
  */
 export const ANY_GOOGLE_ACCOUNT = '*'
 

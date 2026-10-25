@@ -2444,10 +2444,10 @@ put its id and secret in the environment, and name who may sign in — GitHub
 organisations, or Google Workspace domains. There is no organisation-level
 credential: at sign-in the person authorises the client, the provider hands
 back a token that is _theirs_, and Quillet reads their memberships with it. A
-member gets an account on first sign-in, whether or not registration is closed,
-because the list is the allow-list. Anyone not on it is refused, even with an
-existing account. Membership is checked on every sign-in, so leaving the
-organisation ends it.
+member gets an account on first sign-in while registration is open; once it is
+closed, a member who has no account yet is refused too. Anyone not on the list
+is refused, even with an existing account. Membership is checked on every
+sign-in, so leaving the organisation ends it.
 
 **GitHub.** Settings → Developer settings → OAuth Apps → New. Callback URL
 `<BASE_URL>/api/v1/auth/github/callback`. Set `AUTH_GITHUB=on`,
@@ -2466,14 +2466,18 @@ external: the domain check is Quillet's own, against the account's hosted
 domain, so a personal Gmail account is refused whatever its address. To admit
 any Google account instead, personal ones included, set
 `AUTH_GOOGLE_ALLOWED_DOMAINS=*`: anybody with a verified Google address can then
-sign in, and gets an account on first use whether or not registration is closed.
-On a public instance that is open registration through Google.
+sign in, and gets an account on first use while registration is open. On a
+public instance that is open registration through Google; closing registration
+closes it.
 
 **Closing registration.** `AUTH_REGISTRATION=closed` makes
-`POST /api/v1/auth/register` answer 403 and hides the form. Everyone who
-already has an account keeps it, password included. With a provider on and a
-real list, that is the configuration for a team: strangers cannot register, and
-only members can get in.
+`POST /api/v1/auth/register` answer 404, as if the route did not exist, and
+the dashboard's `/register` page is "Page not found" too. No route creates an
+account while it is closed: a provider sign-in with no matching account is
+refused as well, and only signs in, and links, accounts that already exist.
+Everyone who already has an account keeps it, password included. With a
+provider on and a real list, that is the configuration for a team: strangers
+cannot register, and only members who already have an account can get in.
 
 **Locally, through Vite.** `npm run dev` serves the dashboard on 5173 and the
 provider sends the browser back to `BASE_URL`, so set
@@ -2565,7 +2569,7 @@ three variables are read only while the switch is `on` — so
 
 | Variable                      | Default | What it does                                                                                                                                                                                                            |
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTH_REGISTRATION`           | `open`  | `closed` turns the password sign-up form off for everyone; existing accounts keep working, and a provider below still creates one for a member.                                                                         |
+| `AUTH_REGISTRATION`           | `open`  | `closed` turns sign-up off everywhere: the form, the route, and a provider's first sign-in. Existing accounts keep working, and a provider still signs them in.                                                         |
 | `AUTH_GITHUB`                 | `off`   | Sign in with GitHub, `on` or `off`.                                                                                                                                                                                     |
 | `AUTH_GITHUB_CLIENT_ID`       | —       | The OAuth App's client id. Read only under `on`.                                                                                                                                                                        |
 | `AUTH_GITHUB_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                                                                           |
@@ -3084,14 +3088,16 @@ change in behaviour — they were true before and undocumented.
 - `GET /api/v1/auth/options` (`auth.options`) is new, public and cheap:
   `{ registration: "open" | "closed", github: boolean, google: boolean }`. The
   dashboard draws the sign-in page from it.
-- `POST /api/v1/auth/register` answers `403 forbidden` with
+- `POST /api/v1/auth/register` answers `404 not_found` with
   `Registration is closed.` while `AUTH_REGISTRATION=closed`, before reading
-  the body.
+  the body (403 until 1.1.1).
 - `GET /api/v1/auth/github`, `/github/callback`, `/google` and
   `/google/callback` are new browser-navigation routes: each answers `302`,
   never JSON, and `404` while its provider is off. A refused callback lands on
   `/login?error=<code>&provider=<name>`; the codes are `oauth_state`,
-  `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.
+  `oauth_denied`, `oauth_no_email`, `oauth_not_member`, `oauth_no_account`
+  (since 1.1.1: no account yet while registration is closed) and
+  `oauth_failed`.
 - `UserView` is unchanged.
 
 ### What changed for clients in the personal-token work

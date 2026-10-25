@@ -64,6 +64,8 @@ export const copy = {
         return name === 'Google'
           ? `${account} is not in a domain that is allowed to sign in here.`
           : `${account} is not in an organisation that is allowed to sign in here.`
+      case 'oauth_no_account':
+        return `There is no account here for ${name ? `your ${name} address` : 'your address'}, and registration is closed.`
       default:
         return `${who} did not complete. Try again in a moment.`
     }
