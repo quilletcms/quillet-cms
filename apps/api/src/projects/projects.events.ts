@@ -26,3 +26,17 @@ export type ProjectLocalesChangedEvent = {
   projectId: string
   envIds: string[]
 }
+
+/**
+ * The name of the event a project's deletion raises, once committed.
+ *
+ * What the database held went in the deletion's own transaction; this is for
+ * what lives outside it — the asset files under the project's prefix, and the
+ * caches — and a listener that misspelled it would leave those behind silently.
+ */
+export const PROJECT_DELETED = 'project.deleted'
+
+/** A project that has been removed with everything in it. Ids as strings, like every event here. */
+export type ProjectDeletedEvent = {
+  projectId: string
+}

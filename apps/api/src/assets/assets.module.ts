@@ -19,6 +19,7 @@ import { AssetFoldersService } from './folders/asset-folders.service'
 import { AssetFolder, AssetFolderSchema } from './folders/schemas/asset-folder.schema'
 import { Asset, AssetSchema, type AssetDocument } from './schemas/asset.schema'
 import { ASSET_STORE, type AssetStore } from './store/asset-store'
+import { ProjectFilesListener } from './project-files.listener'
 import { assetStoreProvider } from './store/store.provider'
 import { AssetUploadRateLimitGuard } from './upload-rate-limit.guard'
 import { VariantsService } from './variants.service'
@@ -62,6 +63,7 @@ import { VariantsService } from './variants.service'
     AssetSigner,
     AssetUploadRateLimitGuard,
     VariantsService,
+    ProjectFilesListener,
   ],
   exports: [
     ASSET_STORE,

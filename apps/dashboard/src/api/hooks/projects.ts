@@ -72,6 +72,25 @@ export function useUpdateProject(slug: string) {
 }
 
 /**
+ * Deletes a project with everything in it.
+ *
+ * Its cache entry goes with it and the listing is refetched, so the projects
+ * screen the caller moves to never draws the row that was just removed.
+ */
+export function useDeleteProject(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await api.DELETE('/api/v1/projects/{project}', { params: { path: { project: slug } } })
+    },
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: qk.project(slug) })
+      await queryClient.invalidateQueries({ queryKey: qk.projects() })
+    },
+  })
+}
+
+/**
  * Stops one of the project's old slugs answering for it, and frees it.
  *
  * The answer is the project as it now stands, cached like an update's.

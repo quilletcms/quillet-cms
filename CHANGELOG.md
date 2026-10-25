@@ -9,8 +9,8 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [1.1.1] - 2026-10-25
 
-Renamable project slugs, the running version in the dashboard, and the environment switcher
-back in the header on a phone.
+Renamable and deletable projects, the running version in the dashboard, and the environment
+switcher back in the header on a phone.
 
 ### Added
 
@@ -20,6 +20,10 @@ back in the header on a phone.
   take it. Settings › Project lists the old slugs under **Old slugs**, where removing one
   (`DELETE /api/v1/projects/{slug}/previous-slugs/{old}`) makes those URLs answer 404 and frees
   the slug. `ProjectView` gains `previousSlugs`.
+- A project can be deleted by its owner, in Settings › Project after typing its name, or with
+  `DELETE /api/v1/projects/{slug}`. Everything in it goes: environments, documents and
+  versions, assets and their files, keys, webhooks, imports, search entries and members. Its
+  slug and old slugs are free again.
 - The dashboard says which build of Quillet is running, at the bottom of the account menu:
   the version a release tags the image with and, when the image recorded it, the commit.
   `GET /api/v1/about` answers the same for a session or a CLI key. A new `BUILD_REVISION`

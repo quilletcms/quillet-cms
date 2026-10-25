@@ -201,6 +201,13 @@ it. **Old slugs** in the same screen (or
 `DELETE /api/v1/projects/guide/previous-slugs/handbook`) removes one, after which
 those URLs answer 404 and the slug is free again.
 
+**Delete project**, the last row of **Settings › Project** (owners only), removes
+the project with everything in it once its name is typed into the confirmation:
+environments, documents and versions, assets and their files, keys, webhooks,
+imports, search entries and members. It cannot be undone. Every URL under the
+slug and its old slugs answers 404 afterwards, and the slugs are free again. The
+API route is `DELETE /api/v1/projects/{slug}`, which answers 204.
+
 Name them yourself with `environments`, a list of `{ key, name? }`, and say
 which one is the default with `defaultEnvironment`:
 

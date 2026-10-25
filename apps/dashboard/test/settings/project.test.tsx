@@ -130,6 +130,30 @@ describe('/settings (the project itself)', () => {
     )
   })
 
+  it('deletes the project once its name is typed, and goes back to the projects', async () => {
+    const { router } = await renderRoute('/p/acme/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete project…' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this project?' })
+    expect(dialog).toHaveTextContent(copy.deleteProject)
+    const confirm = within(dialog).getByRole('button', { name: 'Delete project' })
+    expect(confirm).toBeDisabled()
+
+    // The name, exactly as the header shows it: the slug is not the name.
+    const typed = within(dialog).getByLabelText('Type Acme to confirm')
+    await userEvent.type(typed, 'acme')
+    expect(confirm).toBeDisabled()
+    await userEvent.clear(typed)
+    await userEvent.type(typed, 'Acm')
+    expect(confirm).toBeDisabled()
+    await userEvent.type(typed, 'e')
+    expect(confirm).toBeEnabled()
+    await userEvent.click(confirm)
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(state.projects.map((project) => project.slug)).not.toContain('acme')
+  })
+
   it('lists no old slugs while the project has none', async () => {
     await renderRoute('/p/acme/settings')
     await screen.findByLabelText('Slug')
@@ -436,5 +460,7 @@ describe('/settings (the project itself)', () => {
       await screen.findByRole('heading', { name: 'Only an owner can change this' }),
     ).toBeInTheDocument()
     expect(screen.queryByLabelText('Name')).toBeNull()
+    // Deleting is an owner's call too.
+    expect(screen.queryByRole('button', { name: 'Delete project…' })).toBeNull()
   })
 })
