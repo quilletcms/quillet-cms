@@ -17,6 +17,7 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'tr
  * list moving is a released client that stops working.
  */
 const ROUTES = [
+  '/api/v1/about',
   '/api/v1/auth/github',
   '/api/v1/auth/github/callback',
   '/api/v1/auth/google',

@@ -1,11 +1,6 @@
 import { useId } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from '@/components/ui/dropdown-menu'
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -36,9 +31,9 @@ interface EnvSwitcherProps {
  * this works from every page under the project. Naming a `from` would pin it to
  * the shell route and switch to `/p/acme`.
  *
- * A hook rather than inside one component, because the switch has two faces —
- * the header's select and, on a phone, a group at the top of the account menu
- * (spec §3.6) — and they must not disagree about what switching does.
+ * A hook of its own rather than a line in the component, so a second face of
+ * the switch — the account menu carried one on a phone until §3.6 was amended
+ * — cannot disagree with the header about what switching does.
  */
 function useSwitchEnvironment() {
   const navigate = useNavigate()
@@ -57,6 +52,14 @@ function useSwitchEnvironment() {
  * and a slash, the way a path reads, and that position is what says it — but a
  * screen reader does not see the slash, so the word stays in the markup and the
  * combobox keeps its name, "Environment".
+ *
+ * At every width (spec §3.6 as amended). On a phone the trigger is capped
+ * narrower, and past the cap the name inside it truncates — the span is what
+ * carries `truncate`, because the trigger lays its value out as a flex row and
+ * a flex container's own text never gets an ellipsis. Under the cap it holds
+ * its width (`shrink-0`, in the header): the environment is the half of the
+ * path a person on a phone is here to read, and the project's name, which its
+ * tile still identifies, is what gives way.
  */
 export function EnvSwitcher({ environments, env }: EnvSwitcherProps) {
   const switchTo = useSwitchEnvironment()
@@ -68,8 +71,10 @@ export function EnvSwitcher({ environments, env }: EnvSwitcherProps) {
         Environment
       </label>
       <Select value={env.key} onValueChange={switchTo}>
-        <SelectTrigger id={id} size="sm" className="max-w-48">
-          <SelectValue />
+        <SelectTrigger id={id} size="sm" className="max-w-32 sm:max-w-48">
+          <SelectValue>
+            <span className="truncate">{env.name}</span>
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {environments.map((environment) => (
@@ -80,33 +85,5 @@ export function EnvSwitcher({ environments, env }: EnvSwitcherProps) {
         </SelectContent>
       </Select>
     </div>
-  )
-}
-
-/**
- * The same switch as menu items, for the top of the account menu on a phone,
- * where the header has no room for the select (spec §3.6).
- *
- * Radio items rather than the select nested in the menu: a menu may hold only
- * items, groups and separators, and a combobox inside one would be a second
- * widget fighting the menu for the same arrow keys. As radios the environments
- * are part of the menu itself, reached like everything else in it, with the
- * current one checked. The group is named by its visible label.
- */
-export function EnvMenuGroup({ environments, env }: EnvSwitcherProps) {
-  const switchTo = useSwitchEnvironment()
-  const id = useId()
-
-  return (
-    <>
-      <DropdownMenuLabel id={id}>Environment</DropdownMenuLabel>
-      <DropdownMenuRadioGroup aria-labelledby={id} value={env.key} onValueChange={switchTo}>
-        {environments.map((environment) => (
-          <DropdownMenuRadioItem key={environment.id} value={environment.key}>
-            {environment.name}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    </>
   )
 }

@@ -1,7 +1,8 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { LogOut, Search, UserRound, X } from 'lucide-react'
 import { errorMessage } from '@/api/errors'
+import { buildLabel, useAbout } from '@/api/hooks/about'
 import { useLogout, usePerson } from '@/api/hooks/auth'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,13 +23,20 @@ import { BELOW_SM, useMediaQuery } from '@/lib/use-media-query'
  * and the way out (spec §3.1). The same menu on every signed-in page, inside a
  * project or outside one (`AppHeader`, §5.1).
  *
- * `children` is what the header has no room for on a phone — the environment
- * switcher, today — drawn at the top of the menu below 640 px, where the
- * header hides its own (spec §3.6). `onSearch` is the other thing that moves,
- * quick open, as an item above them. Rendered only below 640 px rather than
- * hidden with CSS above it: a hidden item is still an item, and typing a
- * letter in a wide window's menu landed on "Search content" or on an
- * environment nobody could see.
+ * `onSearch` is quick open, which the header has no room for on a phone: an
+ * item at the top of the menu below 640 px, where the header hides its own
+ * (spec §3.6). Rendered only below 640 px rather than hidden with CSS above
+ * it: a hidden item is still an item, and typing a letter in a wide window's
+ * menu landed on "Search content". The environment switcher used to move here
+ * too, and was taken back out (§3.6 as amended): a switch behind a menu named
+ * after the person was not where anybody on a phone looked for it.
+ *
+ * The last line says which build of Quillet this is — the version a release
+ * tags the image with and, when the image recorded it, the commit — for
+ * whoever is looking at a deployment and wondering what is running on it. A
+ * label rather than an item, because there is nothing to choose; and drawn
+ * only once the API has said, since a menu that guessed would be wrong exactly
+ * when the answer matters.
  *
  * Quick open's dialog is opened once the menu has closed and handed focus back
  * to its button, not from the item itself: a dialog remembers what was focused
@@ -58,14 +66,13 @@ import { BELOW_SM, useMediaQuery } from '@/lib/use-media-query'
  * which axe reports as `aria-hidden-focus`.
  */
 export function AccountMenu({
-  children,
   onSearch,
 }: {
-  children?: ReactNode
   /** Opens quick open; drawn as an item below 640 px only (spec §3.6). */
   onSearch?: () => void
 }) {
   const me = usePerson()
+  const about = useAbout()
   const navigate = useNavigate()
   const logout = useLogout()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -105,15 +112,12 @@ export function AccountMenu({
             onSearch?.()
           }}
         >
-          {phone && (children || onSearch) ? (
+          {phone && onSearch ? (
             <>
-              {onSearch ? (
-                <DropdownMenuItem onSelect={() => (searchOnClose.current = true)}>
-                  <Search aria-hidden="true" />
-                  Search content
-                </DropdownMenuItem>
-              ) : null}
-              {children}
+              <DropdownMenuItem onSelect={() => (searchOnClose.current = true)}>
+                <Search aria-hidden="true" />
+                Search content
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           ) : null}
@@ -141,6 +145,14 @@ export function AccountMenu({
             <LogOut aria-hidden="true" />
             {copy.signOut}
           </DropdownMenuItem>
+          {about.data ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="font-normal">
+                <span title={about.data.revision ?? undefined}>{buildLabel(about.data)}</span>
+              </DropdownMenuLabel>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       {logout.isError ? (

@@ -218,32 +218,78 @@ describe('the account menu', () => {
     expect(container).not.toHaveAttribute('aria-hidden')
   })
 
-  // Below 640 px the header has no room for the select, so the menu carries
-  // the environments at its top (spec §3.6).
-  it('carries the environments for a narrow window', async () => {
+  // Below 640 px the header keeps the environment switcher — the menu used
+  // to carry it instead, and nobody on a phone found it there (spec §3.6 as
+  // amended) — and the menu carries quick open alone, which the header has no
+  // room for.
+  it('leaves the environment in the header on a phone, and carries quick open', async () => {
     windowWidth(390)
     const { router } = await renderRoute('/p/acme/content')
-    const menu = await openAccount()
-    const group = within(menu).getByRole('group', { name: 'Environment' })
-    expect(within(group).getByRole('menuitemradio', { name: 'Main' })).toBeChecked()
-    await userEvent.click(within(group).getByRole('menuitemradio', { name: 'Staging' }))
+    const switcher = within(header()).getByRole('combobox', { name: 'Environment' })
+    expect(switcher).toHaveTextContent('Main')
+    await userEvent.click(switcher)
+    await userEvent.click(await screen.findByRole('option', { name: 'Staging' }))
     await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
     expect(router.state.location.pathname).toBe('/p/acme/content')
+
+    const menu = await openAccount()
+    expect(within(menu).queryByRole('group', { name: 'Environment', hidden: true })).toBeNull()
+    expect(within(menu).getByRole('menuitem', { name: 'Search content' })).toBeInTheDocument()
   })
 
-  // From 640 px the header shows both itself, and the menu's copies are not
-  // drawn at all — hidden with CSS, they were still items, and typeahead
-  // landed on "Search content" or an environment nobody could see.
+  // jsdom has no layout, so the classes are the assertion: the environment
+  // keeps its name up to a cap narrower than the desktop's, the name past it
+  // truncates, and it is the project's name that gives way at 390 px — the
+  // environment is the half of the path a person on a phone is here to read.
+  it('keeps the environment’s name on a phone, and truncates it past a cap', async () => {
+    await renderRoute('/p/acme/content')
+    const switcher = within(header()).getByRole('combobox', { name: 'Environment' })
+    expect(switcher).toHaveClass('max-w-32', 'sm:max-w-48')
+    expect(within(switcher).getByText('Main')).toHaveClass('truncate')
+    expect(switcher.parentElement!.parentElement).toHaveClass('shrink-0')
+  })
+
+  // From 640 px the header shows quick open itself, and the menu's copy is not
+  // drawn at all — hidden with CSS, it was still an item, and typeahead landed
+  // on "Search content" nobody could see.
   it('holds only the person from 640 px up', async () => {
     windowWidth(640)
     await renderRoute('/p/acme/content')
     const menu = await openAccount()
-    expect(within(menu).queryByRole('group', { name: 'Environment', hidden: true })).toBeNull()
     expect(within(menu).queryByText('Search content')).toBeNull()
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
     ).toEqual([copy.account, copy.signOut])
+  })
+
+  // Which build is running, for whoever is looking at a deployment and
+  // wondering: the version a release tags the image with, and the commit the
+  // way git abbreviates one, with the whole hash a hover away.
+  it('says which build of Quillet this is', async () => {
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    const line = await within(menu).findByText('Quillet 1.2.3 · 0123456')
+    expect(line).toHaveAttribute('title', fx.about.revision)
+    // A label, not an item: there is nothing to choose.
+    expect(within(menu).queryByRole('menuitem', { name: /Quillet 1\.2\.3/ })).toBeNull()
+  })
+
+  it('says the version alone when the build recorded no commit', async () => {
+    state.about = { version: '1.2.3', revision: null }
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    expect(await within(menu).findByText('Quillet 1.2.3')).not.toHaveAttribute('title')
+  })
+
+  // The line is a courtesy, not a condition: a menu that cannot say the
+  // version still signs the person out.
+  it('draws itself without the line when the API cannot say', async () => {
+    server.use(http.get('/api/v1/about', () => HttpResponse.json({}, { status: 503 })))
+    await renderRoute('/p/acme/content')
+    const menu = await openAccount()
+    expect(within(menu).getByRole('menuitem', { name: copy.signOut })).toBeInTheDocument()
+    expect(within(menu).queryByText(/^Quillet/)).toBeNull()
   })
 })

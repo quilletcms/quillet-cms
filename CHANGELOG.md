@@ -7,6 +7,24 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-10-25
+
+The running version in the dashboard, and the environment switcher back in the header on a phone.
+
+### Added
+
+- The dashboard says which build of Quillet is running, at the bottom of the account menu:
+  the version a release tags the image with and, when the image recorded it, the commit.
+  `GET /api/v1/about` answers the same for a session or a CLI key. A new `BUILD_REVISION`
+  variable carries the commit; the Docker image fills it from its `REVISION` build argument,
+  which the release workflow already passes.
+
+### Fixed
+
+- On a phone the environment switcher stays in the header instead of moving into the account
+  menu, where it could not be found; the project's and the environment's names truncate to
+  share the row. Quick open still moves into the menu below 640 px.
+
 ## [1.1.0] - 2026-10-21
 
 A redesigned dashboard, and a preview for every file in Media.
