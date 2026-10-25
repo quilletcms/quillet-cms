@@ -3,8 +3,8 @@
  *
  * Ordered as somebody meets them: sign in, make a project, invite people, add
  * environments and keys, write content, publish it, push it from a checkout,
- * read it back from the public API. `health` is last because it is for the
- * platform, not for a client.
+ * read it back from the public API. `about` and `health` are last because
+ * they are about the installation rather than its content.
  */
 export const TAGS = [
   {
@@ -51,6 +51,7 @@ export const TAGS = [
     description:
       'Telling another system when content changed: subscriptions, their secrets, and what happened to each delivery.',
   },
+  { name: 'about', description: 'Which build of Quillet an installation runs.' },
   { name: 'health', description: 'Liveness and readiness probes.' },
 ] as const
 

@@ -1,5 +1,6 @@
 import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import type { ZodType } from 'zod'
+import { aboutViewSchema } from '../about/views.schema'
 import {
   assetPageSchema,
   assetReferencesViewSchema,
@@ -116,6 +117,7 @@ import { namedComponents } from './zod-to-openapi'
  * through its parent.
  */
 export const RESPONSE_VIEWS = {
+  AboutView: aboutViewSchema,
   AssetPage: assetPageSchema,
   AssetReferenceUse: assetReferenceUseSchema,
   AssetReferencesView: assetReferencesViewSchema,

@@ -1,6 +1,67 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/about": {
+      "get": {
+        "description": "The package version this installation runs — the one a release tags the image with — and the commit it was built from, when the build recorded one in `BUILD_REVISION`. `revision` is `null` for a checkout running from source.",
+        "operationId": "about.get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The version and, when known, the revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Which build this is",
+        "tags": [
+          "about"
+        ]
+      }
+    },
     "/api/v1/auth/github": {
       "get": {
         "description": "Sets a short-lived state cookie and redirects the browser to GitHub. `redirect` is the dashboard path to land on afterwards; anything that is not a same-site path becomes `/`. 404 while `AUTH_GITHUB=off`.",
@@ -10347,7 +10408,7 @@
   "info": {
     "title": "Quillet CMS API",
     "description": "Two surfaces, one deployment.\n\n`/api/v1` is the management API: a person signs in and gets a session cookie, and a machine sends an API key over HTTP basic. Every write is validated field by field and refused with a 422 that names each offending input.\n\n`/d/v1` is the delivery API: published content only, one environment, read with a delivery key. Its answers carry an `ETag` and a `Cache-Control`, and a publish invalidates them.",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "contact": {}
   },
   "tags": [
@@ -10420,6 +10481,10 @@
       "description": "Telling another system when content changed: subscriptions, their secrets, and what happened to each delivery."
     },
     {
+      "name": "about",
+      "description": "Which build of Quillet an installation runs."
+    },
+    {
       "name": "health",
       "description": "Liveness and readiness probes."
     }
@@ -10440,6 +10505,24 @@
       }
     },
     "schemas": {
+      "AboutView": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "revision": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "revision"
+        ],
+        "additionalProperties": false,
+        "description": "Which build of Quillet this is: the package version a release tags the image with, and the commit it was built from when the build recorded one."
+      },
       "ApiError": {
         "type": "object",
         "properties": {

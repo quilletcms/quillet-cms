@@ -3,6 +3,7 @@ import type { components, paths } from '@/api/schema'
 type Schemas = components['schemas']
 
 export type UserView = Schemas['UserView']
+export type AboutView = Schemas['AboutView']
 export type ProjectView = Schemas['ProjectView']
 export type EnvironmentView = Schemas['EnvironmentView']
 export type LocaleView = Schemas['LocaleView']
@@ -383,6 +384,11 @@ export function schemaBindingOf(
  */
 export const fx = {
   user: { id: 'u1', email: 'igor@example.com', name: 'Igor' } satisfies UserView,
+  /** A build from a known commit: a version no release has, so a test cannot pass by accident. */
+  about: {
+    version: '1.2.3',
+    revision: '0123456789abcdef0123456789abcdef01234567',
+  } satisfies AboutView,
 
   /** A subset of the API's catalogue, in its order: enough to search, too many to scroll. */
   locales: [

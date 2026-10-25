@@ -45,9 +45,15 @@ RUN mkdir -p apps/api/node_modules
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM node:26-alpine AS runtime
 WORKDIR /app
+# The commit this image was built from, which the release workflow passes as
+# `REVISION=${{ github.sha }}`. Baked into the environment so `GET /api/v1/about`
+# can tell two `sha-` tagged images of one version apart; a build that passes
+# nothing reports no revision rather than a wrong one.
+ARG REVISION=
 ENV NODE_ENV=production \
     PORT=3000 \
-    DASHBOARD_DIST=/app/apps/dashboard/dist
+    DASHBOARD_DIST=/app/apps/dashboard/dist \
+    BUILD_REVISION=$REVISION
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=prod-deps --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
 COPY --chown=node:node package.json ./

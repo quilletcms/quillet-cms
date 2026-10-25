@@ -1,6 +1,7 @@
 import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common'
 import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
+import { AboutController } from './about/about.controller'
 import { ShutdownService } from './app/lifecycle'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
@@ -60,7 +61,9 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     // which a wildcard is registered is not a thing to leave to chance.
     DashboardModule,
   ],
-  controllers: [HealthController],
+  // The two routes about the installation itself rather than any project in
+  // it. `AboutController` needs `ActorGuard`, which `AuthModule` exports.
+  controllers: [HealthController, AboutController],
   // Registered here rather than in `main.ts` so the tests get the same error
   // contract the process does, without either copy drifting from the other.
   providers: [

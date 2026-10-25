@@ -150,6 +150,11 @@ const shape = z.object({
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   BASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  // The commit this build came from, for `GET /api/v1/about` to report beside
+  // the package version. The Docker image fills it from its `REVISION` build
+  // argument; a checkout running from source leaves it empty, which the
+  // config turns into "unknown" (`null`) rather than reporting an empty string.
+  BUILD_REVISION: z.string().trim().default(''),
   // How many proxies sit in front of us. Express counts back this many hops
   // through `X-Forwarded-For` to decide the client address, so per-address
   // rate limiting is only accurate once this matches the deployment. A hop
@@ -397,6 +402,8 @@ export type AppConfig = {
   sessionSecret: string
   baseUrl: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
+  /** The commit this build came from, or `null` when the build did not say. */
+  revision: string | null
   trustProxy: number
   authRateLimit: number
   authRateLimitWindowMs: number
@@ -531,6 +538,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     sessionSecret: v.SESSION_SECRET,
     baseUrl: v.BASE_URL,
     logLevel: v.LOG_LEVEL,
+    revision: v.BUILD_REVISION || null,
     trustProxy: v.TRUST_PROXY,
     authRateLimit: v.AUTH_RATE_LIMIT,
     authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,

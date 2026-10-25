@@ -1,5 +1,6 @@
 import type { AuthOptionsView } from '@/api/hooks/auth'
 import {
+  type AboutView,
   assetId,
   DEFAULT_LOCALE,
   deliveryId,
@@ -113,6 +114,8 @@ export type HandlerState = {
   accounts: UserView[]
   /** What `GET /auth/options` says the sign-in page may offer. */
   authOptions: AuthOptionsView
+  /** What `GET /about` says is running. */
+  about: AboutView
   /**
    * Each folder's `defaultSchema`, by the prefix it applies to.
    *
@@ -544,6 +547,7 @@ function seed(): HandlerState {
     // The plainest instance there is: password sign-up open, no provider
     // configured — so every provider test has to arrange the thing it is about.
     authOptions: { registration: 'open', github: false, google: false },
+    about: structuredClone(fx.about),
     // The map itself, not a copy: `fx.documentView` reads that object, and two
     // of them would let a test arrange a folder default the fixtures never see.
     folderDefaults,
