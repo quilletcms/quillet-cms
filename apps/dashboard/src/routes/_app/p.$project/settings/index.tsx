@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
 import { PageHeader } from '@/components/page-header'
+import { DeleteProject } from '@/components/settings/delete-project'
 import { PreviousSlugs } from '@/components/settings/previous-slugs'
 import { ProjectForm } from '@/components/settings/project-form'
 import { SearchPanel } from '@/components/settings/search-panel'
@@ -40,7 +41,8 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  * rows (dashboard redesign §5.7): General and Locales in one form with one
  * save bar, then Old slugs (only after a rename) and Search as rows of their
  * own, because each acts the moment it is confirmed and must not read as
- * something Save changes would send.
+ * something Save changes would send. Delete project is the last row, alone at
+ * the bottom where nobody reaches it on the way to anything else.
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
@@ -87,6 +89,7 @@ function ProjectSettings() {
       <ProjectForm project={project} />
       <PreviousSlugs project={project} />
       <SearchPanel project={project} />
+      <DeleteProject project={project} />
     </ProjectPage>
   )
 }

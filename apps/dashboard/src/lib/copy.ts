@@ -102,6 +102,8 @@ export const copy = {
   slugHelp: 'Used in every URL. After a change, the old slug keeps working until you remove it.',
   removeOldSlug:
     'Links that use it stop working: API and delivery URLs, pictures in content written with it, and any site or CLI still set up with it. Another project can then take it.',
+  deleteProject:
+    'This removes everything in it and cannot be undone: every environment, document and version, every asset and its files, its keys, webhooks and members. Every URL under its slug stops working.',
   previewUrlHelp:
     'Where the site turns a preview token into a page, such as https://www.example.com/api/preview.',
   /** Why Preview › **On website** is unavailable (spec §7). */

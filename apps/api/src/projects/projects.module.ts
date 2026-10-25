@@ -23,6 +23,7 @@ import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
 import { MembershipsService } from './memberships.service'
 import { ProjectsController } from './projects.controller'
+import { ProjectDeletionService } from './project-deletion.service'
 import { ProjectsService } from './projects.service'
 import { Membership, MembershipSchema, type MembershipDocument } from './schemas/membership.schema'
 import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.schema'
@@ -84,6 +85,7 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     MembershipsService,
     EnvironmentsService,
     EnvironmentDeletionService,
+    ProjectDeletionService,
     ProjectRoleGuard,
     // Declared here as well as in the three modules that own content routes:
     // Nest resolves a guard's dependencies in the module declaring the

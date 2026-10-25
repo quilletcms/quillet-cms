@@ -1089,6 +1089,14 @@ export const handlers: RequestHandler[] = [
     return HttpResponse.json(project && projectView(project))
   }),
 
+  http.delete('/api/v1/projects/:project', ({ params }) => {
+    const slug = String(params.project)
+    const denied = refuse(slug, 'owner')
+    if (denied) return denied
+    state.projects = state.projects.filter((project) => !answersTo(project, slug))
+    return new HttpResponse(null, { status: 204 })
+  }),
+
   http.delete('/api/v1/projects/:project/previous-slugs/:slug', ({ params }) => {
     const slug = String(params.project)
     const denied = refuse(slug, 'owner')

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Patch,
@@ -24,6 +25,7 @@ import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { environmentKey, environmentName } from '../environments/environment-key'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
+import { ProjectDeletionService } from './project-deletion.service'
 import { ProjectsService } from './projects.service'
 import { assertSearchSetting } from './search-setting'
 import { toProjectView, type ProjectLimits, type ProjectView } from './views'
@@ -148,6 +150,7 @@ const updateProjectSchema = z.object({
 export class ProjectsController {
   constructor(
     private readonly projects: ProjectsService,
+    private readonly deletion: ProjectDeletionService,
     private readonly config: ConfigService,
   ) {}
 
@@ -299,6 +302,31 @@ export class ProjectsController {
     // Only an owner reaches this route, and the guard loaded the membership
     // that says so.
     return toProjectView(project, req.membership?.role ?? null, this.limits)
+  }
+
+  @Delete(':project')
+  @UseGuards(ActorGuard, ProjectRoleGuard)
+  @RequireRole('owner')
+  @HttpCode(204)
+  @ApiRoute({
+    id: 'projects.delete',
+    summary: 'Delete a project',
+    description:
+      'Owners only, and not undoable. Removes the project with everything in it: its ' +
+      'environments, documents and versions, assets and their files, folders, API ' +
+      'keys, webhooks and their deliveries, imports, search entries, promotion records ' +
+      'and memberships. Every key of the project stops working, every URL under its ' +
+      'slug and its old slugs answers 404, and those slugs are free for any project ' +
+      'to take. The database rows go in one transaction; the asset files and cached ' +
+      'answers are removed right after it.',
+    auth: [SESSION_AUTH],
+    params: ['project'],
+    status: 204,
+    responseDescription: 'The project is gone.',
+    errors: ['forbidden', 'notFound'],
+  })
+  async remove(@Req() req: Request): Promise<void> {
+    await this.deletion.remove(projectOf(req))
   }
 
   @Delete(':project/previous-slugs/:slug')
