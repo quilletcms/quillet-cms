@@ -48,12 +48,16 @@ describe('/register', () => {
     expect(router.state.location.pathname).toBe('/register')
   })
 
-  it('sends the person to sign in when registration is closed', async () => {
+  it('is "Page not found" when registration is closed', async () => {
     state.me = null
     state.authOptions = { registration: 'closed', github: true, google: false }
     const { router } = await renderRoute('/register')
-    expect(router.state.location.pathname).toBe('/login')
-    expect(await screen.findByRole('link', { name: 'Continue with GitHub' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    // Not a redirect: the address stays, and there is no form and no sign-in.
+    expect(router.state.location.pathname).toBe('/register')
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Continue with GitHub' })).toBeNull()
+    expect(screen.getAllByRole('main')).toHaveLength(1)
   })
 
   it('still renders the form when the options call fails', async () => {
@@ -64,13 +68,13 @@ describe('/register', () => {
     expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument()
   })
 
-  it('shows the API 403 as a banner for a form that was open when it loaded', async () => {
+  it('shows the API 404 as a banner for a form that was open when it loaded', async () => {
     state.me = null
     server.use(
       http.post('/api/v1/auth/register', () =>
         HttpResponse.json(
-          { error: 'forbidden', message: 'Registration is closed.' },
-          { status: 403 },
+          { error: 'not_found', message: 'Registration is closed.' },
+          { status: 404 },
         ),
       ),
     )

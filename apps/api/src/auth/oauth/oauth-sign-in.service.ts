@@ -19,7 +19,12 @@ import { safeRedirect } from './safe-redirect'
 
 /** Why a sign-in was turned away; the dashboard knows each word. */
 export type Refusal =
-  'oauth_state' | 'oauth_denied' | 'oauth_no_email' | 'oauth_not_member' | 'oauth_failed'
+  | 'oauth_state'
+  | 'oauth_denied'
+  | 'oauth_no_email'
+  | 'oauth_not_member'
+  | 'oauth_no_account'
+  | 'oauth_failed'
 
 export type CallbackQuery = { code?: string; state?: string; error?: string }
 
@@ -104,9 +109,11 @@ export class OAuthSignInService {
 
   /**
    * By provider id first; else by verified email, linking the row; else a new
-   * row. The email step is safe only because the providers refuse unverified
-   * addresses. A duplicate key here is two callbacks for one person racing;
-   * one retry of the lookups settles it.
+   * row — unless registration is closed, which closes this door too: a closed
+   * instance takes no new accounts by any route, and the provider's list only
+   * says who may sign in to one that exists. The email step is safe only
+   * because the providers refuse unverified addresses. A duplicate key here is
+   * two callbacks for one person racing; one retry of the lookups settles it.
    */
   private async findLinkOrCreate(
     name: ProviderName,
@@ -134,6 +141,7 @@ export class OAuthSignInService {
       return byEmail
     }
 
+    if (this.config.get().auth.registration === 'closed') throw new Refused('oauth_no_account')
     try {
       return await this.users.create({
         email,

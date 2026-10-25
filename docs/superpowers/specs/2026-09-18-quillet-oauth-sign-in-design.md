@@ -8,7 +8,7 @@ The request is two lines — _"add ability to login with GitHub and ability to r
 
 Three things, which together close the instance to strangers:
 
-1. **Registration can be closed.** `AUTH_REGISTRATION=closed` turns the password sign-up route off for everyone. The dashboard hides the form. Every account that already exists keeps working, password and all.
+1. **Registration can be closed.** `AUTH_REGISTRATION=closed` turns the password sign-up route off for everyone. The dashboard hides the form. Every account that already exists keeps working, password and all. _Amended 2026-10-25 (1.1.1): the route answers 404 rather than 403, and the dashboard's `/register` page is "Page not found" rather than a redirect to sign-in, so a closed instance gives away nothing about sign-up. A provider sign-in no longer creates an account while registration is closed either: a member with no account yet is refused `oauth_no_account`, and only accounts that already exist are signed in, and linked by verified email. Closed means closed by every route; the provider's list only says who may sign in to an account that exists._
 2. **Sign in with GitHub.** An OAuth App's client id and secret, plus a list of allowed GitHub organisations, add a "Continue with GitHub" button to the sign-in page. A member of a listed organisation signs in, and is given an account if they do not have one — **whether or not registration is closed**, because organisation membership is the allowlist. A GitHub user who is in none of the listed organisations is refused, even if they already have a Quillet account.
 3. **Sign in with Google.** The same, with a Google Cloud OAuth client and a list of allowed Google Workspace domains. A person whose Google account belongs to a listed domain signs in; a personal Google account belongs to no domain and is refused.
 
@@ -49,7 +49,7 @@ Nine variables, in `config.schema.ts` beside `AUTH_RATE_LIMIT`, and therefore in
 
 | Variable                      | Values                          | Default | Notes                                                                                            |
 | ----------------------------- | ------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `AUTH_REGISTRATION`           | `open`, `closed`                | `open`  | `closed`: `POST /auth/register` answers 403 and the dashboard hides the form.                   |
+| `AUTH_REGISTRATION`           | `open`, `closed`                | `open`  | `closed`: `POST /auth/register` answers 404 and the dashboard hides the form (amended 2026-10-25). |
 | `AUTH_GITHUB`                 | `on`, `off`                     | `off`   | The switch. Under `off` the three below are ignored, the way `ASSET_S3_*` is under `disk`.       |
 | `AUTH_GITHUB_CLIENT_ID`       | the OAuth App's client id       | —       | Required under `on`.                                                                             |
 | `AUTH_GITHUB_CLIENT_SECRET`   | the OAuth App's client secret   | —       | Required under `on`. A secret: the chart keeps it in the Secret.                                 |
@@ -224,6 +224,7 @@ Answers 403 `forbidden` with `Registration is closed.` before the body is valida
 | `oauth_no_email`   | Your {Provider} account has no verified email address, so it cannot be used here.     |
 | `oauth_not_member` | Your GitHub account is not in an organisation that is allowed to sign in here.        |
 |                    | Your Google account is not in a domain that is allowed to sign in here.               |
+| `oauth_no_account` | There is no account here for your {Provider} address, and registration is closed. (2026-10-25) |
 | anything else      | {Provider} sign-in did not complete. Try again in a moment.                           |
 
 An unknown or missing `provider` reads as "Sign-in" in place of "{Provider} sign-in". When the provider is unknown, the two "Your {Provider} account …" sentences drop the name ("Your account has no verified email address…", "Your account is not in an organisation…"), so the word "provider" never appears on a banner.
@@ -261,7 +262,7 @@ Copy joins `lib/copy.ts`: `continueWith(provider)` and the sentences in the tabl
 - Member whose verified email matches an account linked to the _other_ provider: one row, both links.
 - Second sign-in matches by provider id even after the account's email was changed.
 - A provider-only account: password login answers 401.
-- `AUTH_REGISTRATION=closed`: register answers 403 `forbidden`; provider sign-in still creates the member's account; `options` reports `closed`.
+- `AUTH_REGISTRATION=closed` (amended 2026-10-25): register answers 404 `not_found`; a provider sign-in with no matching account is refused `oauth_no_account` and creates none, while an existing account is still signed in and linked; `options` reports `closed`.
 - Config: each switch `on` without each of its three variables names each one; both lists are lower-cased and de-duplicated.
 
 **Dashboard, unit** (`test/routes/login.test.tsx`, `register.test.tsx`): each provider link appears only when options say so and carries the redirect; "Create one" disappears under `closed`; each error code shows its sentence with the provider named; the register route redirects under `closed`; an options fetch that fails still renders the password form.

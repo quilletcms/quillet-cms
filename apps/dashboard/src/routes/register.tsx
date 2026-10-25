@@ -1,4 +1,4 @@
-import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { authOptionsQuery, useRegister } from '@/api/hooks/auth'
 import { AuthLayout } from '@/components/auth/auth-layout'
@@ -28,12 +28,15 @@ const schema = z.object({
 export const Route = createFileRoute('/register')({
   /**
    * A closed door is checked before the form is drawn, so nobody fills it in
-   * for a 403. A failed check is not a closed door: the form renders and the
-   * API's own answer decides.
+   * for nothing. While registration is closed this page does not exist: it is
+   * the dashboard's "Page not found", not a redirect to sign in, because the
+   * address should give away nothing about an instance that is not taking
+   * sign-ups — the API answers 404 for the same reason. A failed check is not
+   * a closed door: the form renders and the API's own answer decides.
    */
   beforeLoad: async ({ context }) => {
     const options = await context.queryClient.fetchQuery(authOptionsQuery()).catch(() => null)
-    if (options?.registration === 'closed') throw redirect({ to: '/login' })
+    if (options?.registration === 'closed') throw notFound()
   },
   component: RegisterPage,
 })

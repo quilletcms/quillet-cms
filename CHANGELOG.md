@@ -19,6 +19,15 @@ The running version in the dashboard, and the environment switcher back in the h
   variable carries the commit; the Docker image fills it from its `REVISION` build argument,
   which the release workflow already passes.
 
+### Changed
+
+- Closed registration is closed by every route. While `AUTH_REGISTRATION=closed`, the
+  dashboard's `/register` page is "Page not found" instead of a redirect to sign-in,
+  `POST /api/v1/auth/register` answers 404 instead of 403, as if the route did not exist, and
+  a GitHub or Google sign-in no longer creates an account for a member on first use: someone
+  with no account yet is sent back to sign-in with `oauth_no_account`, while an existing
+  account is still signed in and linked by its verified email.
+
 ### Fixed
 
 - On a phone the environment switcher stays in the header instead of moving into the account

@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Finish signing in with GitHub
-         * @description Where GitHub sends the browser back. Checks the state, exchanges the code, reads the verified email and the organisation memberships, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.
+         * @description Where GitHub sends the browser back. Checks the state, exchanges the code, reads the verified email and the organisation memberships, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, `oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.
          */
         get: operations["auth.githubCallback"];
         put?: never;
@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Finish signing in with Google
-         * @description Where Google sends the browser back. Checks the state, exchanges the code, reads the verified email and the Workspace domain, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.
+         * @description Where Google sends the browser back. Checks the state, exchanges the code, reads the verified email and the Workspace domain, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, `oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.
          */
         get: operations["auth.googleCallback"];
         put?: never;
@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account
-         * @description Rate limited per address. Registering does not sign you in: call `login` next. Answers 403 while `AUTH_REGISTRATION=closed`.
+         * @description Rate limited per address. Registering does not sign you in: call `login` next. Answers 404 while `AUTH_REGISTRATION=closed`, as if the route did not exist.
          */
         post: operations["auth.register"];
         delete?: never;
@@ -3062,8 +3062,8 @@ export interface operations {
                     "application/json": components["schemas"]["UserView"];
                 };
             };
-            /** @description The credential is real but is not allowed to do this. */
-            403: {
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

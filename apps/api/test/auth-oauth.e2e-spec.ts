@@ -356,14 +356,35 @@ describe('sign in with a provider while registration is closed', () => {
     await ctx?.close()
   })
 
-  it('still gives an organisation member an account', async () => {
+  const finish = async () => {
     const started = await http().get('/api/v1/auth/github').expect(302)
-    const res = await http()
+    return http()
       .get(`/api/v1/auth/github/callback?code=good&state=${stateOf(started.headers.location)}`)
       .set('Cookie', cookieHeader(started))
       .expect(302)
+  }
+  const users = () => ctx.app.get<Model<UserDocument>>(getModelToken(User.name))
+
+  it('refuses an organisation member who has no account yet, and creates none', async () => {
+    const res = await finish()
+    expect(res.headers.location).toBe('/login?error=oauth_no_account&provider=github')
+    expect(res.headers['set-cookie'] ?? []).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^quillet_session=[^;]/)]),
+    )
+    expect(await users().countDocuments({ email: 'octo@example.test' })).toBe(0)
+  })
+
+  it('still signs an existing account in, linking it by its verified email', async () => {
+    // `registerAndLogin` cannot be used here: it registers. Write the row.
+    const existing = await users().create({ email: 'octo@example.test', name: 'Octo' })
+    const res = await finish()
     expect(res.headers.location).toBe('/')
-    await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(res)).expect(200)
+    const me = await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(res)).expect(200)
+    expect(me.body.id).toBe(existing._id.toString())
+    expect((await users().findById(existing._id).lean())?.github).toEqual({
+      id: 42,
+      login: 'octocat',
+    })
   })
 
   it('answers 404 for a provider that is off, and options says so', async () => {
