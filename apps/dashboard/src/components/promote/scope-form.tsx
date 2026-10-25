@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ArrowRight, Plus, X } from 'lucide-react'
+import { ArrowLeftRight, Plus, X } from 'lucide-react'
 import { FieldLayout } from '@/components/form/field'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -42,6 +42,8 @@ interface ScopeFormProps {
   primary: boolean
   onFrom: (key: string) => void
   onTo: (key: string) => void
+  /** Turns the direction round: From becomes To and To becomes From. */
+  onSwap: () => void
   onRows: (rows: ScopeRow[]) => void
   onCompare: () => void
 }
@@ -49,11 +51,13 @@ interface ScopeFormProps {
 /**
  * What to compare: two environments and a list of folders (§9.2).
  *
- * The two selects never offer the same environment on both sides, rather than
- * offering it and refusing it afterwards: comparing an environment with itself
- * is not a mistake somebody should be allowed to make and then be told about,
- * and the API's own `Choose a different environment to compare with.` is left
- * for the addresses that arrive already saying it.
+ * Both selects offer every environment, and choosing the one the other side
+ * already holds swaps the two, as the button between them does. Comparing an
+ * environment with itself is then a choice nobody can make, without hiding the
+ * other side's environment: with only two, hiding it left each select a single
+ * option and the direction could not be turned round at all. The API's own
+ * `Choose a different environment to compare with.` is left for the addresses
+ * that arrive already saying it.
  *
  * The folders are a draft until Compare is pressed, and the environments are
  * not: To *is* the environment switcher (§9.1), and a switcher that waited for
@@ -71,6 +75,7 @@ export function ScopeForm({
   primary,
   onFrom,
   onTo,
+  onSwap,
   onRows,
   onCompare,
 }: ScopeFormProps) {
@@ -100,23 +105,32 @@ export function ScopeForm({
                 value={from}
                 className="w-32 sm:w-48"
                 aria-invalid={fields.from ? true : undefined}
-                onChange={(event) => onFrom(event.target.value)}
+                onChange={(event) =>
+                  event.target.value === to ? onSwap() : onFrom(event.target.value)
+                }
               >
-                {environments
-                  .filter((environment) => environment.key !== to)
-                  .map((environment) => (
-                    <option key={environment.id} value={environment.key}>
-                      {environment.name}
-                    </option>
-                  ))}
+                {/* A project with one environment has nothing to compare it
+                    with, and From says so by holding nothing. */}
+                {from === '' ? <option value="" disabled hidden /> : null}
+                {environments.map((environment) => (
+                  <option key={environment.id} value={environment.key}>
+                    {environment.name}
+                  </option>
+                ))}
               </NativeSelect>
             </div>
-            {/* The arrow is the sentence's "into", for whoever reads it; the
-                labels already say which is which to everybody else. */}
-            <ArrowRight
-              aria-hidden="true"
-              className="mb-1.5 size-5 shrink-0 text-muted-foreground"
-            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="shrink-0 text-muted-foreground"
+              aria-label="Swap From and To"
+              title="Swap From and To"
+              disabled={from === ''}
+              onClick={onSwap}
+            >
+              <ArrowLeftRight aria-hidden="true" />
+            </Button>
             <div className="flex flex-col gap-1.5">
               <label htmlFor={toId} className="text-xs font-medium text-muted-foreground">
                 To
@@ -125,15 +139,15 @@ export function ScopeForm({
                 id={toId}
                 value={to}
                 className="w-32 sm:w-48"
-                onChange={(event) => onTo(event.target.value)}
+                onChange={(event) =>
+                  event.target.value === from ? onSwap() : onTo(event.target.value)
+                }
               >
-                {environments
-                  .filter((environment) => environment.key !== from)
-                  .map((environment) => (
-                    <option key={environment.id} value={environment.key}>
-                      {environment.name}
-                    </option>
-                  ))}
+                {environments.map((environment) => (
+                  <option key={environment.id} value={environment.key}>
+                    {environment.name}
+                  </option>
+                ))}
               </NativeSelect>
             </div>
           </div>

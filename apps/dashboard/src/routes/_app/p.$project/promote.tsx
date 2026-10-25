@@ -275,6 +275,12 @@ function PromotePage() {
           // `?env=` and the whole shell with it.
           void navigate({ to: '.', search: (was) => ({ ...was, env: key }) })
         }}
+        onSwap={() => {
+          // One navigation for both, so the shell's environment and `?from=`
+          // never disagree halfway through.
+          if (from === null) return
+          void navigate({ to: '.', search: (was) => ({ ...was, env: from, from: to }) })
+        }}
         onRows={setRows}
         onCompare={compare}
       />
