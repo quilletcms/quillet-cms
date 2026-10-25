@@ -81,12 +81,73 @@ describe('/settings (the project itself)', () => {
     expect(screen.getByText('No unsaved changes.')).toBeInTheDocument()
   })
 
-  it('shows the slug, which cannot be changed', async () => {
-    await renderRoute('/p/acme/settings')
+  it('renames the slug, and moves to the new address', async () => {
+    const { router } = await renderRoute('/p/acme/settings')
     const slug = await screen.findByLabelText('Slug')
     expect(slug).toHaveValue('acme')
-    expect(slug).toHaveAttribute('readonly')
-    expect(slug).toHaveAccessibleDescription('Cannot be changed.')
+    expect(slug).toHaveAccessibleDescription(copy.slugHelp)
+
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'acme-corp')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme-corp/settings'))
+    expect(state.projects[0]).toMatchObject({ slug: 'acme-corp', previousSlugs: ['acme'] })
+    // The old one is listed, because it still answers until somebody removes it.
+    const old = await screen.findByRole('list', { name: 'Old slugs' })
+    expect(within(old).getByText('acme')).toBeInTheDocument()
+  })
+
+  it('refuses a slug that is not lowercase-and-hyphens, under Slug', async () => {
+    await renderRoute('/p/acme/settings')
+    const slug = await screen.findByLabelText('Slug')
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'Acme Corp')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(slug).toHaveAccessibleDescription(
+        expect.stringContaining(
+          'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
+        ),
+      ),
+    )
+    expect(state.projects[0].slug).toBe('acme')
+  })
+
+  it('says a taken slug under Slug', async () => {
+    state.projects.push({ ...state.projects[0], id: 'p2', slug: 'taken', previousSlugs: [] })
+    await renderRoute('/p/acme/settings')
+    const slug = await screen.findByLabelText('Slug')
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'taken')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(slug).toHaveAccessibleDescription(
+        expect.stringContaining('That slug is already taken.'),
+      ),
+    )
+  })
+
+  it('lists no old slugs while the project has none', async () => {
+    await renderRoute('/p/acme/settings')
+    await screen.findByLabelText('Slug')
+    expect(screen.queryByRole('list', { name: 'Old slugs' })).toBeNull()
+  })
+
+  it('removes an old slug once the removal is confirmed', async () => {
+    state.projects[0] = { ...state.projects[0], previousSlugs: ['old-acme'] }
+    await renderRoute('/p/acme/settings')
+    const old = await screen.findByRole('list', { name: 'Old slugs' })
+    await userEvent.click(within(old).getByRole('button', { name: 'Remove old-acme' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the old slug?' })
+    expect(dialog).toHaveTextContent(copy.removeOldSlug)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove old slug' }))
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Old slugs' })).toBeNull())
+    expect(state.projects[0].previousSlugs).toEqual([])
   })
 
   it('names the page, and groups the form into General and Locales', async () => {

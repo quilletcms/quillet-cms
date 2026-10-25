@@ -678,7 +678,7 @@ export class AssetsService {
           .exec()
       : []
     const contentOf = new Map(versions.map((v) => [String(v._id), v.content]))
-    const matcher = this.urls.matcherFor(ctx.project.slug)
+    const matcher = this.urls.matcherFor(ctx.project.slug, ctx.project.previousSlugs)
     const usedBy: AssetReferencesView['usedBy'] = []
     for (const row of rows) {
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined

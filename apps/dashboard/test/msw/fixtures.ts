@@ -457,6 +457,7 @@ export const fx = {
   project: {
     id: 'p1',
     slug: 'acme',
+    previousSlugs: [],
     name: 'Acme',
     defaultLocale: DEFAULT_LOCALE,
     locales: ['en-US', 'de-DE'],

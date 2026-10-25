@@ -20,6 +20,8 @@ export const projectViewSchema = z
   .strictObject({
     id: z.string(),
     slug: z.string(),
+    /** Old slugs that still answer for this project, oldest first, until an owner removes them. */
+    previousSlugs: z.array(z.string()),
     name: z.string(),
     defaultLocale: z.string(),
     locales: z.array(z.string()),

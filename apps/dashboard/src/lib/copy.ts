@@ -99,6 +99,9 @@ export const copy = {
   tokensAreForPeople:
     'To use the command line as yourself — for environments, members and keys — create a personal token on your Account page.',
   /** The Help under the environment's preview URL field (spec §7). */
+  slugHelp: 'Used in every URL. After a change, the old slug keeps working until you remove it.',
+  removeOldSlug:
+    'Links that use it stop working: API and delivery URLs, pictures in content written with it, and any site or CLI still set up with it. Another project can then take it.',
   previewUrlHelp:
     'Where the site turns a preview token into a page, such as https://www.example.com/api/preview.',
   /** Why Preview › **On website** is unavailable (spec §7). */

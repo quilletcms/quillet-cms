@@ -446,6 +446,7 @@ function contextOf(req: Request): DeliveryReadContext {
     // The slug rather than the id: an asset URL names the project by slug
     // (§4.3), and the guard has already loaded the row it comes from.
     projectSlug: project.slug,
+    previousSlugs: project.previousSlugs,
     defaultLocale: project.defaultLocale,
     signPrivateAssets: scopes.includes('assets:private'),
   }

@@ -208,6 +208,7 @@ describe('projects', () => {
       'limits',
       'locales',
       'name',
+      'previousSlugs',
       'role',
       'settings',
       'slug',

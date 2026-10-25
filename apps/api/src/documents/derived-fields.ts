@@ -149,7 +149,7 @@ export class DerivedFieldsService {
               // lists the moment a publish pointer is not at the head — which
               // is the case both callers exist to be able to produce.
               publishedRefs: row.publishedBody === null ? [] : refsOf(row.publishedBody),
-              assets: isSchema ? [] : this.assetIdsIn(ctx.project.slug, row.type, row.currentBody),
+              assets: isSchema ? [] : this.assetIdsIn(ctx.project, row.type, row.currentBody),
               preview:
                 derivable && effective !== null
                   ? previewOf(
@@ -184,10 +184,17 @@ export class DerivedFieldsService {
    * Derived here so a written-in page's images are protected the moment the
    * write lands, rather than the next time somebody saves it.
    */
-  private assetIdsIn(projectSlug: string, type: string, body: unknown): string[] {
+  private assetIdsIn(
+    project: { slug: string; previousSlugs: readonly string[] },
+    type: string,
+    body: unknown,
+  ): string[] {
     return assetIdsOf(
       MARKDOWN_TYPES.has(type)
-        ? collectMarkdownAssetReferences(body, this.assetUrls.matcherFor(projectSlug))
+        ? collectMarkdownAssetReferences(
+            body,
+            this.assetUrls.matcherFor(project.slug, project.previousSlugs),
+          )
         : collectAssetReferences(body),
     )
   }

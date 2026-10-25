@@ -12,6 +12,19 @@ export class Project {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
   slug!: string
 
+  /**
+   * The slugs this project had before it was renamed, oldest first.
+   *
+   * Each one stays an alias: `ProjectsService.bySlug` answers to it, so every
+   * API, delivery and asset URL written with it keeps working, and no other
+   * project can take it — until an owner removes it, which frees it for good.
+   * The index below keeps one old slug from belonging to two projects; whether
+   * a slug is one project's current slug *and* another's old one spans two
+   * indexes, so the service checks that before it writes.
+   */
+  @Prop({ type: [String], default: [] })
+  previousSlugs!: string[]
+
   @Prop({ required: true })
   name!: string
 
@@ -58,3 +71,10 @@ export class Project {
 
 export type ProjectDocument = HydratedDocument<Project>
 export const ProjectSchema = SchemaFactory.createForClass(Project)
+
+// Partial because an empty array is indexed as one shared key: unique over
+// every project, it would let only one project ever have no old slug at all.
+ProjectSchema.index(
+  { previousSlugs: 1 },
+  { unique: true, partialFilterExpression: { previousSlugs: { $type: 'string' } } },
+)

@@ -1260,7 +1260,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1334,14 +1334,14 @@
         ]
       },
       "patch": {
-        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ \"enabled\": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.",
+        "description": "Owners only. A new `slug` renames the project: the old slug joins `previousSlugs` and keeps answering for this project — every API, delivery and asset URL written with it still works, and no other project can take it — until it is removed with `DELETE /projects/{project}/previous-slugs/{slug}`. A slug that is another project’s, current or old, is a 422 on `slug`; taking back one of this project’s own old slugs is allowed. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ \"enabled\": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.",
         "operationId": "projects.update",
         "parameters": [
           {
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1356,6 +1356,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "slug": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9][a-z0-9-]*$"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -1474,7 +1480,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1660,7 +1666,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1832,7 +1838,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1924,7 +1930,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2059,7 +2065,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2166,7 +2172,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2248,7 +2254,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2332,7 +2338,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2466,7 +2472,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2558,7 +2564,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2679,7 +2685,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2780,7 +2786,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2949,7 +2955,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3120,7 +3126,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3243,7 +3249,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3459,7 +3465,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3585,7 +3591,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3730,7 +3736,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3963,7 +3969,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4109,7 +4115,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4213,7 +4219,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4376,7 +4382,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4501,7 +4507,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4617,7 +4623,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4722,7 +4728,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4839,7 +4845,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4960,7 +4966,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5227,7 +5233,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5403,7 +5409,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5519,7 +5525,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5685,7 +5691,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5841,7 +5847,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5989,7 +5995,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6145,7 +6151,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6309,7 +6315,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6390,7 +6396,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6516,7 +6522,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6637,7 +6643,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6730,7 +6736,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7183,7 +7189,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7274,7 +7280,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7381,7 +7387,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7516,7 +7522,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7657,7 +7663,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7738,7 +7744,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7887,7 +7893,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7960,7 +7966,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8041,7 +8047,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8170,7 +8176,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8244,6 +8250,97 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/previous-slugs/{slug}": {
+      "delete": {
+        "description": "Owners only. The old slug stops answering for this project at once — API, delivery and asset URLs written with it answer 404 from then on, including links inside content — and is free for any project to take. 404 for a slug that is not one of `previousSlugs`; the current slug is renamed, never removed.",
+        "operationId": "projects.forgetPreviousSlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "One of the project’s `previousSlugs`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "old-marketing-site"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project as it now stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an old slug",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/webhooks": {
       "get": {
         "description": "Owners only, and never an API key: a subscription hands the shape of the project’s activity to an outside URL, and the list of where a project’s events go is a map of its integrations. Every subscription of the project, oldest first — at most 20, so no paging.",
@@ -8253,7 +8350,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8334,7 +8431,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8492,7 +8589,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8581,7 +8678,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8732,7 +8829,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8816,7 +8913,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8961,7 +9058,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9063,7 +9160,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9164,7 +9261,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9255,7 +9352,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9365,7 +9462,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9643,7 +9740,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9864,7 +9961,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -10091,7 +10188,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -13039,6 +13136,12 @@
           "slug": {
             "type": "string"
           },
+          "previousSlugs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "name": {
             "type": "string"
           },
@@ -13077,6 +13180,7 @@
         "required": [
           "id",
           "slug",
+          "previousSlugs",
           "name",
           "defaultLocale",
           "locales",

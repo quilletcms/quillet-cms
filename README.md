@@ -193,6 +193,14 @@ curl -s http://localhost:3000/api/v1/projects/handbook/environments -b cookies.t
 # [{"id":"...","key":"prod","name":"Prod","isDefault":true,"createdAt":"..."}]
 ```
 
+An owner can rename the slug later, in **Settings › Project** or with
+`PATCH /api/v1/projects/handbook` and `{"slug":"guide"}`. The old slug becomes
+an alias in `previousSlugs`: API, delivery and asset URLs written with it,
+pictures inside content included, keep answering, and no other project can take
+it. **Old slugs** in the same screen (or
+`DELETE /api/v1/projects/guide/previous-slugs/handbook`) removes one, after which
+those URLs answer 404 and the slug is free again.
+
 Name them yourself with `environments`, a list of `{ key, name? }`, and say
 which one is the default with `defaultEnvironment`:
 

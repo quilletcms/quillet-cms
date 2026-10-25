@@ -1,16 +1,18 @@
 import { useMemo, useRef, useState } from 'react'
-import { useRouter } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useLocales } from '@/api/hooks/locales'
 import { useUpdateProject } from '@/api/hooks/projects'
 import { ActionBar } from '@/components/form/action-bar'
 import { ApiForm } from '@/components/form/api-form'
-import { Field, FieldLayout } from '@/components/form/field'
+import { Field } from '@/components/form/field'
 import { SettingsRow } from '@/components/form/settings-row'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { copy } from '@/lib/copy'
+import { SLUG_MAX } from '@/lib/slug'
 import { asLocaleRefusal, localeCopy, underLocales, wiringOf } from './locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from './locale-picker'
 import type { components } from '@/api/schema'
@@ -25,6 +27,9 @@ type ProjectView = components['schemas']['ProjectView']
 const keepDefault = (locale: string) =>
   `Keep ${locale}: it is the project's default locale. Change the default locale first.`
 
+/** The API's own slug grammar: lowercase, hyphenated, never starting on a hyphen. */
+const SLUG = /^[a-z0-9][a-z0-9-]*$/
+
 /**
  * The rule the API enforces, checked here first — and split the way the API
  * splits it, so being told twice is not being told two different things.
@@ -38,6 +43,15 @@ function projectSchema(currentDefault: string) {
   return z
     .object({
       name: z.string().trim().min(1, 'Enter a name for the project.'),
+      slug: z
+        .string()
+        .trim()
+        .min(2, 'Use at least 2 characters.')
+        .max(SLUG_MAX, `Use at most ${SLUG_MAX} characters.`)
+        .regex(
+          SLUG,
+          'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
+        ),
       defaultLocale: z.string().min(1, localeCopy.chooseDefault),
       locales: z.array(z.string()).min(1, localeCopy.chooseOne),
     })
@@ -61,9 +75,12 @@ function projectSchema(currentDefault: string) {
 }
 
 /**
- * A project's name and its locales. Never its slug: the API refuses to change
- * one, because it is the project's URL and every key, cached response and
- * checked-out working copy points at it.
+ * A project's name, its slug and its locales.
+ *
+ * A new slug renames the project. The API keeps the old one answering as an
+ * alias, so nothing written with it breaks, and the page moves to the address
+ * the project has now; the old slugs are listed under the form, where they can
+ * be removed (`PreviousSlugs`).
  *
  * The locales are chosen from the catalogue rather than typed, and a locale
  * the API will not let go — one with documents in it — is refused under the
@@ -82,6 +99,7 @@ function projectSchema(currentDefault: string) {
  */
 export function ProjectForm({ project }: { project: ProjectView }) {
   const router = useRouter()
+  const navigate = useNavigate()
   const update = useUpdateProject(project.slug)
   const catalogue = useLocales()
   const [saved, setSaved] = useState(false)
@@ -100,6 +118,7 @@ export function ProjectForm({ project }: { project: ProjectView }) {
     schema,
     defaultValues: {
       name: project.name,
+      slug: project.slug,
       defaultLocale: project.defaultLocale,
       locales: project.locales,
     },
@@ -119,10 +138,18 @@ export function ProjectForm({ project }: { project: ProjectView }) {
       setSaved(true)
       form.reset({
         name: updated.name,
+        slug: updated.slug,
         defaultLocale: updated.defaultLocale,
         locales: updated.locales,
       })
-      void router.invalidate()
+      if (updated.slug !== project.slug) {
+        // The address follows the project. The old one would still work — it
+        // is an alias now — but a page that stayed on it would be teaching
+        // whoever copies the URL the slug that was just left behind.
+        void navigate({ to: '/p/$project/settings', params: { project: updated.slug } })
+      } else {
+        void router.invalidate()
+      }
     },
   })
   const chosen = form.watch('locales')
@@ -144,24 +171,23 @@ export function ProjectForm({ project }: { project: ProjectView }) {
         <div>
           <SettingsRow
             title="General"
-            description="The name people see in the dashboard. The slug is permanent."
+            description="The name people see in the dashboard, and the slug URLs and the CLI use."
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field control={form.control} name="name" label="Name" helpPlacement="below">
                 {(field) => <Input autoComplete="off" {...field} />}
               </Field>
-              {/* Not a field of this form: the API refuses to change a slug,
-                  so it is shown for reading and copying, and never sent. */}
-              <FieldLayout label="Slug" help="Cannot be changed." helpPlacement="below">
-                {(wiring) => (
-                  <Input
-                    {...wiring}
-                    readOnly
-                    value={project.slug}
-                    className="font-mono text-muted-foreground"
-                  />
+              <Field
+                control={form.control}
+                name="slug"
+                label="Slug"
+                help={copy.slugHelp}
+                helpPlacement="below"
+              >
+                {(field) => (
+                  <Input autoComplete="off" spellCheck={false} className="font-mono" {...field} />
                 )}
-              </FieldLayout>
+              </Field>
             </div>
           </SettingsRow>
 
