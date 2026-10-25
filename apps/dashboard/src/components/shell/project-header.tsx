@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { QuilletMark } from '@/components/brand/logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { AccountMenu } from './account-menu'
-import { EnvMenuGroup, EnvSwitcher } from './env-switcher'
+import { EnvSwitcher } from './env-switcher'
 import { ProjectSwitcher } from './project-switcher'
 import { QuickOpen } from './quick-open'
 import type { components } from '@/api/schema'
@@ -43,12 +43,17 @@ function Divider({ className }: { className?: string }) {
  * The mark is the way home. Visually just the mark, named "All projects" for
  * whoever cannot see it, because that is where it goes.
  *
- * Below 640 px the environment switcher and quick open leave the header for
- * the top of the account menu, and the project's name is what gives way (spec
- * §3.6). Quick open's dialog is one, opened from either place, so whether it
- * is open lives here, above both. The theme toggle stays (the same section's
- * ruling): nothing else offers the theme, so hiding it would take the choice
- * away from a phone rather than move it.
+ * Below 640 px quick open leaves the header for the top of the account menu,
+ * and the project's name is what gives way, the environment's past a cap of
+ * its own (spec §3.6).
+ * The environment switcher stays: it used to move into the menu too, and
+ * nobody on a phone found it there — which environment is being looked at is
+ * the one thing about the page a person must not have to go looking for, and
+ * a switch that reads as part of the path is found where the path is. Quick
+ * open's dialog is one, opened from either place, so whether it is open lives
+ * here, above both. The theme toggle stays (the same section's ruling):
+ * nothing else offers the theme, so hiding it would take the choice away from
+ * a phone rather than move it.
  */
 export function ProjectHeader({ project, environments, env }: ProjectHeaderProps) {
   const [searching, setSearching] = useState(false)
@@ -64,17 +69,18 @@ export function ProjectHeader({ project, environments, env }: ProjectHeaderProps
       </Link>
       <Divider />
       <ProjectSwitcher project={project} />
-      <Divider className="hidden text-muted-foreground/60 sm:inline" />
-      <div className="hidden shrink-0 sm:block">
+      <Divider />
+      {/* `shrink-0`: the environment keeps its name up to the switcher's own
+          cap, and the project switcher — `shrink`, `min-w-0` — is what gives
+          way on a phone, its tile still saying which project (§3.6). */}
+      <div className="shrink-0">
         <EnvSwitcher environments={environments} env={env} />
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <QuickOpen project={project} env={env} open={searching} onOpenChange={setSearching} />
         <ThemeToggle />
-        <AccountMenu onSearch={() => setSearching(true)}>
-          <EnvMenuGroup environments={environments} env={env} />
-        </AccountMenu>
+        <AccountMenu onSearch={() => setSearching(true)} />
       </div>
     </header>
   )

@@ -40,6 +40,7 @@ The API is then on `http://localhost:3000`:
 | --------------------- | ------------------------------------------------------ |
 | `/`                   | The dashboard, when `apps/dashboard` has been built    |
 | `/api/v1/*`           | Management API: auth, projects, keys, content, publish |
+| `/api/v1/about`       | Which build is running: version and, if known, commit  |
 | `/d/v1/:project/:env` | Delivery API: published content, cached                |
 | `/healthz`            | Liveness. 200 while the process runs, drain included   |
 | `/readyz`             | Readiness. 503 while draining, or a dependency is down |
@@ -119,7 +120,7 @@ key a step above prints once.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
-5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). **Environments** below it already holds one chip, **Prod** — type `staging` into the box beside it and press **Add** for a second, and leave **Default environment** on `Prod (prod)`. Press **Create project** — `/p/handbook/content`. Across the top is the project header: the mark (a link to **All projects**), the project switcher reading **Handbook**, the **Environment** select on **Prod** with **Staging** in its list, **Search content** (Ctrl/Cmd+K), the theme toggle and a round button with your initials, the **Account menu**, which holds your name and email, **Account** and **Sign out**. Under it are the section tabs **Content**, **Media**, **Components**, **Promote** and **Settings**; the left panel holds the Content tree, and the page is **Content**, with **Start here** and a **New** menu. Below 1024 px the panel folds behind a **Show Content** button at the start of the tabs and opens as a sheet; below 640 px the environments and **Search content** move into the account menu.
+5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). **Environments** below it already holds one chip, **Prod** — type `staging` into the box beside it and press **Add** for a second, and leave **Default environment** on `Prod (prod)`. Press **Create project** — `/p/handbook/content`. Across the top is the project header: the mark (a link to **All projects**), the project switcher reading **Handbook**, the **Environment** select on **Prod** with **Staging** in its list, **Search content** (Ctrl/Cmd+K), the theme toggle and a round button with your initials, the **Account menu**, which holds your name and email, **Account**, **Sign out** and, at the bottom, which build of Quillet is running (`Quillet 1.1.1 · 0b5b73f`: the version and the commit, when the image recorded one). Under it are the section tabs **Content**, **Media**, **Components**, **Promote** and **Settings**; the left panel holds the Content tree, and the page is **Content**, with **Start here** and a **New** menu. Below 1024 px the panel folds behind a **Show Content** button at the start of the tabs and opens as a sheet; below 640 px **Search content** moves into the account menu, and the project's and environment's names truncate to share the row.
 6. **New → Document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/content/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), and the page bar across the top of the editor holds, left to right, the breadcrumb "landing / hero", a **Draft** pill whose tooltip reads "Version 1", the locale switcher on **en-US**, then **History**, **Preview**, **Save** and **Publish**. Below 1280 px History and Preview show only their icons, with their names as tooltips.
 7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor, and the pill's tooltip reads "Version 2" (version 1 is the empty document the dialog created).
 8. **Press Publish**, then **Publish** in **Publish this document?** — the pill reads **Published**, and a ⋮ button before Publish (**Publishing actions**) holds **Unpublish**.
@@ -2543,6 +2544,7 @@ the two in step.
 | `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                                                   |
 | `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                                                        |
 | `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                                                    |
+| `BUILD_REVISION`                        | —       | The commit this build came from, for `GET /api/v1/about` and the dashboard's account menu. The Docker image sets it from its `REVISION` build argument; empty means unknown.               |
 | `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                                                  |
 | `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                                                                |
 | `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                                                     |
@@ -2813,7 +2815,10 @@ surfaces: the management API, the delivery API, and the dashboard the API
 serves at `/`. It builds from source on `node:26-alpine` — one `npm ci` for the
 workspace, then Vite's build and Nest's — and the runtime stage keeps only the
 production dependencies, runs as the unprivileged `node` user, and listens on
-port 3000. Its `HEALTHCHECK` polls `/healthz`.
+port 3000. Its `HEALTHCHECK` polls `/healthz`. Pass `--build-arg REVISION=$(git
+rev-parse HEAD)` and the image reports that commit beside its version at
+`GET /api/v1/about` and at the bottom of the dashboard's account menu, which is
+how the release workflow builds it; without it the version alone is reported.
 
 Two commands come out of it, and the migration is the one that runs first:
 
@@ -2871,7 +2876,7 @@ it runs on DOKS; optional Bitnami subcharts stand a self-contained evaluation
 install up instead. The whole minimal values file is four keys:
 
 ```yaml
-image: { repository: registry.example.com/quillet, tag: '1.1.0' }
+image: { repository: registry.example.com/quillet, tag: '1.1.1' }
 ingress: { enabled: true, host: cms.example.com }
 config:
   baseUrl: https://cms.example.com

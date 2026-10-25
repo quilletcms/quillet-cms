@@ -917,6 +917,12 @@ export const handlers: RequestHandler[] = [
 
   http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
 
+  // Behind a session, as the real route is: `me` is what says whether there is one.
+  http.get('/api/v1/about', () => {
+    const me = session()
+    return isResponse(me) ? me : HttpResponse.json(state.about)
+  }),
+
   http.post('/api/v1/auth/login', async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string }
     const fields: Record<string, string> = {}

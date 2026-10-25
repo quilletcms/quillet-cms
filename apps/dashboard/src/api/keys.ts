@@ -10,6 +10,8 @@
 export const qk = {
   me: () => ['me'] as const,
   authOptions: () => ['auth-options'] as const,
+  /** Which build is running: not the person's and not a project's, so nothing scopes it. */
+  about: () => ['about'] as const,
   locales: () => ['locales'] as const,
   projects: () => ['projects'] as const,
   project: (slug: string) => ['project', slug] as const,
