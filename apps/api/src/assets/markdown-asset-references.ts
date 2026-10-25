@@ -65,9 +65,14 @@ const BOUNDARY = `(?<=^|[\\s("'<=])`
  * The query stops at whitespace, `)`, `]`, a quote or an angle bracket, so a
  * Markdown image's closing parenthesis is not swallowed into it.
  */
-export function assetUrlMatcher(absolutePrefix: string, relativePrefix: string): RegExp {
+export function assetUrlMatcher(
+  absolutePrefix: string | readonly string[],
+  relativePrefix: string | readonly string[],
+): RegExp {
   const id = ASSET_ID_PATTERN.source.replace(/^\^/, '').replace(/\$$/, '')
-  const prefix = `(?:${escape(absolutePrefix)}|${BOUNDARY}${escape(relativePrefix)})`
+  const either = (prefixes: string | readonly string[]) =>
+    (typeof prefixes === 'string' ? [prefixes] : prefixes).map(escape).join('|')
+  const prefix = `(?:(?:${either(absolutePrefix)})|${BOUNDARY}(?:${either(relativePrefix)}))`
   return new RegExp(`${prefix}(${id})(?![A-Za-z0-9_-])(?:\\?[^\\s)\\]"'<>]*)?`, 'g')
 }
 

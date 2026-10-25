@@ -327,9 +327,14 @@ function invalid(fields: Record<string, string>, message: string) {
  * session is a 401, a project the caller cannot see is a 404 (never a 403,
  * which would confirm it exists), and too small a role is a 403.
  */
+/** Whether `slug` reaches this project: its own, or an old one it still answers to. */
+function answersTo(project: ProjectView, slug: string): boolean {
+  return project.slug === slug || project.previousSlugs.includes(slug)
+}
+
 function refuse(slug: string, required: Role): Response | null {
   if (!state.me) return envelope(401, 'unauthorized', NOT_SIGNED_IN)
-  if (!state.projects.some((project) => project.slug === slug)) {
+  if (!state.projects.some((project) => answersTo(project, slug))) {
     return envelope(404, 'not_found', NO_SUCH_PROJECT)
   }
   if (RANK[state.role] < RANK[required]) {
@@ -1052,12 +1057,13 @@ export const handlers: RequestHandler[] = [
         COULD_NOT_CREATE_PROJECT,
       )
     }
-    if (state.projects.some((project) => project.slug === body.slug)) {
+    if (state.projects.some((project) => answersTo(project, body.slug ?? ''))) {
       return invalid({ slug: 'That slug is already taken.' }, COULD_NOT_CREATE_PROJECT)
     }
     const project: ProjectView = {
       id: `p${state.projects.length + 1}`,
       slug: body.slug ?? '',
+      previousSlugs: [],
       name: body.name ?? '',
       defaultLocale,
       locales,
@@ -1079,8 +1085,25 @@ export const handlers: RequestHandler[] = [
     const slug = String(params.project)
     const denied = refuse(slug, 'viewer')
     if (denied) return denied
-    const project = state.projects.find((candidate) => candidate.slug === slug)
+    const project = state.projects.find((candidate) => answersTo(candidate, slug))
     return HttpResponse.json(project && projectView(project))
+  }),
+
+  http.delete('/api/v1/projects/:project/previous-slugs/:slug', ({ params }) => {
+    const slug = String(params.project)
+    const denied = refuse(slug, 'owner')
+    if (denied) return denied
+    const index = state.projects.findIndex((project) => answersTo(project, slug))
+    const previous = state.projects[index]
+    const old = String(params.slug)
+    if (!previous.previousSlugs.includes(old)) {
+      return envelope(404, 'not_found', 'That is not one of this project’s old slugs.')
+    }
+    state.projects[index] = {
+      ...previous,
+      previousSlugs: previous.previousSlugs.filter((one) => one !== old),
+    }
+    return HttpResponse.json(projectView(state.projects[index]))
   }),
 
   http.patch('/api/v1/projects/:project', async ({ params, request }) => {
@@ -1088,9 +1111,26 @@ export const handlers: RequestHandler[] = [
     const denied = refuse(slug, 'owner')
     if (denied) return denied
     const body = (await request.json()) as Partial<ProjectView>
-    const index = state.projects.findIndex((project) => project.slug === slug)
+    const index = state.projects.findIndex((project) => answersTo(project, slug))
     const previous = state.projects[index]
-    const updated: ProjectView = { ...previous, ...body, slug }
+    // A rename keeps the old slug as an alias, and taking an old one back
+    // stops it being one — as `ProjectsService.update` does.
+    const nextSlug = body.slug ?? previous.slug
+    if (
+      nextSlug !== previous.slug &&
+      state.projects.some((project, i) => i !== index && answersTo(project, nextSlug))
+    ) {
+      return invalid({ slug: 'That slug is already taken.' }, COULD_NOT_UPDATE_PROJECT)
+    }
+    const updated: ProjectView = {
+      ...previous,
+      ...body,
+      slug: nextSlug,
+      previousSlugs:
+        nextSlug === previous.slug
+          ? previous.previousSlugs
+          : [...previous.previousSlugs.filter((one) => one !== nextSlug), previous.slug],
+    }
     const off = offCatalogue(updated.locales, updated.defaultLocale, new Set(previous.locales))
     if (Object.keys(off).length > 0) return invalid(off, COULD_NOT_UPDATE_PROJECT)
     // The message goes on the field the caller was moving: naming a default

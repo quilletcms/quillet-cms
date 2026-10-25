@@ -52,9 +52,11 @@ export function useCreateProject() {
 }
 
 /**
- * A project's name, locales and settings. Never its slug: the API refuses to
- * change one, because it is the project's URL and every key and cached response
- * points at it.
+ * A project's slug, name, locales and settings.
+ *
+ * A new slug renames the project, and the API keeps the old one answering as an
+ * alias; the answer is cached under the slug it now has, which is the one the
+ * caller moves the address to.
  */
 export function useUpdateProject(slug: string) {
   const queryClient = useQueryClient()
@@ -63,7 +65,28 @@ export function useUpdateProject(slug: string) {
       (await api.PATCH('/api/v1/projects/{project}', { params: { path: { project: slug } }, body }))
         .data!,
     onSuccess: (project) => {
-      queryClient.setQueryData(qk.project(slug), project)
+      queryClient.setQueryData(qk.project(project.slug), project)
+      void queryClient.invalidateQueries({ queryKey: qk.projects() })
+    },
+  })
+}
+
+/**
+ * Stops one of the project's old slugs answering for it, and frees it.
+ *
+ * The answer is the project as it now stands, cached like an update's.
+ */
+export function useForgetPreviousSlug(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (previous: string) =>
+      (
+        await api.DELETE('/api/v1/projects/{project}/previous-slugs/{slug}', {
+          params: { path: { project: slug, slug: previous } },
+        })
+      ).data!,
+    onSuccess: (project) => {
+      queryClient.setQueryData(qk.project(project.slug), project)
       void queryClient.invalidateQueries({ queryKey: qk.projects() })
     },
   })

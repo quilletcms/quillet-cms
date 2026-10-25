@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  NotFoundException,
+  Param,
   Patch,
   Post,
   Req,
@@ -130,9 +133,10 @@ const createProjectSchema = z.object({
   settings: settings.optional(),
 })
 
-// The slug is absent on purpose: it is the project's URL, and renaming it would
-// break every link, key and cached response pointing at the old one.
+// A new slug renames the project; the old one stays an alias until an owner
+// removes it, so no link, key or asset URL written with it breaks on a rename.
 const updateProjectSchema = z.object({
+  slug: slug.optional(),
   name: name.optional(),
   defaultLocale: locale.optional(),
   locales: locales.optional(),
@@ -250,8 +254,12 @@ export class ProjectsController {
     id: 'projects.update',
     summary: 'Update a project',
     description:
-      'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
-      'it would break every link, key and cached response pointing at the old one. ' +
+      'Owners only. A new `slug` renames the project: the old slug joins ' +
+      '`previousSlugs` and keeps answering for this project — every API, delivery and ' +
+      'asset URL written with it still works, and no other project can take it — until ' +
+      'it is removed with `DELETE /projects/{project}/previous-slugs/{slug}`. A slug ' +
+      'that is another project’s, current or old, is a 422 on `slug`; taking back one ' +
+      'of this project’s own old slugs is allowed. ' +
       'A locale being *added* must come from `GET /locales` (422 on `locales.N`); one ' +
       'the project already holds is kept as it is. A locale being *removed* must hold ' +
       'no live document in any environment, or the update is refused with 409 `in_use` ' +
@@ -290,6 +298,32 @@ export class ProjectsController {
     const project = await this.projects.update(projectOf(req), parsed.data)
     // Only an owner reaches this route, and the guard loaded the membership
     // that says so.
+    return toProjectView(project, req.membership?.role ?? null, this.limits)
+  }
+
+  @Delete(':project/previous-slugs/:slug')
+  @UseGuards(ActorGuard, ProjectRoleGuard)
+  @RequireRole('owner')
+  @ApiRoute({
+    id: 'projects.forgetPreviousSlug',
+    summary: 'Remove an old slug',
+    description:
+      'Owners only. The old slug stops answering for this project at once — API, ' +
+      'delivery and asset URLs written with it answer 404 from then on, including links ' +
+      'inside content — and is free for any project to take. 404 for a slug that is ' +
+      'not one of `previousSlugs`; the current slug is renamed, never removed.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'slug'],
+    status: 200,
+    response: view('ProjectView'),
+    responseDescription: 'The project as it now stands.',
+    errors: ['forbidden', 'notFound'],
+  })
+  async forgetPreviousSlug(@Req() req: Request, @Param('slug') slug: string): Promise<ProjectView> {
+    const project = projectOf(req)
+    if (!(await this.projects.forgetPreviousSlug(project, slug))) {
+      throw new NotFoundException('That is not one of this project’s old slugs.')
+    }
     return toProjectView(project, req.membership?.role ?? null, this.limits)
   }
 }

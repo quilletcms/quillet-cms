@@ -45,8 +45,14 @@ export type CreateProjectInput = {
   settings?: Record<string, unknown>
 }
 
-/** What `PATCH /projects/:project` accepts. The slug is immutable — it is the URL. */
+/**
+ * What `PATCH /projects/:project` accepts.
+ *
+ * A new `slug` renames the project and keeps the old one as an alias (see
+ * `Project.previousSlugs`).
+ */
 export type UpdateProjectInput = {
+  slug?: string
   name?: string
   defaultLocale?: string
   locales?: string[]
@@ -55,6 +61,7 @@ export type UpdateProjectInput = {
 
 const COULD_NOT_CREATE = 'Could not create the project.'
 const COULD_NOT_UPDATE = 'Could not update the project.'
+const SLUG_TAKEN = 'That slug is already taken.'
 
 @Injectable()
 export class ProjectsService {
@@ -111,6 +118,13 @@ export class ProjectsService {
       'Choose one of the project environments as the default.',
     )
 
+    // An old slug is still somebody's address. The unique index cannot see
+    // across the two fields, so this is a read, and a project renamed into
+    // this slug between the read and the insert is the one race left open.
+    if (await this.projects.exists({ previousSlugs: input.slug }).exec()) {
+      throw new FieldValidationException({ slug: SLUG_TAKEN }, COULD_NOT_CREATE)
+    }
+
     const session = await this.connection.startSession()
     try {
       let created: ProjectDocument | undefined
@@ -140,10 +154,7 @@ export class ProjectsService {
       return created
     } catch (err) {
       if (isDuplicateKeyOn(err, 'slug')) {
-        throw new FieldValidationException(
-          { slug: 'That slug is already taken.' },
-          COULD_NOT_CREATE,
-        )
+        throw new FieldValidationException({ slug: SLUG_TAKEN }, COULD_NOT_CREATE)
       }
       throw err
     } finally {
@@ -151,9 +162,33 @@ export class ProjectsService {
     }
   }
 
-  /** `null` when there is no such project — the guard turns that into a 404. */
+  /**
+   * The project with this slug, or the one that had it before a rename.
+   *
+   * `null` when there is no such project — the guard turns that into a 404.
+   * The current slug is asked first and the old ones only on a miss, so the
+   * ordinary request costs the one indexed read it always has.
+   */
   async bySlug(slug: string): Promise<ProjectDocument | null> {
-    return this.projects.findOne({ slug: slug.trim().toLowerCase() }).exec()
+    const wanted = slug.trim().toLowerCase()
+    return (
+      (await this.projects.findOne({ slug: wanted }).exec()) ??
+      (await this.projects.findOne({ previousSlugs: wanted }).exec())
+    )
+  }
+
+  /**
+   * Stops an old slug answering for this project, and frees it.
+   *
+   * `false` when the slug is not one of the project's old ones — its current
+   * slug included, which is renamed rather than forgotten.
+   */
+  async forgetPreviousSlug(project: ProjectDocument, slug: string): Promise<boolean> {
+    const wanted = slug.trim().toLowerCase()
+    if (!project.previousSlugs.includes(wanted)) return false
+    project.previousSlugs = project.previousSlugs.filter((one) => one !== wanted)
+    await project.save()
+    return true
   }
 
   /**
@@ -204,6 +239,12 @@ export class ProjectsService {
       )
     }
 
+    // `null` unless the slug actually moves: sending the one it has is not a rename.
+    const nextSlug = input.slug !== undefined && input.slug !== project.slug ? input.slug : null
+    if (nextSlug !== null && (await this.slugBelongsElsewhere(project, nextSlug))) {
+      throw new FieldValidationException({ slug: SLUG_TAKEN }, COULD_NOT_UPDATE)
+    }
+
     const removed = project.locales.filter((locale) => !locales.includes(locale))
     if (removed.length > 0) await this.assertLocalesUnused(project, removed)
 
@@ -223,20 +264,47 @@ export class ProjectsService {
     // nothing and must not drop and rebuild the index for nothing.
     const searchWas = searchEnabled(project)
 
+    if (nextSlug !== null) {
+      // The slug being left becomes an old one, and one being taken back stops
+      // being one: a project never answers to its own slug twice.
+      project.previousSlugs = [
+        ...project.previousSlugs.filter((one) => one !== nextSlug),
+        project.slug,
+      ]
+      project.slug = nextSlug
+    }
     if (input.name !== undefined) project.name = input.name
     if (input.settings !== undefined) project.settings = input.settings
     project.locales = locales
     project.defaultLocale = defaultLocale
-    const saved = await project.save()
+    let saved: ProjectDocument
+    try {
+      saved = await project.save()
+    } catch (err) {
+      if (isDuplicateKeyOn(err, 'slug') || isDuplicateKeyOn(err, 'previousSlugs')) {
+        throw new FieldValidationException({ slug: SLUG_TAKEN }, COULD_NOT_UPDATE)
+      }
+      throw err
+    }
 
-    if (localesMoved) await this.announceLocales(saved)
+    // A rename is announced the way a locale change is: every cached delivery
+    // answer names this project's assets by the slug it was resolved under.
+    if (localesMoved || nextSlug !== null) await this.announceLocales(saved)
     if (searchEnabled(saved) !== searchWas) await this.announceSearch(saved)
     return saved
   }
 
+  /** Whether another project answers to `slug`, as its current slug or an old one. */
+  private async slugBelongsElsewhere(project: ProjectDocument, slug: string): Promise<boolean> {
+    const holder = await this.projects
+      .exists({ _id: { $ne: project._id }, $or: [{ slug }, { previousSlugs: slug }] })
+      .exec()
+    return holder !== null
+  }
+
   /**
    * Tells whoever holds a resolved answer that it was resolved against locales
-   * this project no longer has.
+   * this project no longer has, or under a slug it no longer has.
    *
    * An event rather than a call into the delivery cache, for the reason
    * publishing raises one: `DeliveryModule` imports this module, so a call in

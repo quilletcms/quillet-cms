@@ -25,6 +25,8 @@ import { SearchEntry, type SearchEntryDocument } from './schemas/search-entry.sc
 type ProjectFacts = {
   _id: Types.ObjectId
   slug: string
+  /** Absent on a project saved before renames existed: a lean read applies no defaults. */
+  previousSlugs?: string[]
   defaultLocale: string
   locales: string[]
   settings: Record<string, unknown>
@@ -361,7 +363,7 @@ export class SearchIndexService {
   protected async projectFacts(projectId: string): Promise<ProjectFacts | null> {
     return this.projects
       .findById(projectId)
-      .select({ slug: 1, defaultLocale: 1, locales: 1, settings: 1 })
+      .select({ slug: 1, previousSlugs: 1, defaultLocale: 1, locales: 1, settings: 1 })
       .lean<ProjectFacts | null>()
       .exec()
   }
@@ -445,7 +447,7 @@ export class SearchIndexService {
     const extracted = extractEntries(
       row.type,
       version.content,
-      this.assetUrls.matcherFor(project.slug),
+      this.assetUrls.matcherFor(project.slug, project.previousSlugs),
     )
     const now = new Date()
     const common = {

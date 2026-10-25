@@ -14,6 +14,8 @@ export type ProjectLimits = { assetMaxBytes: number }
 export type ProjectView = {
   id: string
   slug: string
+  /** Old slugs that still answer for this project, oldest first. */
+  previousSlugs: string[]
   name: string
   defaultLocale: string
   locales: string[]
@@ -58,6 +60,7 @@ export function toProjectView(
   return {
     id: project._id.toString(),
     slug: project.slug,
+    previousSlugs: project.previousSlugs,
     name: project.name,
     defaultLocale: project.defaultLocale,
     locales: project.locales,

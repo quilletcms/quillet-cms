@@ -13,8 +13,16 @@ export const PATH_PARAMETERS = {
   project: {
     name: 'project',
     required: true,
-    description: 'The project’s slug, as it was created — never its id.',
+    description:
+      'The project’s slug — its current one, or an old one it still answers to after a ' +
+      'rename. Never its id.',
     schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'marketing-site' },
+  },
+  slug: {
+    name: 'slug',
+    required: true,
+    description: 'One of the project’s `previousSlugs`.',
+    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'old-marketing-site' },
   },
   env: {
     name: 'env',

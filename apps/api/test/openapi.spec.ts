@@ -68,6 +68,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/keys/{keyId}',
   '/api/v1/projects/{project}/members',
   '/api/v1/projects/{project}/members/{userId}',
+  '/api/v1/projects/{project}/previous-slugs/{slug}',
   '/api/v1/projects/{project}/webhooks',
   '/api/v1/projects/{project}/webhooks/{id}',
   '/api/v1/projects/{project}/webhooks/{id}/deliveries',

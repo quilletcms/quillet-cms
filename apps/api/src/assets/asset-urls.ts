@@ -38,10 +38,16 @@ export class AssetUrls {
    * by slug — the cache is about the loop, and an unbounded map on a
    * multi-tenant deployment would be a leak to save a microsecond.
    */
-  private compiled: { slug: string; matcher: RegExp } | null = null
+  private compiled: { slugs: string; matcher: RegExp } | null = null
 
   /**
    * The pattern that recognises this project's asset references in a text body.
+   *
+   * Under its current slug and every old one it still answers to: a body
+   * written before a rename names its pictures by the slug it had then, and
+   * those links still serve, so they are still references — to "Used by", to
+   * the delete guard and to delivery. An old slug that has been removed is no
+   * longer this project's, and a link written with it is a link like any other.
    *
    * Derived from `urlOf` and `pathOf` with a sentinel id rather than
    * reassembled from the configuration: there is one place that decides what an
@@ -59,15 +65,17 @@ export class AssetUrls {
    * one before it stopped. Cloning costs a compile of a source string that is
    * already in hand and removes the only way this cache could be wrong.
    */
-  matcherFor(projectSlug: string): RegExp {
-    if (this.compiled?.slug !== projectSlug) {
+  matcherFor(projectSlug: string, previousSlugs: readonly string[] = []): RegExp {
+    const all = [projectSlug, ...previousSlugs]
+    const slugs = all.join(' ')
+    if (this.compiled?.slugs !== slugs) {
       const sentinel = 'a'.repeat(26)
       const withoutId = (spelling: string) => spelling.slice(0, -sentinel.length)
       const matcher = assetUrlMatcher(
-        withoutId(this.urlOf(projectSlug, sentinel)),
-        withoutId(this.pathOf(projectSlug, sentinel)),
+        all.map((slug) => withoutId(this.urlOf(slug, sentinel))),
+        all.map((slug) => withoutId(this.pathOf(slug, sentinel))),
       )
-      this.compiled = { slug: projectSlug, matcher }
+      this.compiled = { slugs, matcher }
     }
     const { matcher } = this.compiled
     return new RegExp(matcher.source, matcher.flags)

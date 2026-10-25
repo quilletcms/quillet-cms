@@ -311,7 +311,7 @@ export interface paths {
         head?: never;
         /**
          * Update a project
-         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ "enabled": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.
+         * @description Owners only. A new `slug` renames the project: the old slug joins `previousSlugs` and keeps answering for this project — every API, delivery and asset URL written with it still works, and no other project can take it — until it is removed with `DELETE /projects/{project}/previous-slugs/{slug}`. A slug that is another project’s, current or old, is a 422 on `slug`; taking back one of this project’s own old slugs is allowed. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ "enabled": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.
          */
         patch: operations["projects.update"];
         trace?: never;
@@ -1077,6 +1077,26 @@ export interface paths {
          * @description Owners only. A project always keeps at least one owner.
          */
         delete: operations["members.remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/previous-slugs/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an old slug
+         * @description Owners only. The old slug stops answering for this project at once — API, delivery and asset URLs written with it answer 404 from then on, including links inside content — and is free for any project to take. 404 for a slug that is not one of `previousSlugs`; the current slug is renamed, never removed.
+         */
+        delete: operations["projects.forgetPreviousSlug"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2094,6 +2114,7 @@ export interface components {
         ProjectView: {
             id: string;
             slug: string;
+            previousSlugs: string[];
             name: string;
             defaultLocale: string;
             locales: string[];
@@ -3440,7 +3461,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3499,7 +3520,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3507,6 +3528,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    slug?: string;
                     name?: string;
                     defaultLocale?: string;
                     locales?: string[];
@@ -3600,7 +3622,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3668,7 +3690,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3803,7 +3825,7 @@ export interface operations {
             path: {
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3864,7 +3886,7 @@ export interface operations {
             path: {
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -3941,7 +3963,7 @@ export interface operations {
             path: {
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -4021,7 +4043,7 @@ export interface operations {
             path: {
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -4080,7 +4102,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -4139,7 +4161,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -4226,7 +4248,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4287,7 +4309,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4357,7 +4379,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4434,7 +4456,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4535,7 +4557,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4608,7 +4630,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4686,7 +4708,7 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4793,7 +4815,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4872,7 +4894,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -4969,7 +4991,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5090,7 +5112,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5171,7 +5193,7 @@ export interface operations {
             path: {
                 /** @description The promotion’s id, as `GET …/promotions` reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5241,7 +5263,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5333,7 +5355,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5408,7 +5430,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5480,7 +5502,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5546,7 +5568,7 @@ export interface operations {
             path: {
                 /** @description A schema’s name — the segment after `_schemas/`, never the whole key. */
                 name: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5616,7 +5638,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5704,7 +5726,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5821,7 +5843,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5907,7 +5929,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -5982,7 +6004,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -6078,7 +6100,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -6163,7 +6185,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -6260,7 +6282,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -6345,7 +6367,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -6415,7 +6437,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6474,7 +6496,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6551,7 +6573,7 @@ export interface operations {
             path: {
                 /** @description The folder’s id, as `GET /folders` reports it. */
                 folderId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6619,7 +6641,7 @@ export interface operations {
             path: {
                 /** @description The folder’s id, as `GET /folders` reports it. */
                 folderId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6694,7 +6716,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6881,7 +6903,7 @@ export interface operations {
             path: {
                 /** @description The staged import’s id, as `POST …/import` answered it. */
                 importId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -6942,7 +6964,7 @@ export interface operations {
             path: {
                 /** @description The staged import’s id, as `POST …/import` answered it. */
                 importId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7012,7 +7034,7 @@ export interface operations {
                 importId: string;
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7104,7 +7126,7 @@ export interface operations {
             path: {
                 /** @description The staged import’s id, as `POST …/import` answered it. */
                 importId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7196,7 +7218,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7255,7 +7277,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7336,7 +7358,7 @@ export interface operations {
             path: {
                 /** @description The API key’s public `keyId` — the half of the credential that is safe to store and to name in a URL, not the database `id`. */
                 keyId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7393,7 +7415,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7452,7 +7474,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7531,7 +7553,7 @@ export interface operations {
             path: {
                 /** @description The member’s user id, as `GET /members` reports it. */
                 userId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7592,12 +7614,73 @@ export interface operations {
             };
         };
     };
+    "projects.forgetPreviousSlug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the project’s `previousSlugs`. */
+                slug: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "webhooks.list": {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7656,7 +7739,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7736,7 +7819,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7797,7 +7880,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7856,7 +7939,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -7943,7 +8026,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -8015,7 +8098,7 @@ export interface operations {
                 id: string;
                 /** @description The delivery’s id — a ULID, the same one the envelope and `Quillet-Delivery` carry. */
                 deliveryId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -8078,7 +8161,7 @@ export interface operations {
                 id: string;
                 /** @description The delivery’s id — a ULID, the same one the envelope and `Quillet-Delivery` carry. */
                 deliveryId: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -8148,7 +8231,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -8209,7 +8292,7 @@ export interface operations {
             path: {
                 /** @description The webhook’s id, as the list reports it. */
                 id: string;
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
             };
             cookie?: never;
@@ -8309,7 +8392,7 @@ export interface operations {
                 Range?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The asset id: 26 lowercase base32 characters. */
                 id: string;
@@ -8443,7 +8526,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -8568,7 +8651,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;
@@ -8695,7 +8778,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
-                /** @description The project’s slug, as it was created — never its id. */
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
                 project: string;
                 /** @description The environment’s key within the project. */
                 env: string;

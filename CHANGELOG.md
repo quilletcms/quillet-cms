@@ -9,10 +9,17 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [1.1.1] - 2026-10-25
 
-The running version in the dashboard, and the environment switcher back in the header on a phone.
+Renamable project slugs, the running version in the dashboard, and the environment switcher
+back in the header on a phone.
 
 ### Added
 
+- A project's slug can be renamed by its owner, in Settings › Project or with
+  `PATCH /api/v1/projects/{slug}`. The old slug stays an alias: API, delivery and asset URLs
+  written with it, pictures inside content included, keep working, and no other project can
+  take it. Settings › Project lists the old slugs under **Old slugs**, where removing one
+  (`DELETE /api/v1/projects/{slug}/previous-slugs/{old}`) makes those URLs answer 404 and frees
+  the slug. `ProjectView` gains `previousSlugs`.
 - The dashboard says which build of Quillet is running, at the bottom of the account menu:
   the version a release tags the image with and, when the image recorded it, the commit.
   `GET /api/v1/about` answers the same for a session or a CLI key. A new `BUILD_REVISION`
@@ -33,6 +40,10 @@ The running version in the dashboard, and the environment switcher back in the h
 - On a phone the environment switcher stays in the header instead of moving into the account
   menu, where it could not be found; the project's and the environment's names truncate to
   share the row. Quick open still moves into the menu below 640 px.
+- Promote can turn the direction round in a project with two environments. Each select used
+  to hide the environment the other held, which left From and To one option each; both now
+  list every environment, choosing the other side's swaps the two, and a ⇄ button between
+  them does the same.
 
 ## [1.1.0] - 2026-10-21
 

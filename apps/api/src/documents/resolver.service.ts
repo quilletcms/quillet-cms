@@ -50,6 +50,8 @@ import { effectiveSchemaOf, type KeyBinding } from './views'
  */
 export type ResolveContext = ContentScope & {
   projectSlug: string
+  /** The old slugs the project still answers to: a body may name its assets by one. */
+  previousSlugs: readonly string[]
   signPrivateAssets: boolean
 }
 
@@ -274,7 +276,7 @@ export class ResolverService {
     if (MARKDOWN_TYPES.has(resolved.type)) {
       const named = collectMarkdownAssetReferences(
         resolved.content,
-        this.urls.matcherFor(ctx.projectSlug),
+        this.urls.matcherFor(ctx.projectSlug, ctx.previousSlugs),
       )
       // The same cap the JSON walk applies, for the same reason: this is a
       // public route and the body was written by somebody else, so the number

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
 import { PageHeader } from '@/components/page-header'
+import { PreviousSlugs } from '@/components/settings/previous-slugs'
 import { ProjectForm } from '@/components/settings/project-form'
 import { SearchPanel } from '@/components/settings/search-panel'
 import { EmptyState } from '@/components/states/empty-state'
@@ -16,7 +17,7 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
 })
 
 /**
- * The project itself: what it is called and which locales it has.
+ * The project itself: what it is called, its slug and which locales it has.
  *
  * Owner-only to change, and there is nothing here that is not a change — a
  * read-only copy of three values already on screen in the header would be
@@ -37,8 +38,9 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  * The page header is drawn in every one of those states, so the page is named
  * whatever it goes on to say. Under it, an owner gets the project's settings
  * rows (dashboard redesign §5.7): General and Locales in one form with one
- * save bar, and Search as a row of its own after it, because it saves the
- * moment it changes and must not read as something Save changes would send.
+ * save bar, then Old slugs (only after a rename) and Search as rows of their
+ * own, because each acts the moment it is confirmed and must not read as
+ * something Save changes would send.
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
@@ -83,6 +85,7 @@ function ProjectSettings() {
   return (
     <ProjectPage>
       <ProjectForm project={project} />
+      <PreviousSlugs project={project} />
       <SearchPanel project={project} />
     </ProjectPage>
   )

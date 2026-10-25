@@ -1866,7 +1866,7 @@ export class DocumentsService {
   private async assertMarkdownAssets(ctx: ContentContext, input: UpsertInput): Promise<string[]> {
     const references = collectMarkdownAssetReferences(
       input.content,
-      this.assetUrls.matcherFor(ctx.project.slug),
+      this.assetUrls.matcherFor(ctx.project.slug, ctx.project.previousSlugs),
     )
     if (references.length === 0) return []
     const rows = await this.assets.byIds(
