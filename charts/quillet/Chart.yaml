@@ -2,8 +2,8 @@ apiVersion: v2
 name: quillet
 description: Quillet CMS — API, delivery API and dashboard in one process
 type: application
-version: 1.1.0
-appVersion: '1.1.0'
+version: 1.1.1
+appVersion: '1.1.1'
 kubeVersion: '>=1.27.0-0'
 dependencies:
   - name: mongodb
