@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { api } from '../client'
 import { qk } from '../keys'
 import { beginSession, endSession } from '../session'
-import type { components } from '../schema'
+import type { components, operations } from '../schema'
 
 export type MeView = components['schemas']['MeView']
 
@@ -93,6 +93,25 @@ export function useRegister() {
   return useMutation({
     mutationFn: async (body: { email: string; password: string; name: string }) =>
       (await api.POST('/api/v1/auth/register', { body })).data!,
+  })
+}
+
+type ChangePasswordBody =
+  operations['auth.changePassword']['requestBody']['content']['application/json']
+
+/**
+ * Replaces the signed-in person's password, given the current one.
+ *
+ * Nothing in the cache changes because of it: `me` says who is signed in, not
+ * how, and the session that made the change stays signed in. A 422 names the
+ * field it is about, which the form places; a 403 — an account that signs in
+ * with a provider and has no password — is the banner's.
+ */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (body: ChangePasswordBody) => {
+      await api.POST('/api/v1/auth/password', { body })
+    },
   })
 }
 

@@ -7,6 +7,16 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Added
+
+- A signed-in person can change their password, under **Password** on the Account page or
+  with `POST /api/v1/auth/password`. The current password is verified first and a wrong one
+  is refused under that field; the new one is held to the rule registration enforces. The
+  route is session only, like the token routes, and rate limited like sign-in. An account
+  that signs in with GitHub or Google and has no password is refused with a sentence saying
+  so: a password set from the dashboard would be a way in that the provider's allowlist
+  never checks again.
+
 ## [1.1.1] - 2026-10-25
 
 Renamable and deletable projects, the running version in the dashboard, and the environment

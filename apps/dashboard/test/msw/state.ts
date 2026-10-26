@@ -112,6 +112,12 @@ export type HandlerState = {
   members: MemberView[]
   /** Every registered account, so a login or an invitation can miss. */
   accounts: UserView[]
+  /**
+   * The one password every account signs in with, and what `POST
+   * /auth/password` replaces — so a test can see that a change landed, and
+   * that a refused one did not.
+   */
+  password: string
   /** What `GET /auth/options` says the sign-in page may offer. */
   authOptions: AuthOptionsView
   /** What `GET /about` says is running. */
@@ -544,6 +550,7 @@ function seed(): HandlerState {
     tokens: [structuredClone(fx.tokenView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
     accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
+    password: 'correct horse battery',
     // The plainest instance there is: password sign-up open, no provider
     // configured — so every provider test has to arrange the thing it is about.
     authOptions: { registration: 'open', github: false, google: false },

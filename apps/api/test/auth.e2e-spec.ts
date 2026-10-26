@@ -4,7 +4,9 @@ import type { Model } from 'mongoose'
 import request from 'supertest'
 import { User, type UserDocument } from '../src/auth/schemas/user.schema'
 import { JsonLogger } from '../src/common/logging/logger'
-import { registerAndLogin } from './helpers/factory'
+import { NOT_YOUR_PASSWORD, NO_PASSWORD_TO_CHANGE } from '../src/auth/auth.service'
+import { TOKEN_CANNOT_CHANGE_PASSWORD } from '../src/auth/auth.controller'
+import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
 
 /** The session cookie's own lifetime: the store's 7-day idle expiry. */
@@ -268,5 +270,171 @@ describe('auth with registration closed', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'kept@example.test', password: 'correct horse battery' })
       .expect(200)
+  })
+})
+
+describe('changing a password', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+  const users = () => ctx.app.get<Model<UserDocument>>(getModelToken(User.name))
+
+  const CURRENT = 'correct horse battery staple'
+  const NEXT = 'a different long passphrase'
+
+  const login = (email: string, password: string) =>
+    http().post('/api/v1/auth/login').send({ email, password })
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('stores the new password and stops accepting the old one', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(204)
+
+    await login(user.email, CURRENT).expect(401)
+    await login(user.email, NEXT).expect(200)
+    // And the session that made the change is still signed in.
+    await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+  })
+
+  it('refuses a wrong current password on that field and changes nothing', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: 'not it, and long enough', newPassword: NEXT })
+      .expect(422)
+    expect(res.body.error).toBe('validation_failed')
+    expect(res.body.fields).toEqual({ currentPassword: NOT_YOUR_PASSWORD })
+
+    await login(user.email, CURRENT).expect(200)
+    await login(user.email, NEXT).expect(401)
+  })
+
+  it('holds the new password to the rule registration enforces', async () => {
+    const { cookie } = await registerAndLogin(ctx.app, { password: CURRENT })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: CURRENT, newPassword: 'short' })
+      .expect(422)
+    expect(res.body.fields).toEqual({ newPassword: 'Use at least 12 characters.' })
+  })
+
+  it('refuses a body of the wrong shape before it verifies anything', async () => {
+    const { cookie } = await registerAndLogin(ctx.app, { password: CURRENT })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: { $ne: null }, newPassword: NEXT })
+      .expect(422)
+    expect(res.body.fields.currentPassword).toEqual(expect.any(String))
+  })
+
+  it('will not set the same password again', async () => {
+    const { cookie } = await registerAndLogin(ctx.app, { password: CURRENT })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: CURRENT, newPassword: CURRENT })
+      .expect(422)
+    expect(Object.keys(res.body.fields)).toEqual(['newPassword'])
+  })
+
+  it('tells an account that signs in with a provider that it has no password to change', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+    // What a GitHub or Google sign-in leaves behind (design §5.5): a row with
+    // no hash at all. The session it is holding is a real one.
+    await users().updateOne({ _id: user.id }, { $unset: { passwordHash: 1 } })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(403)
+    expect(res.body).toEqual({ error: 'forbidden', message: NO_PASSWORD_TO_CHANGE })
+
+    // Still no password: the route did not quietly set a first one.
+    await login(user.email, NEXT).expect(401)
+  })
+
+  it('answers a session whose account is gone as auth/me does: not signed in', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+    await users().deleteOne({ _id: user.id })
+
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(401)
+    expect(res.body.message).toBe('Sign in to continue.')
+  })
+
+  it('is session only: a personal access token and an API key are both refused', async () => {
+    const { cookie } = await registerAndLogin(ctx.app, { password: CURRENT })
+    const minted = await http()
+      .post('/api/v1/auth/tokens')
+      .set('Cookie', cookie)
+      .send({ name: 'laptop' })
+      .expect(201)
+    const byToken = await http()
+      .post('/api/v1/auth/password')
+      .set('Authorization', basicAuth(minted.body.tokenId, minted.body.secret))
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(403)
+    expect(byToken.body.message).toBe(TOKEN_CANNOT_CHANGE_PASSWORD)
+
+    const project = await createProject(ctx.app, cookie)
+    const key = await createKey(ctx.app, cookie, project.slug, { name: 'CI' })
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Authorization', basicAuth(key.keyId, key.secret))
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(403)
+
+    await http()
+      .post('/api/v1/auth/password')
+      .send({ currentPassword: CURRENT, newPassword: NEXT })
+      .expect(401)
+  })
+})
+
+describe('changing a password is rate limited', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  beforeAll(async () => {
+    ctx = await withTestApp({ env: { AUTH_RATE_LIMIT: '2' } })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('counts attempts against the auth budget, like login', async () => {
+    // Register and login each spend one hit of their own handler's budget;
+    // this handler's two are still unspent.
+    const { cookie } = await registerAndLogin(ctx.app)
+    const attempt = () =>
+      http()
+        .post('/api/v1/auth/password')
+        .set('Cookie', cookie)
+        .send({ currentPassword: 'wrong, but long enough', newPassword: 'another long passphrase' })
+    await attempt().expect(422)
+    await attempt().expect(422)
+    const res = await attempt().expect(429)
+    expect(res.body.error).toBe('rate_limited')
   })
 })

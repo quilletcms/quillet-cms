@@ -60,7 +60,7 @@ import { sharedPathsOf } from '@/lib/shared-paths'
 import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '@/lib/webhook-events'
 import { documentId, state, type DocumentId, type Role } from './state'
 
-/** The one password `POST /auth/login` accepts. */
+/** The password every account starts with — `state.password`, until a change replaces it. */
 export const PASSWORD = 'correct horse battery'
 
 const RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 }
@@ -73,6 +73,8 @@ const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_TOKEN = 'No such token.'
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
+const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
+const NOT_YOUR_PASSWORD = 'That is not your current password.'
 /** Far enough ahead to read as a live token, and fixed so a test can name it. */
 const EXPIRES = '2026-12-09T00:00:00.000Z'
 const NO_SUCH_ENVIRONMENT = 'No such environment.'
@@ -936,7 +938,7 @@ export const handlers: RequestHandler[] = [
     if (Object.keys(fields).length > 0) return invalid(fields, 'Could not sign you in.')
 
     const account = state.accounts.find((user) => user.email === body.email)
-    if (!account || body.password !== PASSWORD) {
+    if (!account || body.password !== state.password) {
       return envelope(401, 'unauthorized', BAD_CREDENTIALS)
     }
     state.me = account
@@ -969,6 +971,25 @@ export const handlers: RequestHandler[] = [
     state.accounts.push(account)
     state.me = account
     return HttpResponse.json(account, { status: 201 })
+  }),
+
+  http.post('/api/v1/auth/password', async ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const body = (await request.json()) as { currentPassword?: string; newPassword?: string }
+    const fields: Record<string, string> = {}
+    if (typeof body.currentPassword !== 'string') {
+      fields.currentPassword = 'Enter your current password.'
+    }
+    if ((body.newPassword ?? '').length < 12) fields.newPassword = 'Use at least 12 characters.'
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_CHANGE_PASSWORD)
+    // Verified after the shape, as the API does it: a wrong one is a field
+    // error under the input, never a 401 for somebody who is signed in.
+    if (body.currentPassword !== state.password) {
+      return invalid({ currentPassword: NOT_YOUR_PASSWORD }, COULD_NOT_CHANGE_PASSWORD)
+    }
+    state.password = body.newPassword ?? state.password
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // ── personal access tokens ────────────────────────────────────────────────

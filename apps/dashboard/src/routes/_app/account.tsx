@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { usePerson } from '@/api/hooks/auth'
+import { PasswordPanel } from '@/components/account/password-panel'
 import { TokensPanel } from '@/components/account/tokens-panel'
 import { PageHeader } from '@/components/page-header'
 import { AppFrame } from '@/components/shell/app-frame'
@@ -19,8 +20,9 @@ export const Route = createFileRoute('/_app/account')({
  * projects list's header for the same reason that page does (spec §5.8), and
  * the page header says who is signed in, since that is whose tokens these are.
  *
- * The rows are settings rows, as on a project's settings pages, so a second
- * thing about the person lands as a row under this one.
+ * The rows are settings rows, as on a project's settings pages: the tokens,
+ * and under them the password. In a parent of their own, because each row
+ * draws the hairline under itself but the last.
  */
 function AccountPage() {
   const me = usePerson()
@@ -34,7 +36,10 @@ function AccountPage() {
           description={me?.email ? `Signed in as ${me.email}.` : undefined}
         />
       </div>
-      <TokensPanel />
+      <div>
+        <TokensPanel />
+        <PasswordPanel />
+      </div>
     </AppFrame>
   )
 }

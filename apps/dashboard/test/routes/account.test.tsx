@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { PASSWORD } from '../msw/handlers'
 import { server } from '../msw/server'
 import { fx, NOW } from '../msw/fixtures'
 import { state } from '../msw/state'
@@ -199,6 +200,94 @@ describe('/account', () => {
     await renderRoute('/account')
     expect(await screen.findByRole('alert')).toHaveTextContent('The token store is unreachable.')
     expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+  })
+})
+
+describe('/account › changing the password', () => {
+  const NEXT = 'a different long passphrase'
+
+  /** The three fields, found inside the row so a token's inputs cannot be mistaken for them. */
+  async function fields() {
+    const row = await screen.findByRole('region', { name: 'Password' })
+    return {
+      row,
+      current: within(row).getByLabelText('Current password'),
+      next: within(row).getByLabelText('New password'),
+      confirm: within(row).getByLabelText('Confirm new password'),
+      submit: within(row).getByRole('button', { name: 'Change password' }),
+    }
+  }
+
+  it('changes it, says so, and clears the form', async () => {
+    await renderRoute('/account')
+    const { row, current, next, confirm, submit } = await fields()
+
+    await userEvent.type(current, PASSWORD)
+    await userEvent.type(next, NEXT)
+    await userEvent.type(confirm, NEXT)
+    await userEvent.click(submit)
+
+    // Politely announced rather than as an alert: it reports the button
+    // pressed a moment ago, where the answer appears.
+    expect(await within(row).findByRole('status')).toHaveTextContent(
+      'Your password has been changed.',
+    )
+    expect(state.password).toBe(NEXT)
+    // Nothing typed stays on the screen afterwards: the fields are a
+    // credential, and the form is finished with them.
+    expect(current).toHaveValue('')
+    expect(next).toHaveValue('')
+    expect(confirm).toHaveValue('')
+  })
+
+  it('puts a wrong current password under the field it was typed into', async () => {
+    await renderRoute('/account')
+    const { current, next, confirm, submit } = await fields()
+
+    await userEvent.type(current, 'not the one, but long enough')
+    await userEvent.type(next, NEXT)
+    await userEvent.type(confirm, NEXT)
+    await userEvent.click(submit)
+
+    await waitFor(() =>
+      expect(current).toHaveAccessibleDescription('That is not your current password.'),
+    )
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+    expect(state.password).toBe(PASSWORD)
+    // What was typed into the other two is kept: only the one field was wrong.
+    expect(next).toHaveValue(NEXT)
+  })
+
+  it('catches a confirmation that does not match, and a short password, without asking the server', async () => {
+    await renderRoute('/account')
+    const { current, next, confirm, submit } = await fields()
+
+    await userEvent.type(current, PASSWORD)
+    await userEvent.type(next, 'short')
+    await userEvent.type(confirm, 'shorter')
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(next).toHaveAccessibleDescription(/Use at least 12 characters\./))
+    expect(confirm).toHaveAccessibleDescription('The two passwords do not match.')
+    expect(state.password).toBe(PASSWORD)
+  })
+
+  it('tells an account with no password so, above the form', async () => {
+    const sentence = 'This account signs in with GitHub or Google and has no password to change.'
+    server.use(
+      http.post('/api/v1/auth/password', () =>
+        HttpResponse.json({ error: 'forbidden', message: sentence }, { status: 403 }),
+      ),
+    )
+    await renderRoute('/account')
+    const { current, next, confirm, submit } = await fields()
+
+    await userEvent.type(current, PASSWORD)
+    await userEvent.type(next, NEXT)
+    await userEvent.type(confirm, NEXT)
+    await userEvent.click(submit)
+
+    expect(await screen.findByTestId('form-banner')).toHaveTextContent(sentence)
   })
 })
 
