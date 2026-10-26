@@ -77,7 +77,7 @@ export const copy = {
   inheritedFrom: (locale: string) => `Inherited from ${locale}`,
   unpublishedChanges: 'Unpublished changes',
   secretShownOnce:
-    'Copy this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
+    'Copy or download this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
   /**
    * The webhook's own sentence: the same shape as a key's, with the way back
    * that actually exists for a webhook. A key is revoked and replaced; a

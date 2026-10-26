@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { SecretReveal } from '@/components/secret-reveal'
+import { fileStem } from '@/lib/download-text'
 import { copy } from '@/lib/copy'
 import { NewKeyForm } from './new-key-form'
 import type { components } from '@/api/schema'
@@ -68,7 +69,15 @@ export function NewKeyDialog({ slug, environments }: NewKeyDialogProps) {
           <SecretReveal
             secret={minted.secret}
             notice={copy.secretShownOnce}
-            caption={`${minted.name} · ${minted.keyId}`}
+            caption={`${minted.name} · ${minted.kind} key`}
+            // The id is public and in the table afterwards; the secret is
+            // neither. Both are offered here because both are needed, and
+            // this is the moment they go into a CI secret or an `.env`.
+            identity={{ label: 'Key ID', value: minted.keyId, name: 'key ID' }}
+            download={{
+              identity: `quillet-key-${fileStem(minted.name, 'key')}-id.txt`,
+              secret: `quillet-key-${fileStem(minted.name, 'key')}-secret.txt`,
+            }}
             onAcknowledge={() => {
               setMinted(null)
               setOpen(false)

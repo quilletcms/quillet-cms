@@ -56,7 +56,8 @@ export class ApiKey {
    * Set instead of deleting the row: a revoked key is evidence — the name and
    * `lastUsedAt` are what an owner reads when working out what a leaked key
    * touched — and a deleted one would leave its `keyId` free to be minted
-   * again by chance.
+   * again by chance. Deleting is a second, separate step an owner takes only
+   * once this is set (`KeysService.remove`), when the record has served.
    */
   @Prop({ type: Date, default: null })
   revokedAt!: Date | null

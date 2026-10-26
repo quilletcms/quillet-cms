@@ -56,6 +56,11 @@ export const ERROR_SCHEMAS = {
       'Two writers reached the same document at once and this one lost every ' +
       'attempt it was allowed. Nothing is broken: read again and retry.',
   }),
+  NotRevoked: z.object({ error: z.literal('not_revoked'), message: z.string() }).meta({
+    description:
+      'A key that still works cannot be removed. Revoke it first — a live key is ' +
+      'evidence of what can reach the project until somebody has decided it should not.',
+  }),
   BaseMismatch: z
     .object({
       error: z.literal('base_mismatch'),
@@ -312,6 +317,11 @@ export const ERROR_RESPONSES = {
     status: 409,
     description: 'Another writer changed the same document first. Read again and retry.',
     schema: errorRef('Conflict'),
+  },
+  notRevoked: {
+    status: 409,
+    description: 'The key has not been revoked. Revoke it first, then remove it.',
+    schema: errorRef('NotRevoked'),
   },
   inUse: {
     status: 409,

@@ -2306,6 +2306,19 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  http.post('/api/v1/projects/:project/keys/:keyId/remove', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const at = state.keys.findIndex((row) => row.keyId === String(params.keyId))
+    if (at === -1) return envelope(404, 'not_found', NO_SUCH_KEY)
+    // The second step of two: a key that still works is not removed.
+    if (state.keys[at].revokedAt === null) {
+      return envelope(409, 'not_revoked', 'Revoke the key before removing it.')
+    }
+    state.keys.splice(at, 1)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
   // ── webhooks ──────────────────────────────────────────────────────────────
   http.get('/api/v1/projects/:project/webhooks', ({ params }) => {
     const denied = refuse(String(params.project), 'owner')

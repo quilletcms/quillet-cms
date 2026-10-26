@@ -23,6 +23,7 @@ import { SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { KeysService } from './keys.service'
+import { NotRevokedException } from './not-revoked'
 import { KEY_KINDS, SCOPES } from './scopes'
 import { toKeyView, type KeyView, type MintedKeyView } from './views'
 
@@ -153,6 +154,33 @@ export class KeysController {
   async revoke(@Req() req: Request, @Param('keyId') keyId: string): Promise<void> {
     const revoked = await this.keys.revoke(projectOf(req)._id.toString(), keyId)
     if (!revoked) throw new NotFoundException('No such API key.')
+  }
+
+  /**
+   * The second step, for a key that has already taken the first. A revoked key
+   * stays in the list as evidence; this is how an owner decides the evidence
+   * has served its purpose.
+   */
+  @Post(':keyId/remove')
+  @RequireRole('owner')
+  @HttpCode(204)
+  @ApiRoute({
+    id: 'keys.remove',
+    summary: 'Remove a revoked API key',
+    description:
+      'Owners only. Deletes the row of a key that has already been revoked, so it ' +
+      'leaves the list for good; a key that still works is refused with `not_revoked` ' +
+      '— revoke it first. Nothing else changes: the key was already answering 401.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'keyId'],
+    status: 204,
+    responseDescription: 'The key is gone from the project.',
+    errors: ['forbidden', 'notFound', 'notRevoked'],
+  })
+  async remove(@Req() req: Request, @Param('keyId') keyId: string): Promise<void> {
+    const outcome = await this.keys.remove(projectOf(req)._id.toString(), keyId)
+    if (outcome === 'missing') throw new NotFoundException('No such API key.')
+    if (outcome === 'live') throw new NotRevokedException()
   }
 
   /**

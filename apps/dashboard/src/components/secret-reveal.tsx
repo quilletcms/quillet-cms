@@ -1,18 +1,36 @@
 import { useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Download } from 'lucide-react'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { downloadText } from '@/lib/download-text'
 
 interface SecretRevealProps {
   /** The string itself — the only time it will ever exist on this screen. */
   secret: string
   /** The sentence above it, in the words of whatever was just minted. */
   notice: string
-  /** What it belongs to, under the field: a name and a public id. */
+  /** What it belongs to, under the field: a name, and a public id when
+   * `identity` does not already show it. */
   caption: string
+  /**
+   * The public half of the credential, shown as a field of its own above the
+   * secret — a key's `keyId`, which is the Basic-auth username the secret is
+   * the password for. Both halves are needed, and the moment of minting is
+   * when both go into a CI secret or an `.env` file, so both are offered here
+   * with a copy each. `name` is how the buttons say which half they act on:
+   * "Copy key ID", beside "Copy secret".
+   */
+  identity?: { label: string; value: string; name: string }
+  /**
+   * File names to offer each half as a download under, `secret` and (when
+   * `identity` is shown) `identity`. Absent, nothing is downloadable: a
+   * webhook secret goes into a server's configuration by hand, and a file on
+   * a laptop is not where it should rest.
+   */
+  download?: { identity?: string; secret: string }
   /**
    * The code that verifies a delivery, **as the server sent it** — the string
    * on the webhook's own view (spec §4.3, §10.3), never a copy kept here.
@@ -48,22 +66,12 @@ export function SecretReveal({
   secret,
   notice,
   caption,
+  identity,
+  download,
   snippet,
   onAcknowledge,
 }: SecretRevealProps) {
-  const [copied, setCopied] = useState(false)
   const [copiedSnippet, setCopiedSnippet] = useState(false)
-
-  async function onCopy() {
-    try {
-      await navigator.clipboard?.writeText(secret)
-      setCopied(true)
-    } catch {
-      // Denied permission, or a browser without the API. Saying nothing is
-      // right: the secret is on screen and selectable, which is the fallback
-      // the button was a shortcut for.
-    }
-  }
 
   async function onCopySnippet() {
     if (!snippet) return
@@ -71,7 +79,9 @@ export function SecretReveal({
       await navigator.clipboard?.writeText(snippet)
       setCopiedSnippet(true)
     } catch {
-      // As above: the snippet is on screen and selectable.
+      // Denied permission, or a browser without the API. Saying nothing is
+      // right: the snippet is on screen and selectable, which is the fallback
+      // the button was a shortcut for.
     }
   }
 
@@ -86,26 +96,29 @@ export function SecretReveal({
           and this has to be read before the button underneath it is pressed. */}
       <Banner tone="info">{notice}</Banner>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="minted-secret" className="text-sm font-medium">
-          Secret
-        </label>
-        <div className="flex items-center gap-2">
-          <Input
-            id="minted-secret"
-            readOnly
-            value={secret}
-            spellCheck={false}
-            className="font-mono"
-            onFocus={(event) => event.currentTarget.select()}
-          />
-          <Button type="button" variant="outline" onClick={() => void onCopy()}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">{caption}</p>
-      </div>
+      {identity ? (
+        <CredentialField
+          id="minted-key-id"
+          label={identity.label}
+          value={identity.value}
+          // Always said in full here: with two Copy buttons on one screen, the
+          // one word alone names neither.
+          name={identity.name}
+          download={download?.identity}
+        />
+      ) : null}
+
+      <CredentialField
+        id="minted-secret"
+        label="Secret"
+        value={secret}
+        // Spelled out only when there is another field to tell it from: alone,
+        // "Copy" is already unambiguous, and is what every screen that shows
+        // one secret has always said.
+        name={identity ? 'secret' : undefined}
+        download={download?.secret}
+        caption={caption}
+      />
 
       {snippet ? (
         // Open on arrival, because this is the moment the secret exists and
@@ -143,6 +156,91 @@ export function SecretReveal({
           I have copied the secret
         </Button>
       </DialogFooter>
+    </div>
+  )
+}
+
+/**
+ * One half of a credential: a read-only field, a Copy, and a Download when
+ * the half has a file name to go under.
+ *
+ * The value sits in a read-only input rather than in a paragraph so that
+ * select-all, drag-select and a password manager's field detection all work on
+ * it; the Copy button is for everybody else. It is read-only rather than
+ * disabled because a disabled input cannot be focused, selected or copied from
+ * by keyboard at all.
+ *
+ * `name` goes into the Copy button's accessible name — "Copy secret" — while
+ * the button reads "Copy": the subject is right there in the label above, and
+ * repeating it in print would cost width the dialog has not got on a phone.
+ * The printed word is the first word of the label, as the content-name rule
+ * asks.
+ */
+function CredentialField({
+  id,
+  label,
+  value,
+  name,
+  download,
+  caption,
+}: {
+  id: string
+  label: string
+  value: string
+  name?: string
+  download?: string
+  caption?: string
+}) {
+  const [copied, setCopied] = useState(false)
+
+  async function onCopy() {
+    try {
+      await navigator.clipboard?.writeText(value)
+      setCopied(true)
+    } catch {
+      // Denied permission, or a browser without the API. Saying nothing is
+      // right: the value is on screen and selectable, which is the fallback
+      // the button was a shortcut for.
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <Input
+          id={id}
+          readOnly
+          value={value}
+          spellCheck={false}
+          className="font-mono"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={name ? `${copied ? 'Copied' : 'Copy'} ${name}` : undefined}
+          onClick={() => void onCopy()}
+        >
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+        {download ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={`Download ${name ?? label.toLowerCase()}`}
+            title={`Download ${name ?? label.toLowerCase()}`}
+            onClick={() => downloadText(download, value)}
+          >
+            <Download aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {caption ? <p className="text-xs text-muted-foreground">{caption}</p> : null}
     </div>
   )
 }
