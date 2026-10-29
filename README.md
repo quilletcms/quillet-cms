@@ -2502,17 +2502,18 @@ provider sends the browser back to `BASE_URL`, so set
 **Linking.** A person who already has a password account and signs in with a
 provider whose verified email matches is signed in as that account, which is
 then linked; the password keeps working. An account made by a provider has no
-password, and a password attempt against it gets the same 401 as any wrong
-password. Each of the four provider routes carries its own per-address budget,
-like `login` and `register`.
+password until it sets one under **Password** on the Account page, and until
+then a password attempt against it gets the same 401 as any wrong password.
+Each of the four provider routes carries its own per-address budget, like
+`login` and `register`.
 
 ## Personal access tokens
 
 An API key belongs to a project and can never be an owner — so creating a
 project or an environment, editing settings, adding members and minting keys
 are all refused to one, on purpose. A **personal access token** is the other
-credential: a person mints one for themselves on the dashboard's **Account**
-page, and it authenticates as them, with their memberships and their roles, in
+credential: a person mints one for themselves under **Tokens** on the dashboard's
+**Account** page, and it authenticates as them, with their memberships and their roles, in
 every project. It is presented exactly as a key is, over HTTP basic with the
 token id as the user name and the secret as the password, so the CLI and
 anything else that can send a key can send a token with no change:

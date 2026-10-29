@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import * as argon2 from 'argon2'
 import type { Model } from 'mongoose'
@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { ConfigService } from '../config/config.module'
+import { NOT_SIGNED_IN } from './guards/session.guard'
 import { User, type UserDocument } from './schemas/user.schema'
 import { secureFor } from './session.cookie'
 import { SessionStore } from './session.store'
@@ -13,8 +14,19 @@ import type { AuthOptionsView } from './views.schema'
 
 const HASH_OPTIONS: argon2.HashOptions = { type: argon2.argon2id }
 
+/** What a wrong current password is told, under the field it was typed into. */
+export const NOT_YOUR_PASSWORD = 'That is not your current password.'
+
 /** The public view of a user: everything a client may see, and nothing else. */
 export type UserProfile = { id: string; email: string; name: string }
+
+/**
+ * The same person as `auth/me` describes them: the profile, and whether the
+ * account has a password. Not part of `UserProfile`, which `register` and
+ * `login` answer — a password sign-in has one by definition, and a registration
+ * has just set one.
+ */
+export type PersonProfile = UserProfile & { hasPassword: boolean }
 
 function toProfile(user: UserDocument): UserProfile {
   return { id: user._id.toString(), email: user.email, name: user.name }
@@ -89,14 +101,54 @@ export class AuthService {
     return { token: await this.sessions.create(user._id.toString()), user: toProfile(user) }
   }
 
+  /**
+   * Replaces the password of the signed-in person, once the current one has
+   * been verified — or sets a first one for an account that has none.
+   *
+   * The current password is checked here rather than trusted from the session:
+   * a browser left open is not the same as knowing the password, and this is
+   * the one change a session can make that outlives it. A wrong or missing one
+   * is a field error, not a 401 — the caller is signed in, and the answer
+   * belongs under the input they typed into.
+   *
+   * An account a GitHub or Google sign-in created has no hash (design §5.5)
+   * and nothing to verify against, so the session is the proof: the same
+   * session can already mint a personal access token that outlives it, so it
+   * is the trust boundary for this account already. A current password sent
+   * anyway is ignored rather than refused — there is nothing it could be
+   * wrong about. Once the account has one, the next change asks for it.
+   */
+  async changePassword(userId: string, current: string | undefined, next: string): Promise<void> {
+    const user = await this.users.findById(userId).exec()
+    // The session outlived the account: the answer `auth/me` gives.
+    if (!user) throw new UnauthorizedException(NOT_SIGNED_IN)
+    if (user.passwordHash) {
+      if (current === undefined) {
+        throw new FieldValidationException(
+          { currentPassword: 'Enter your current password.' },
+          'Could not change the password.',
+        )
+      }
+      const ok = await argon2.verify(user.passwordHash, current).catch(() => false)
+      if (!ok) {
+        throw new FieldValidationException(
+          { currentPassword: NOT_YOUR_PASSWORD },
+          'Could not change the password.',
+        )
+      }
+    }
+    user.passwordHash = await argon2.hash(next, HASH_OPTIONS)
+    await user.save()
+  }
+
   async logout(token: string | undefined): Promise<void> {
     if (token) await this.sessions.destroy(token)
   }
 
   /** `null` when the session outlived the account it belongs to. */
-  async profile(userId: string): Promise<UserProfile | null> {
+  async profile(userId: string): Promise<PersonProfile | null> {
     const user = await this.users.findById(userId).exec()
-    return user ? toProfile(user) : null
+    return user ? { ...toProfile(user), hasPassword: Boolean(user.passwordHash) } : null
   }
 
   private decoyHash(): Promise<string> {

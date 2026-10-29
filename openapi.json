@@ -649,6 +649,109 @@
         ]
       }
     },
+    "/api/v1/auth/password": {
+      "post": {
+        "description": "Verifies the current password and stores the new one, which is held to the same rule as registration. A wrong or missing current password is a 422 on `currentPassword`. An account that signs in with GitHub or Google and has no password yet (`hasPassword` on `auth.me` is false) sets its first one without a current password, and can then sign in with its email as well; a `currentPassword` sent anyway is ignored. Session only: a personal access token or an API key is refused, so a leaked credential cannot make itself permanent. Rate limited per address, like `login`.",
+        "operationId": "auth.changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12
+                  }
+                },
+                "required": [
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password is changed, or set. This session stays signed in."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change your password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/register": {
       "post": {
         "description": "Rate limited per address. Registering does not sign you in: call `login` next. Answers 404 while `AUTH_REGISTRATION=closed`, as if the route did not exist.",
@@ -13097,6 +13200,9 @@
               "session",
               "token"
             ]
+          },
+          "hasPassword": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -13104,10 +13210,11 @@
           "email",
           "name",
           "kind",
-          "via"
+          "via",
+          "hasPassword"
         ],
         "additionalProperties": false,
-        "description": "A signed-in person, and which credential they arrived with."
+        "description": "A signed-in person, which credential they arrived with, and whether the account has a password to change."
       },
       "PersonalTokenView": {
         "type": "object",

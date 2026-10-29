@@ -1,5 +1,6 @@
 import { createFileRoute, getRouteApi, Link, Outlet } from '@tanstack/react-router'
 import { useMyRole } from '@/api/hooks/members'
+import { EXACT_SECTION, SECTION_LINK } from '@/components/shell/section-link'
 import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb, useShellPanel } from '@/components/shell/use-shell-slots'
 
@@ -10,25 +11,6 @@ export const Route = createFileRoute('/_app/p/$project/settings')({
 })
 
 /**
- * Which section is the one being looked at, and never a section that merely
- * contains it.
- *
- * `exact` matters here and nowhere else in the dashboard: `/settings` is a
- * prefix of `/settings/keys`, so without it the router marks Project active on
- * every one of these screens — two `aria-current="page"` in one navigation, and
- * two lifted rows to go with them.
- */
-const HERE = { exact: true } as const
-
-/**
- * What one section looks like in the panel: a quiet row, and the one being
- * looked at lifted off the panel as a card — the mark Media's folder list uses
- * for where you are (spec §3.3).
- */
-const SECTION =
-  'block rounded-md px-2.5 py-2 text-sm text-foreground/80 outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-background aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:shadow-sm aria-[current=page]:ring-1 aria-[current=page]:ring-foreground/10'
-
-/**
  * Everything about a project that is not its content (spec §9.1).
  *
  * Five sections rather than five parts of one form: they are read at different
@@ -37,7 +19,8 @@ const SECTION =
  *
  * The sections are the left panel's list (dashboard redesign §3.3, §5.7), the
  * way Content's panel is its tree: a vertical `<nav>` of links, because each
- * one changes the address. Tab moves between them and Enter follows one, and
+ * one changes the address, drawn as every panel's list of sections is
+ * (`section-link.ts`). Tab moves between them and Enter follows one, and
  * in a narrow window the panel is the sheet behind "Show Settings", which
  * closes when a link takes the page somewhere else. Each page under it names
  * itself with its own page header.
@@ -70,8 +53,8 @@ function SettingsLayout() {
                 to="/p/$project/settings"
                 params={params}
                 search={search}
-                activeOptions={HERE}
-                className={SECTION}
+                activeOptions={EXACT_SECTION}
+                className={SECTION_LINK}
               >
                 Project
               </Link>
@@ -81,8 +64,8 @@ function SettingsLayout() {
                 to="/p/$project/settings/environments"
                 params={params}
                 search={search}
-                activeOptions={HERE}
-                className={SECTION}
+                activeOptions={EXACT_SECTION}
+                className={SECTION_LINK}
               >
                 Environments
               </Link>
@@ -93,8 +76,8 @@ function SettingsLayout() {
                   to="/p/$project/settings/keys"
                   params={params}
                   search={search}
-                  activeOptions={HERE}
-                  className={SECTION}
+                  activeOptions={EXACT_SECTION}
+                  className={SECTION_LINK}
                 >
                   Keys
                 </Link>
@@ -106,8 +89,8 @@ function SettingsLayout() {
                   to="/p/$project/settings/webhooks"
                   params={params}
                   search={search}
-                  activeOptions={HERE}
-                  className={SECTION}
+                  activeOptions={EXACT_SECTION}
+                  className={SECTION_LINK}
                 >
                   Webhooks
                 </Link>
@@ -118,8 +101,8 @@ function SettingsLayout() {
                 to="/p/$project/settings/members"
                 params={params}
                 search={search}
-                activeOptions={HERE}
-                className={SECTION}
+                activeOptions={EXACT_SECTION}
+                className={SECTION_LINK}
               >
                 Members
               </Link>

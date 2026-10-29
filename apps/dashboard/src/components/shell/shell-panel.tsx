@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode, type Ref } from 'react'
 import { useRouterState } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { PanelLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -22,6 +23,36 @@ const TITLE_ROW = 'flex h-12 shrink-0 items-center px-4 text-sm font-semibold'
 /** The part of the panel that scrolls, and the host the slot portals into. */
 const HOST = 'min-h-0 flex-1 overflow-y-auto px-3 pb-3'
 
+interface PanelProps {
+  /** The landmark's name: whose panel this is. */
+  label: string
+  /** The name over it, which is the section's. */
+  title?: string
+  /** The scrolling host, for a panel whose contents arrive through a portal. */
+  hostRef?: Ref<HTMLDivElement>
+  children?: ReactNode
+}
+
+/**
+ * A panel beside the page: a title row, and under it the part that scrolls
+ * (spec §3.3). The project shell draws one for whatever the open section
+ * navigates by, and the Account page one for its sections; this is the shape
+ * they share, so the two read as the same thing.
+ */
+export function Panel({ label, title, hostRef, children }: PanelProps) {
+  return (
+    <aside
+      aria-label={label}
+      className="flex min-h-0 w-64 shrink-0 flex-col border-r bg-sidebar/60"
+    >
+      {title ? <p className={TITLE_ROW}>{title}</p> : null}
+      <div ref={hostRef} className={HOST}>
+        {children}
+      </div>
+    </aside>
+  )
+}
+
 /**
  * The left panel: whatever the open section navigates by — the tree of its
  * documents on Content, its folders on Media (spec §3.3).
@@ -41,32 +72,38 @@ export function ShellPanel() {
   const narrow = useMediaQuery(PANEL_NARROW)
   if (panelFillers === 0 || narrow) return null
 
-  return (
-    <aside
-      aria-label="Project"
-      className="flex min-h-0 w-64 shrink-0 flex-col border-r bg-sidebar/60"
-    >
-      {panelTitle ? <p className={TITLE_ROW}>{panelTitle}</p> : null}
-      <div ref={setSidebar} className={HOST} />
-    </aside>
-  )
+  return <Panel label="Project" title={panelTitle} hostRef={setSidebar} />
+}
+
+interface PanelSheetProps extends PanelProps {
+  /** The name over the sheet; never empty, since a dialog has to be called something. */
+  title: string
+  /** What the button that opens it says. */
+  trigger: string
+  /** Where the button sits in the row it is drawn in. */
+  triggerClassName?: string
 }
 
 /**
  * The same panel in a window too narrow to keep it beside the page: a button
- * at the start of the section tabs, "Show Content", opening it as a sheet over
- * the page (spec §3.6).
+ * opening it as a sheet over the page (spec §3.6).
  *
- * Open only on the page it was opened on. Picking a document in the tree is
- * what the sheet was opened for, and leaving it over the document that just
- * opened would make the person close it by hand every time; a folder (`?prefix=`)
- * is the same page, so the tree stays open to go on browsing. Closed by the
- * page changing, focus goes to the page as it would after any other change of
- * page (`useRouteFocus`) rather than back to this button.
+ * Open only on the page it was opened on. Picking a document in the tree, or
+ * a section in a list, is what the sheet was opened for, and leaving it over
+ * the page that just opened would make the person close it by hand every
+ * time; a folder (`?prefix=`) is the same page, so the tree stays open to go
+ * on browsing. Closed by the page changing, focus goes to the page as it would
+ * after any other change of page (`useRouteFocus`) rather than back to this
+ * button.
  */
-export function ShellPanelToggle() {
-  const { setSidebar, panelFillers, panelTitle } = useShellChrome()
-  const narrow = useMediaQuery(PANEL_NARROW)
+export function PanelSheet({
+  label,
+  title,
+  trigger,
+  triggerClassName,
+  hostRef,
+  children,
+}: PanelSheetProps) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [openOn, setOpenOn] = useState<string | null>(null)
   // Whether the person closed it, as against the page changing under it.
@@ -76,10 +113,6 @@ export function ShellPanelToggle() {
   // closed would otherwise remember where it was opened and pop back over that
   // page — and pull focus into itself — on the way back to it.
   if (openOn !== null && openOn !== pathname) setOpenOn(null)
-  if (panelFillers === 0 || !narrow) return null
-
-  // A route that fills the panel names it; until it has, "panel" is still true.
-  const label = panelTitle ? `Show ${panelTitle}` : 'Show panel'
 
   return (
     <Sheet
@@ -90,9 +123,9 @@ export function ShellPanelToggle() {
       }}
     >
       <SheetTrigger asChild>
-        <Button variant="ghost" size="sm" className="mb-1.5 self-end">
+        <Button variant="ghost" size="sm" className={cn('mb-1.5', triggerClassName)}>
           <PanelLeft aria-hidden="true" />
-          {label}
+          {trigger}
         </Button>
       </SheetTrigger>
       <SheetContent
@@ -107,11 +140,34 @@ export function ShellPanelToggle() {
           document.getElementById(CONTENT_ID)?.focus({ preventScroll: true })
         }}
       >
-        <SheetTitle className={TITLE_ROW}>{panelTitle ?? 'Panel'}</SheetTitle>
-        <aside aria-label="Project" className="flex min-h-0 flex-1 flex-col">
-          <div ref={setSidebar} className={HOST} />
+        <SheetTitle className={TITLE_ROW}>{title}</SheetTitle>
+        <aside aria-label={label} className="flex min-h-0 flex-1 flex-col">
+          <div ref={hostRef} className={HOST}>
+            {children}
+          </div>
         </aside>
       </SheetContent>
     </Sheet>
+  )
+}
+
+/**
+ * The project shell's panel in a narrow window: "Show Content" at the start of
+ * the section tabs, opening the same landmark as a sheet (spec §3.6).
+ */
+export function ShellPanelToggle() {
+  const { setSidebar, panelFillers, panelTitle } = useShellChrome()
+  const narrow = useMediaQuery(PANEL_NARROW)
+  if (panelFillers === 0 || !narrow) return null
+
+  // A route that fills the panel names it; until it has, "panel" is still true.
+  return (
+    <PanelSheet
+      label="Project"
+      title={panelTitle ?? 'Panel'}
+      trigger={panelTitle ? `Show ${panelTitle}` : 'Show panel'}
+      triggerClassName="self-end"
+      hostRef={setSidebar}
+    />
   )
 }

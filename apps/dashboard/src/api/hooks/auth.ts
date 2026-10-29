@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { api } from '../client'
 import { qk } from '../keys'
 import { beginSession, endSession } from '../session'
-import type { components } from '../schema'
+import type { components, operations } from '../schema'
 
 export type MeView = components['schemas']['MeView']
 
@@ -93,6 +93,33 @@ export function useRegister() {
   return useMutation({
     mutationFn: async (body: { email: string; password: string; name: string }) =>
       (await api.POST('/api/v1/auth/register', { body })).data!,
+  })
+}
+
+type ChangePasswordBody =
+  operations['auth.changePassword']['requestBody']['content']['application/json']
+
+/**
+ * Replaces the signed-in person's password, given the current one — or sets
+ * a first one, with no current password, for an account a GitHub or Google
+ * sign-in created.
+ *
+ * The session that made the change stays signed in. `me` is asked again
+ * afterwards because it says whether the account has a password, and setting
+ * a first one changes that answer: the Account page reads it to offer
+ * changing rather than setting from then on. Not awaited, so the form hears
+ * of the success as soon as the API has answered rather than after the
+ * refetch. A 422 names the field it is about, which the form places.
+ */
+export function useChangePassword() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ChangePasswordBody) => {
+      await api.POST('/api/v1/auth/password', { body })
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.me() })
+    },
   })
 }
 

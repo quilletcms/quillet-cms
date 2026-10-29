@@ -7,6 +7,22 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Added
+
+- A signed-in person can change their password, under **Password** on the Account page or
+  with `POST /api/v1/auth/password`. The current password is verified first and a wrong one
+  is refused under that field; the new one is held to the rule registration enforces. The
+  route is session only, like the token routes, and rate limited like sign-in. An account
+  that signs in with GitHub or Google and has no password yet is offered **Set a password**
+  instead, with no current password to give: the signed-in session is the proof, as it is
+  for minting a token, and from then on the email and the password are a way in too. The
+  person's `GET /api/v1/auth/me` answer gains `hasPassword`, which says which of the two
+  the page should offer.
+- The Account page is in sections, listed in a panel beside it the way a project's settings
+  are: **Tokens** at `/account/tokens` and **Password** at `/account/password`, with
+  `/account` landing on Tokens so every existing link still works. In a narrow window the
+  panel folds behind **Show Account**.
+
 ## [1.1.1] - 2026-10-25
 
 Renamable and deletable projects, the running version in the dashboard, and the environment

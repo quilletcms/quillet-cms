@@ -39,11 +39,35 @@ import type { MeView } from './views'
 // `z.email()` is the zod 4 spelling. Twelve characters rather than a character
 // -class rule: length is what actually resists guessing, and rules about
 // symbols only push people towards "Passw0rd!".
+const passwordRule = z.string().min(12, 'Use at least 12 characters.')
+
 const registerSchema = z.object({
   email: z.email('Enter a valid email address.'),
-  password: z.string().min(12, 'Use at least 12 characters.'),
+  password: passwordRule,
   name: z.string().trim().min(1, 'Enter your name.'),
 })
+
+// The current password is shape only, as login's is: whether it is *right* is
+// the service's verdict, filed under the same field. The new one is held to
+// the rule registration enforces, from the same declaration, so the two routes
+// cannot drift apart. Not the same password again: a change that changes
+// nothing is almost always a slip in the form, and saying so is cheaper than
+// letting somebody believe they rotated it.
+/**
+ * `currentPassword` is optional in shape only: the service asks for it
+ * whenever the account has a password, and the 422 that answers a missing one
+ * says the same as a wrong one's field. It is absent for good reason only on
+ * an account a provider sign-in created, which has none to give.
+ */
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string('Enter your current password.').optional(),
+    newPassword: passwordRule,
+  })
+  .refine((body) => body.newPassword !== body.currentPassword, {
+    path: ['newPassword'],
+    message: 'Choose a password that is different from your current one.',
+  })
 
 // Shape only. Sign-in must not tell the caller that an address is well formed
 // or long enough — every judgement about the *value* is answered by the one
@@ -89,6 +113,17 @@ const REDIRECT = {
 }
 
 const PROVIDER_OFF = 'That way of signing in is not enabled here.'
+
+/**
+ * What a token or a key is told when it tries to change the password.
+ *
+ * The session rule of design §4.3, for the same reason it applies to tokens: a
+ * password is a credential that outlives every other, and a leaked token that
+ * could set one would have made itself permanent. It says what to do about it,
+ * because the caller is a person who can go and sign in.
+ */
+export const TOKEN_CANNOT_CHANGE_PASSWORD =
+  'A personal access token cannot change your password. Sign in to the dashboard to change it.'
 
 @Controller('api/v1/auth')
 @ApiResource('auth')
@@ -184,6 +219,48 @@ export class AuthController {
     res.removeHeader('Set-Cookie')
     // Same attributes as when it was set, or the browser keeps the old cookie.
     res.clearCookie(SESSION_COOKIE, expiredSessionCookieOptions(this.auth.secureCookies))
+  }
+
+  @Post('password')
+  @HttpCode(204)
+  // The actor first, so the budget counts attempts by somebody signed in — the
+  // guessing surface this limit exists for — rather than anonymous traffic.
+  @UseGuards(ActorGuard, RateLimitGuard)
+  @ApiRoute({
+    id: 'auth.changePassword',
+    summary: 'Change your password',
+    description:
+      'Verifies the current password and stores the new one, which is held to the same rule ' +
+      'as registration. A wrong or missing current password is a 422 on `currentPassword`. ' +
+      'An account that signs in with GitHub or Google and has no password yet (`hasPassword` ' +
+      'on `auth.me` is false) sets its first one without a current password, and can then ' +
+      'sign in with its email as well; a `currentPassword` sent anyway is ignored. Session ' +
+      'only: a personal access token or an API key is refused, so a leaked credential cannot ' +
+      'make itself permanent. Rate limited per address, like `login`.',
+    auth: [SESSION_AUTH],
+    body: changePasswordSchema,
+    status: 204,
+    responseDescription: 'The password is changed, or set. This session stays signed in.',
+    errors: ['forbidden', 'validation', 'rateLimited', 'unavailable'],
+  })
+  async changePassword(@Req() req: Request, @Body() body: unknown): Promise<void> {
+    const actor = req.actor
+    if (!actor) throw new UnauthorizedException(NOT_SIGNED_IN)
+    if (actor.kind !== 'user' || actor.via !== 'session') {
+      throw new ForbiddenException(TOKEN_CANNOT_CHANGE_PASSWORD)
+    }
+    const parsed = changePasswordSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new FieldValidationException(
+        zodToFields(parsed.error),
+        'Could not change the password.',
+      )
+    }
+    await this.auth.changePassword(
+      actor.userId,
+      parsed.data.currentPassword,
+      parsed.data.newPassword,
+    )
   }
 
   @Get('options')
