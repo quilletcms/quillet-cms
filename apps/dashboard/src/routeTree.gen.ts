@@ -14,6 +14,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as AppAccountIndexRouteImport } from './routes/_app/account/index'
 import { Route as AppAccountConnectedAppsRouteImport } from './routes/_app/account/connected-apps'
 import { Route as AppAccountPasswordRouteImport } from './routes/_app/account/password'
@@ -61,6 +62,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
   id: '/account',
   path: '/account',
   getParentRoute: () => AppRoute,
+} as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAccountIndexRoute = AppAccountIndexRouteImport.update({
   id: '/',
@@ -190,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/account': typeof AppAccountRouteWithChildren
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/account/password': typeof AppAccountPasswordRoute
   '/account/tokens': typeof AppAccountTokensRoute
@@ -217,6 +224,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/': typeof AppIndexRoute
   '/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/account/password': typeof AppAccountPasswordRoute
@@ -244,6 +252,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/_app/account': typeof AppAccountRouteWithChildren
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/_app/': typeof AppIndexRoute
   '/_app/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/_app/account/password': typeof AppAccountPasswordRoute
@@ -276,6 +285,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/account'
+    | '/oauth/authorize'
     | '/account/connected-apps'
     | '/account/password'
     | '/account/tokens'
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/register'
+    | '/oauth/authorize'
     | '/'
     | '/account/connected-apps'
     | '/account/password'
@@ -329,6 +340,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/_app/account'
+    | '/oauth/authorize'
     | '/_app/'
     | '/_app/account/connected-apps'
     | '/_app/account/password'
@@ -359,6 +371,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -397,6 +410,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/account'
       preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/account/': {
       id: '/_app/account/'
@@ -673,6 +693,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

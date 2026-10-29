@@ -13,6 +13,7 @@ import {
   singletonNameOf,
   SINGLETONS_PREFIX,
   webhookId,
+  type ApproveBody,
   type AssetPage,
   type AssetReferences,
   type AssetView,
@@ -81,6 +82,10 @@ const TOKEN_SCOPES: NonNullable<PersonalTokenView['scopes']> = [
 ]
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
 const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
+/** The API's heading over a refused authorization request; the fields say what was wrong. */
+const REQUEST_REFUSED = 'This sign-in request cannot be approved.'
+/** The scopes an approval page offers, in the one order the API keeps them in. */
+const USER_SCOPES = ['read', 'write', 'publish'] as const
 const NOT_YOUR_PASSWORD = 'That is not your current password.'
 /** Far enough ahead to read as a live token, and fixed so a test can name it. */
 const EXPIRES = '2026-12-09T00:00:00.000Z'
@@ -1003,6 +1008,38 @@ export const handlers: RequestHandler[] = [
     state.password = body.newPassword ?? state.password
     state.hasPassword = true
     return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── the authorization server's approval page ─────────────────────────────
+  // Session only, as both real routes are. What the request is checked
+  // against — the registered client, the exact redirect URI, PKCE — is the
+  // API's to test; here a test states the outcome with
+  // `state.oauthRequestProblem`, and both routes answer it as the 422 the API
+  // would.
+  http.get('/api/v1/oauth/authorize', ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    if (state.oauthRequestProblem) return invalid(state.oauthRequestProblem, REQUEST_REFUSED)
+    // The scopes to pre-tick are the ones `scope` names that Quillet knows,
+    // and read alone when that leaves nothing — the API's `parseScopeParam`.
+    const asked = (new URL(request.url).searchParams.get('scope') ?? '').split(/\s+/)
+    const scopes = USER_SCOPES.filter((scope) => asked.includes(scope))
+    return HttpResponse.json({
+      ...fx.authorizeRequest,
+      scopes: scopes.length > 0 ? scopes : ['read'],
+    })
+  }),
+
+  http.post('/api/v1/oauth/authorize', async ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    if (state.oauthRequestProblem) return invalid(state.oauthRequestProblem, REQUEST_REFUSED)
+    const body = (await request.json()) as ApproveBody
+    if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
+      return invalid({ scopes: 'Tick at least one scope.' }, REQUEST_REFUSED)
+    }
+    state.oauthApprovals.push(body)
+    return HttpResponse.json({ redirectTo: fx.redirectTo })
   }),
 
   // ── personal access tokens ────────────────────────────────────────────────

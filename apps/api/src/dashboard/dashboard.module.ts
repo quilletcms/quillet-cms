@@ -75,14 +75,15 @@ function isApiPath(path: string): boolean {
  * The top-level paths the dashboard's router owns.
  *
  * Enumerated from `apps/dashboard/src/routes`: `_app/index.tsx` (`/` itself),
- * `login.tsx`, `register.tsx`, `_app/account.tsx`, `_app/projects.new.tsx` and
- * the whole `_app/p.$project` tree. `_app` is a pathless layout and contributes
- * no segment of its own, so these five names plus the root are the entire
- * public surface. A route added to that tree belongs here too — which is the one
- * maintenance cost of this rule, and the reason the list is named rather than
- * inlined into the pattern below.
+ * `login.tsx`, `register.tsx`, `oauth.authorize.tsx` (the approval page an MCP
+ * client opens, outside the signed-in shell), `_app/account.tsx`,
+ * `_app/projects.new.tsx` and the whole `_app/p.$project` tree. `_app` is a
+ * pathless layout and contributes no segment of its own, so these six names
+ * plus the root are the entire public surface. A route added to that tree
+ * belongs here too — which is the one maintenance cost of this rule, and the
+ * reason the list is named rather than inlined into the pattern below.
  */
-const APP_ROUTES = ['account', 'login', 'register', 'p', 'projects'] as const
+const APP_ROUTES = ['account', 'login', 'oauth', 'register', 'p', 'projects'] as const
 
 /**
  * A final segment carrying no extension — with `%2E` counted as the dot it is.

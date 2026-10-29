@@ -395,4 +395,33 @@ export const copy = {
     indexed: (documents: number) => `Indexed ${documents} documents.`,
     rebuildRateLimited: 'You can rebuild the index five times an hour. Try again later.',
   },
+  /**
+   * The approval page an MCP client opens to be given a token (design §5.3).
+   *
+   * The scope names are the design's own — **Read**, **Write**, **Publish** —
+   * and each carries the one sentence that says what it lets the app do, so a
+   * person ticking a box is agreeing to a sentence rather than to a word.
+   */
+  approveApp: {
+    /** The tab's name: the app's own is attacker-chosen, and stays off it. */
+    documentTitle: 'Connect an app',
+    title: (app: string) => `Connect ${app}`,
+    /** The heading when there is no app to name: the request did not check out. */
+    untitled: 'Connect an app',
+    /** Split around the host, which is drawn apart from the sentence it ends. */
+    sentBackTo: 'It will be sent back to',
+    actingAs: (name: string, email: string) => `Acting as ${name} (${email})`,
+    checking: 'Checking the request…',
+    scopesLegend: 'What it may do',
+    scopes: {
+      read: { label: 'Read', help: 'See projects, schemas, documents and files.' },
+      write: { label: 'Write', help: 'Create, change and delete documents.' },
+      publish: { label: 'Publish', help: 'Publish and unpublish documents.' },
+    },
+    expires: 'Expires',
+    lifetimes: { '30d': '30 days', '90d': '90 days', '365d': '365 days' },
+    approve: 'Approve',
+    approving: 'Approving…',
+    deny: 'Deny',
+  },
 } as const

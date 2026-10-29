@@ -1,4 +1,4 @@
-import type { components, paths } from '@/api/schema'
+import type { components, operations, paths } from '@/api/schema'
 
 type Schemas = components['schemas']
 
@@ -47,6 +47,9 @@ export type PromoteResult = Schemas['PromoteResult']
 export type PromotionPage = Schemas['PromotionPage']
 export type PromotionSummaryView = Schemas['PromotionSummaryView']
 export type PromotionView = Schemas['PromotionView']
+export type AuthorizeRequestView = Schemas['AuthorizeRequestView']
+export type AuthorizeRedirectView = Schemas['AuthorizeRedirectView']
+export type ApproveBody = operations['oauth.approve']['requestBody']['content']['application/json']
 
 /**
  * What the double keeps per asset: the view, and the bytes it serves.
@@ -623,6 +626,22 @@ export const fx = {
     revokedAt: null,
     secret: 'qs_token_once',
   } satisfies MintedPersonalTokenView,
+
+  /**
+   * An authorization request the API accepted, as the approval page is shown
+   * it: Claude, sending its codes back to claude.ai, asking to read and write.
+   * The handler answers the `scope` the query names in place of `scopes`, as
+   * the API does; these are what `scope=read write` comes to.
+   */
+  authorizeRequest: {
+    client: { name: 'Claude', redirectHost: 'claude.ai' },
+    scopes: ['read', 'write'],
+    lifetimes: ['30d', '90d', '365d'],
+  } satisfies AuthorizeRequestView,
+
+  /** Where an approval sends the browser: the registered callback, a code and the state. */
+  redirectTo:
+    'https://claude.ai/cb?code=qac_once&state=xyz' satisfies AuthorizeRedirectView['redirectTo'],
 
   member: {
     userId: 'u1',
