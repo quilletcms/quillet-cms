@@ -15,6 +15,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAccountIndexRouteImport } from './routes/_app/account/index'
+import { Route as AppAccountConnectedAppsRouteImport } from './routes/_app/account/connected-apps'
 import { Route as AppAccountPasswordRouteImport } from './routes/_app/account/password'
 import { Route as AppAccountTokensRouteImport } from './routes/_app/account/tokens'
 import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
@@ -64,6 +65,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
 const AppAccountIndexRoute = AppAccountIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppAccountRoute,
+} as any)
+const AppAccountConnectedAppsRoute = AppAccountConnectedAppsRouteImport.update({
+  id: '/connected-apps',
+  path: '/connected-apps',
   getParentRoute: () => AppAccountRoute,
 } as any)
 const AppAccountPasswordRoute = AppAccountPasswordRouteImport.update({
@@ -184,6 +190,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/account': typeof AppAccountRouteWithChildren
+  '/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/account/password': typeof AppAccountPasswordRoute
   '/account/tokens': typeof AppAccountTokensRoute
   '/p/$project': typeof AppPProjectRouteWithChildren
@@ -211,6 +218,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/': typeof AppIndexRoute
+  '/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/account/password': typeof AppAccountPasswordRoute
   '/account/tokens': typeof AppAccountTokensRoute
   '/projects/new': typeof AppProjectsNewRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/_app/account': typeof AppAccountRouteWithChildren
   '/_app/': typeof AppIndexRoute
+  '/_app/account/connected-apps': typeof AppAccountConnectedAppsRoute
   '/_app/account/password': typeof AppAccountPasswordRoute
   '/_app/account/tokens': typeof AppAccountTokensRoute
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/account'
+    | '/account/connected-apps'
     | '/account/password'
     | '/account/tokens'
     | '/p/$project'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/'
+    | '/account/connected-apps'
     | '/account/password'
     | '/account/tokens'
     | '/projects/new'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/_app/account'
     | '/_app/'
+    | '/_app/account/connected-apps'
     | '/_app/account/password'
     | '/_app/account/tokens'
     | '/_app/p/$project'
@@ -391,6 +403,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/account/'
       preLoaderRoute: typeof AppAccountIndexRouteImport
+      parentRoute: typeof AppAccountRoute
+    }
+    '/_app/account/connected-apps': {
+      id: '/_app/account/connected-apps'
+      path: '/connected-apps'
+      fullPath: '/account/connected-apps'
+      preLoaderRoute: typeof AppAccountConnectedAppsRouteImport
       parentRoute: typeof AppAccountRoute
     }
     '/_app/account/password': {
@@ -544,12 +563,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppAccountRouteChildren {
+  AppAccountConnectedAppsRoute: typeof AppAccountConnectedAppsRoute
   AppAccountPasswordRoute: typeof AppAccountPasswordRoute
   AppAccountTokensRoute: typeof AppAccountTokensRoute
   AppAccountIndexRoute: typeof AppAccountIndexRoute
 }
 
 const AppAccountRouteChildren: AppAccountRouteChildren = {
+  AppAccountConnectedAppsRoute: AppAccountConnectedAppsRoute,
   AppAccountPasswordRoute: AppAccountPasswordRoute,
   AppAccountTokensRoute: AppAccountTokensRoute,
   AppAccountIndexRoute: AppAccountIndexRoute,

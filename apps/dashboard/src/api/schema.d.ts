@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a personal access token
-         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens.
+         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` names the AI assistant the token is for when it is minted as a connected app; left out, it is a token for a terminal.
          */
         post: operations["auth.createToken"];
         delete?: never;
@@ -263,6 +263,26 @@ export interface paths {
          * @description Session only, and idempotent: revoking an already-revoked token succeeds. The row stays, so the token remains in the list with a `revokedAt`. Somebody else’s token is a 404, exactly as an id that never existed is.
          */
         delete: operations["auth.revokeToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a revoked personal access token
+         * @description Session only. Deletes the row of a token that has already been revoked, so it leaves the list for good; a token that still works is refused with `not_revoked` — revoke it first. Nothing else changes: the token was already answering 401. Somebody else’s token is a 404, exactly as an id that never existed is.
+         */
+        post: operations["auth.removeToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2046,6 +2066,8 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
+            /** @enum {string|null} */
+            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -2078,6 +2100,12 @@ export interface components {
                 documents: number;
             }[];
         };
+        /** @description A credential that still works cannot be removed. Revoke it first — a live key or token is evidence of what can reach the project until somebody has decided it should not. */
+        NotRevoked: {
+            /** @enum {string} */
+            error: "not_revoked";
+            message: string;
+        };
         /** @description The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
         PayloadTooLarge: {
             /** @enum {string} */
@@ -2100,6 +2128,8 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
+            /** @enum {string|null} */
+            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -3294,6 +3324,8 @@ export interface operations {
                     name: string;
                     /** @enum {string|null} */
                     expiresIn?: "30d" | "90d" | "365d" | null;
+                    /** @enum {string|null} */
+                    app?: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
                 };
             };
         };
@@ -3389,6 +3421,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "auth.removeToken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token’s id, as `GET /auth/tokens` reports it — never its `tokenId`. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token is gone from the list. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential has not been revoked. Revoke it first, then remove it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotRevoked"];
                 };
             };
             /** @description Something went wrong on our side. */

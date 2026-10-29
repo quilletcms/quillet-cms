@@ -42,6 +42,20 @@ export const TOKEN_LIFETIME_CHOICES = ['30d', '90d', '365d'] as const satisfies 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
+ * The applications a token can be minted *for*, as the Connected apps page
+ * offers them: the AI assistants that reach the API through an MCP server,
+ * and `other` for any MCP client the list does not name.
+ *
+ * A closed set rather than free text so the dashboard can draw each one by
+ * name and show the set-up that fits it. Deliberately not a kind of token: the
+ * credential is the same whichever app holds it, and the field only says which
+ * connection to cut off.
+ */
+export const TOKEN_APPS = ['claude-desktop', 'claude-code', 'chatgpt', 'other'] as const
+
+export type TokenApp = (typeof TOKEN_APPS)[number]
+
+/**
  * How stale `lastUsedAt` is allowed to get before it is written again — the
  * same minute `KeysService` uses, and for the same reason: the field answers
  * "is this credential still in use?" and nothing finer, so a burst of requests
@@ -72,11 +86,13 @@ export class PersonalTokensService {
     userId: string,
     name: string,
     expiresIn: TokenLifetime | null,
+    app: TokenApp | null = null,
   ): Promise<{ token: PersonalTokenDocument; secret: string }> {
     const secret = newSecret()
     const token = await this.tokens.create({
       userId: new Types.ObjectId(userId),
       name,
+      app,
       tokenId: 'qt_' + randomBytes(TOKEN_ID_BYTES).toString('base64url'),
       secretHash: await this.secrets.hash(secret),
       expiresAt: expiresIn ? new Date(Date.now() + TOKEN_LIFETIMES[expiresIn] * DAY_MS) : null,
@@ -115,6 +131,28 @@ export class PersonalTokensService {
         .exec()
     }
     return true
+  }
+
+  /**
+   * Removes a revoked token's row for good. `'missing'` means the person has no
+   * such token — somebody else's included, as `revoke` answers; `'live'` means
+   * they have one that has not been revoked, which is refused: revoking is what
+   * stops a token, and a token that has stopped is the only kind whose record
+   * its owner may decide they no longer need.
+   *
+   * The delete is conditioned on `revokedAt` being set, not merely on the row
+   * having been read as revoked a moment earlier, so nothing between the two
+   * can remove a token that was somehow made live again.
+   */
+  async remove(userId: string, id: string): Promise<'removed' | 'missing' | 'live'> {
+    if (!Types.ObjectId.isValid(id)) return 'missing'
+    const token = await this.tokens
+      .findOne({ _id: new Types.ObjectId(id), userId: new Types.ObjectId(userId) })
+      .exec()
+    if (!token) return 'missing'
+    if (!token.revokedAt) return 'live'
+    const result = await this.tokens.deleteOne({ _id: token._id, revokedAt: { $ne: null } }).exec()
+    return result.deletedCount === 1 ? 'removed' : 'live'
   }
 
   /**

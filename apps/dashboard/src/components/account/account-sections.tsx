@@ -11,7 +11,8 @@ import { copy } from '@/lib/copy'
  *
  * A list rather than one long page because more is coming, and each section
  * is read at a different time for a different reason — a token is minted when
- * something new deploys, a password changed once in a long while.
+ * something new deploys, an app is connected once and cut off when a laptop
+ * goes missing, a password changed once in a long while.
  */
 function AccountSections() {
   return (
@@ -20,6 +21,11 @@ function AccountSections() {
         <li>
           <Link to="/account/tokens" activeOptions={EXACT_SECTION} className={SECTION_LINK}>
             Tokens
+          </Link>
+        </li>
+        <li>
+          <Link to="/account/connected-apps" activeOptions={EXACT_SECTION} className={SECTION_LINK}>
+            {copy.connectedApps}
           </Link>
         </li>
         <li>

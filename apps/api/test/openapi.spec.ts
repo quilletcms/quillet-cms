@@ -30,6 +30,7 @@ const ROUTES = [
   '/api/v1/auth/register',
   '/api/v1/auth/tokens',
   '/api/v1/auth/tokens/{id}',
+  '/api/v1/auth/tokens/{id}/remove',
   '/api/v1/locales',
   '/api/v1/projects',
   '/api/v1/projects/{project}',

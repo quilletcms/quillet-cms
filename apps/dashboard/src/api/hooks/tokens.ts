@@ -10,8 +10,12 @@ type CreateBody = operations['auth.createToken']['requestBody']['content']['appl
 /** How long a new token may live, as the API offers it. */
 export type TokenLifetime = NonNullable<CreateBody['expiresIn']>
 
+/** The apps a token can be minted for — a connected AI assistant — as the API names them. */
+export type TokenApp = NonNullable<PersonalTokenView['app']>
+
 const TOKENS = '/api/v1/auth/tokens'
 const TOKEN = '/api/v1/auth/tokens/{id}'
+const REMOVE_TOKEN = '/api/v1/auth/tokens/{id}/remove'
 
 /**
  * The signed-in person's own tokens, without their secrets — the API has none
@@ -59,6 +63,25 @@ export function useRevokeToken() {
   return useMutation({
     mutationFn: async (id: string) => {
       await api.DELETE(TOKEN, { params: { path: { id } } })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.tokens() }),
+  })
+}
+
+/**
+ * Removes a token that has already been revoked, so it leaves the listing for
+ * good.
+ *
+ * The second step of two, and the API holds the order: a live token is refused
+ * with `not_revoked`, which the dashboard never provokes because the button is
+ * only drawn on a revoked row. The listing is refetched rather than edited by
+ * hand, so what the table shows is what the API still has.
+ */
+export function useRemoveToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.POST(REMOVE_TOKEN, { params: { path: { id } } })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.tokens() }),
   })

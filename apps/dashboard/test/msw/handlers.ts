@@ -72,6 +72,13 @@ const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_TOKEN = 'No such token.'
+/** The apps a token can be minted for, as the API's `TOKEN_APPS` lists them. */
+const TOKEN_APPS: NonNullable<PersonalTokenView['app']>[] = [
+  'claude-desktop',
+  'claude-code',
+  'chatgpt',
+  'other',
+]
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
 const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
 const NOT_YOUR_PASSWORD = 'That is not your current password.'
@@ -1007,13 +1014,22 @@ export const handlers: RequestHandler[] = [
   http.post('/api/v1/auth/tokens', async ({ request }) => {
     const me = session()
     if (isResponse(me)) return me
-    const body = (await request.json()) as { name?: string; expiresIn?: string | null }
+    const body = (await request.json()) as {
+      name?: string
+      expiresIn?: string | null
+      app?: PersonalTokenView['app']
+    }
     if (!body.name?.trim()) return invalid({ name: 'Enter a name.' }, COULD_NOT_CREATE_TOKEN)
+    // The closed set the API offers; anything else is refused under the field.
+    if (body.app && !TOKEN_APPS.includes(body.app)) {
+      return invalid({ app: `Choose one of: ${TOKEN_APPS.join(', ')}.` }, COULD_NOT_CREATE_TOKEN)
+    }
 
     const minted: MintedPersonalTokenView = {
       ...fx.mintedToken,
       id: `t${state.tokens.length + 1}`,
       name: body.name,
+      app: body.app ?? null,
       // The API computes the instant from the choice; the double only has to
       // answer something that is a date when one was asked for, so that the
       // Expires column has both cases to draw.
@@ -1033,6 +1049,19 @@ export const handlers: RequestHandler[] = [
     if (!token) return envelope(404, 'not_found', NO_SUCH_TOKEN)
     // Idempotent: revoking twice keeps the moment it first stopped working.
     token.revokedAt ??= NOW
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.post('/api/v1/auth/tokens/:id/remove', ({ params }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const at = state.tokens.findIndex((row) => row.id === String(params.id))
+    if (at === -1) return envelope(404, 'not_found', NO_SUCH_TOKEN)
+    // The second step of two: a token that still works is not removed.
+    if (state.tokens[at].revokedAt === null) {
+      return envelope(409, 'not_revoked', 'Revoke the token before removing it.')
+    }
+    state.tokens.splice(at, 1)
     return new HttpResponse(null, { status: 204 })
   }),
 

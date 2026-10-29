@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,12 @@ interface SecretRevealProps {
   snippet?: string
   /** Acknowledged — the one way out, and the only thing that closes the dialog. */
   onAcknowledge: () => void
+  /**
+   * What goes with the secret, under it and above the one way out: the set-up
+   * a connected app pastes, which quotes the secret and is therefore only
+   * complete while the secret is on the screen.
+   */
+  children?: ReactNode
 }
 
 /**
@@ -50,6 +56,7 @@ export function SecretReveal({
   caption,
   snippet,
   onAcknowledge,
+  children,
 }: SecretRevealProps) {
   const [copied, setCopied] = useState(false)
   const [copiedSnippet, setCopiedSnippet] = useState(false)
@@ -137,6 +144,8 @@ export function SecretReveal({
           </div>
         </details>
       ) : null}
+
+      {children}
 
       <DialogFooter>
         <Button type="button" onClick={onAcknowledge}>

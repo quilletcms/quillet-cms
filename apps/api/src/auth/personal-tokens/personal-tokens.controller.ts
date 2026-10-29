@@ -15,12 +15,17 @@ import {
 import type { Request } from 'express'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../../common/errors/field-error'
+import { NotRevokedException } from '../../common/errors/not-revoked'
 import { ApiResource, ApiRoute } from '../../openapi/api-route.decorator'
 import { view, viewArray } from '../../openapi/components'
 import { SESSION_AUTH } from '../../openapi/security'
 import { ActorGuard } from '../guards/actor.guard'
 import { NOT_SIGNED_IN } from '../guards/session.guard'
-import { TOKEN_LIFETIME_CHOICES, PersonalTokensService } from './personal-tokens.service'
+import {
+  TOKEN_APPS,
+  TOKEN_LIFETIME_CHOICES,
+  PersonalTokensService,
+} from './personal-tokens.service'
 import { toPersonalTokenView, type MintedPersonalTokenView, type PersonalTokenView } from './views'
 
 const COULD_NOT_CREATE = 'Could not create the token.'
@@ -51,6 +56,11 @@ const createTokenSchema = z.object({
   expiresIn: z
     .enum(TOKEN_LIFETIME_CHOICES, `Choose one of: ${TOKEN_LIFETIME_CHOICES.join(', ')}.`)
     .nullish(),
+  // Which application the token is for, when it is for one: the Connected
+  // apps page names it so the connection can be listed and cut off by itself.
+  // Absent or `null` is a token for a terminal, which is what every token was
+  // before the field existed.
+  app: z.enum(TOKEN_APPS, `Choose one of: ${TOKEN_APPS.join(', ')}.`).nullish(),
 })
 
 /**
@@ -97,7 +107,8 @@ export class PersonalTokensController {
       'Session only, and the only response that ever carries the secret. The token ' +
       'authenticates as you, over HTTP basic as `tokenId:secret`, with every right you ' +
       'have in every project — for as long as it lives, which is why an expiry is worth ' +
-      'choosing. It cannot mint further tokens.',
+      'choosing. It cannot mint further tokens. `app` names the AI assistant the token ' +
+      'is for when it is minted as a connected app; left out, it is a token for a terminal.',
     auth: [SESSION_AUTH],
     body: createTokenSchema,
     status: 201,
@@ -118,8 +129,36 @@ export class PersonalTokensController {
       userId,
       parsed.data.name,
       parsed.data.expiresIn ?? null,
+      parsed.data.app ?? null,
     )
     return { ...toPersonalTokenView(token), secret }
+  }
+
+  /**
+   * The second step, for a token that has already taken the first. A revoked
+   * token stays in the list as evidence; this is how its owner decides the
+   * evidence has served its purpose.
+   */
+  @Post(':id/remove')
+  @HttpCode(204)
+  @ApiRoute({
+    id: 'auth.removeToken',
+    summary: 'Remove a revoked personal access token',
+    description:
+      'Session only. Deletes the row of a token that has already been revoked, so it ' +
+      'leaves the list for good; a token that still works is refused with `not_revoked` ' +
+      '— revoke it first. Nothing else changes: the token was already answering 401. ' +
+      'Somebody else’s token is a 404, exactly as an id that never existed is.',
+    auth: [SESSION_AUTH],
+    params: ['tokenDbId'],
+    status: 204,
+    responseDescription: 'The token is gone from the list.',
+    errors: ['forbidden', 'notFound', 'notRevoked'],
+  })
+  async remove(@Req() req: Request, @Param('id') id: string): Promise<void> {
+    const outcome = await this.tokens.remove(sessionUser(req), id)
+    if (outcome === 'missing') throw new NotFoundException(NO_SUCH_TOKEN)
+    if (outcome === 'live') throw new NotRevokedException('token')
   }
 
   @Delete(':id')

@@ -916,7 +916,7 @@
         ]
       },
       "post": {
-        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens.",
+        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` names the AI assistant the token is for when it is minted as a connected app; left out, it is a token for a terminal.",
         "operationId": "auth.createToken",
         "parameters": [],
         "requestBody": {
@@ -938,6 +938,16 @@
                       "30d",
                       "90d",
                       "365d"
+                    ]
+                  },
+                  "app": {
+                    "nullable": true,
+                    "type": "string",
+                    "enum": [
+                      "claude-desktop",
+                      "claude-code",
+                      "chatgpt",
+                      "other"
                     ]
                   }
                 },
@@ -1078,6 +1088,88 @@
           }
         ],
         "summary": "Revoke a personal access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/tokens/{id}/remove": {
+      "post": {
+        "description": "Session only. Deletes the row of a token that has already been revoked, so it leaves the list for good; a token that still works is refused with `not_revoked` — revoke it first. Nothing else changes: the token was already answering 401. Somebody else’s token is a 404, exactly as an id that never existed is.",
+        "operationId": "auth.removeToken",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The token’s id, as `GET /auth/tokens` reports it — never its `tokenId`.",
+            "schema": {
+              "type": "string",
+              "example": "66f1c0b8a1b2c3d4e5f60718"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The token is gone from the list."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The credential has not been revoked. Revoke it first, then remove it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotRevoked"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a revoked personal access token",
         "tags": [
           "auth"
         ]
@@ -13072,6 +13164,16 @@
           "name": {
             "type": "string"
           },
+          "app": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "claude-desktop",
+              "claude-code",
+              "chatgpt",
+              "other"
+            ]
+          },
           "expiresAt": {
             "nullable": true,
             "type": "string",
@@ -13107,6 +13209,7 @@
           "id",
           "tokenId",
           "name",
+          "app",
           "expiresAt",
           "lastUsedAt",
           "createdAt",
@@ -13155,6 +13258,26 @@
         ],
         "additionalProperties": false,
         "description": "An import names a target environment that already holds documents — deleted ones included, because a deleted row still owns its key. Nothing was staged. A restore reproduces a state; merging one into live content is what promotion is for. Create a fresh environment and import into that."
+      },
+      "NotRevoked": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "not_revoked"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "A credential that still works cannot be removed. Revoke it first — a live key or token is evidence of what can reach the project until somebody has decided it should not."
       },
       "PayloadTooLarge": {
         "type": "object",
@@ -13228,6 +13351,16 @@
           "name": {
             "type": "string"
           },
+          "app": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "claude-desktop",
+              "claude-code",
+              "chatgpt",
+              "other"
+            ]
+          },
           "expiresAt": {
             "nullable": true,
             "type": "string",
@@ -13260,6 +13393,7 @@
           "id",
           "tokenId",
           "name",
+          "app",
           "expiresAt",
           "lastUsedAt",
           "createdAt",

@@ -9,6 +9,24 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ### Added
 
+- **Connected apps**, at `/account/connected-apps` on the Account page: the AI assistants —
+  Claude Desktop, Claude Code, ChatGPT, or another MCP client — that reach Quillet through an
+  MCP server, each holding a personal access token minted for it. **Connect an app** picks the
+  app, mints a token named for it with a 90-day expiry by default, shows the secret once, and
+  shows the set-up to paste for that app: `QUILLET_API_URL` and `QUILLET_MANAGEMENT_KEY`, the
+  two settings the Quillet CLI already reads. Each connection lists when it connected, when it
+  was last used and when it expires; **Revoke** signs the app out at its very next request, and
+  a revoked connection stays listed until **Remove** takes it off the list. Quillet's own MCP
+  server is not published yet: the page mints the credential it will sign in with.
+- A token can be minted for an app: `POST /api/v1/auth/tokens` takes an optional
+  `app` (`claude-desktop`, `claude-code`, `chatgpt` or `other`) and `PersonalTokenView`
+  carries it, `null` for a token minted for a terminal. The Tokens section lists only those,
+  and Connected apps only the others.
+- A revoked token can be removed with `POST /api/v1/auth/tokens/{id}/remove`
+  (`auth.removeToken`). Revoking stays the first step and keeps the row as a record; a token
+  that still works is refused with a 409 `not_revoked`. Session only, like the other token
+  routes.
+
 - A signed-in person can change their password, under **Password** on the Account page or
   with `POST /api/v1/auth/password`. The current password is verified first and a wrong one
   is refused under that field; the new one is held to the rule registration enforces. The
