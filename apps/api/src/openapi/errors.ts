@@ -1,6 +1,7 @@
 import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import { z } from 'zod'
 import { ASSET_VISIBILITIES } from '../assets/visibility'
+import { OAUTH_ERROR_CODES } from '../auth/oauth-server/oauth-error'
 import { RESPONSE_VIEWS } from './components'
 import { namedComponents } from './zod-to-openapi'
 
@@ -221,6 +222,24 @@ export const ERROR_SCHEMAS = {
       'Mechanically actionable, which is why it has an envelope of its own: a client that ' +
       'reads this splits its batch and pushes again.',
   }),
+  OAuthError: z
+    .object({
+      error: z.enum(OAUTH_ERROR_CODES),
+      /** RFC 6749 §5.2: the sentence an OAuth client shows. */
+      error_description: z.string(),
+      /** The same sentence, where every other envelope here keeps it. */
+      message: z.string(),
+    })
+    .meta({
+      description:
+        'A refusal from the token or revocation endpoint, in RFC 6749’s own shape, which ' +
+        'is what an OAuth client reads. `invalid_request`: the request is malformed — not ' +
+        'a form, a field missing or repeated — and nothing was spent, so it can be ' +
+        'corrected and sent again. `unsupported_grant_type`: only `authorization_code` ' +
+        'exists. `invalid_grant`: the code is unknown, expired or used, or was issued for ' +
+        'another client, another redirect URI or another verifier; the code is spent ' +
+        'either way, so sign in again. `invalid_client`: the client’s registration is gone.',
+    }),
   RateLimited: z
     .object({ error: z.literal('rate_limited'), message: z.string() })
     .meta({ description: 'The caller has spent its budget for the current window.' }),
@@ -395,6 +414,11 @@ export const ERROR_RESPONSES = {
     schema: {
       oneOf: [errorRef('AssetsMissing'), errorRef('Conflict'), errorRef('AssetConflict')],
     },
+  },
+  oauthError: {
+    status: 400,
+    description: 'Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`.',
+    schema: errorRef('OAuthError'),
   },
   validation: {
     status: 422,

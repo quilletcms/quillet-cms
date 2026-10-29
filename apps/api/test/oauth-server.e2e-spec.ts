@@ -1,9 +1,11 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { createHash, randomBytes } from 'node:crypto'
 import request from 'supertest'
 import { OAuthClient, type OAuthClientDocument } from '../src/auth/oauth-server/oauth-client.schema'
 import { OAuthClientsService } from '../src/auth/oauth-server/oauth-clients.service'
-import { withTestApp, type TestApp } from './setup'
+import { registerAndLogin } from './helpers/factory'
+import { testKeys, withTestApp, type TestApp } from './setup'
 
 /** Any origin at all: a browser-hosted MCP client lives on somebody else's site. */
 const ORIGIN = 'https://inspector.example'
@@ -303,5 +305,435 @@ describe('oauth discovery when the api is not served', () => {
       .post(REGISTER)
       .send({ client_name: 'Claude', redirect_uris: ['https://claude.ai/cb'] })
       .expect(404)
+  })
+})
+
+const AUTHORIZE = '/api/v1/oauth/authorize'
+const TOKEN = '/api/v1/oauth/token'
+const REVOKE = '/api/v1/oauth/revoke'
+
+/** A fresh PKCE pair, as a client makes one per sign-in: `S256` over 32 random bytes. */
+function pkce(): { verifier: string; challenge: string } {
+  const verifier = randomBytes(32).toString('base64url')
+  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  return { verifier, challenge }
+}
+
+/**
+ * The authorization-code flow an MCP client runs (design §5.3, §5.4): the
+ * approval page asks the API to describe a request, the person approves it
+ * into a one-time code, and the client trades the code and its PKCE verifier
+ * for a personal token carrying the scopes the person left ticked.
+ */
+describe('oauth authorization code flow', () => {
+  let harness: TestApp | undefined
+  const http = () => request(harness!.app.getHttpServer())
+
+  let cookie: string[]
+  let client_id: string
+  let verifier: string
+  let params: Record<string, string>
+
+  async function registerClient(name: string, uris: string[]): Promise<string> {
+    const res = await http()
+      .post(REGISTER)
+      .send({ client_name: name, redirect_uris: uris })
+      .expect(201)
+    return res.body.client_id as string
+  }
+
+  function describeRequest(query: Record<string, string>, as: string[] | null = cookie) {
+    const req = http().get(AUTHORIZE).query(query)
+    return as ? req.set('Cookie', as) : req
+  }
+
+  function approve(as: string[], body: Record<string, unknown>) {
+    return http().post(AUTHORIZE).set('Cookie', as).send(body)
+  }
+
+  /** Approves `params` with `scopes` and answers the code the redirect carries. */
+  async function codeFor(scopes: string[] = ['read'], extra: Record<string, unknown> = {}) {
+    const res = await approve(cookie, { ...params, scopes, expiresIn: '90d', ...extra }).expect(200)
+    return new URL(res.body.redirectTo as string).searchParams.get('code')!
+  }
+
+  function exchange(fields: Record<string, string>) {
+    return http()
+      .post(TOKEN)
+      .type('form')
+      .send({
+        grant_type: 'authorization_code',
+        code_verifier: verifier,
+        redirect_uri: 'https://claude.ai/cb',
+        client_id,
+        ...fields,
+      })
+  }
+
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { MCP_RESOURCE_URLS: 'https://mcp.example.com/mcp' } })
+    cookie = (await registerAndLogin(harness.app)).cookie
+    client_id = await registerClient('Claude', ['https://claude.ai/cb', 'http://127.0.0.1:6274/cb'])
+  })
+
+  beforeEach(() => {
+    const pair = pkce()
+    verifier = pair.verifier
+    params = {
+      client_id,
+      redirect_uri: 'https://claude.ai/cb',
+      response_type: 'code',
+      state: 'xyz',
+      code_challenge: pair.challenge,
+      code_challenge_method: 'S256',
+    }
+  })
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  it('describes a valid request to the approval page', async () => {
+    const res = await describeRequest({ ...params, scope: 'read write' }).expect(200)
+    expect(res.body).toEqual({
+      client: { name: 'Claude', redirectHost: 'claude.ai' },
+      scopes: ['read', 'write'],
+      lifetimes: ['30d', '90d', '365d'],
+    })
+  })
+
+  /**
+   * Clients ask for scopes this server has never heard of — `openid`,
+   * `offline_access` — out of habit. Refusing them would refuse the client;
+   * they are dropped, and nothing left means the least the page offers.
+   */
+  it('defaults the scopes to read and ignores names it does not know', async () => {
+    const cases: [string | undefined, string[]][] = [
+      [undefined, ['read']],
+      ['', ['read']],
+      ['openid offline_access', ['read']],
+      ['publish read', ['publish', 'read']],
+      ['write  write openid read', ['write', 'read']],
+    ]
+    for (const [scope, expected] of cases) {
+      const query = scope === undefined ? params : { ...params, scope }
+      const res = await describeRequest(query).expect(200)
+      expect(res.body.scopes).toEqual(expected)
+    }
+  })
+
+  /** A connected app may not call `/api/v1/oauth/*` as a credential (§10). */
+  it('needs a session', async () => {
+    await describeRequest(params, null).expect(401)
+    await http()
+      .post(AUTHORIZE)
+      .send({ ...params, scopes: ['read'], expiresIn: '90d' })
+      .expect(401)
+
+    const minted = await http()
+      .post('/api/v1/auth/tokens')
+      .set('Cookie', cookie)
+      .send({ name: 'app', app: 'App', scopes: ['content:read'] })
+      .expect(201)
+    const bearer = `Bearer ${minted.body.tokenId}.${minted.body.secret}`
+    await http().get(AUTHORIZE).query(params).set('Authorization', bearer).expect(401)
+    await http()
+      .post(AUTHORIZE)
+      .set('Authorization', bearer)
+      .send({ ...params, scopes: ['read'], expiresIn: '90d' })
+      .expect(401)
+  })
+
+  /**
+   * The redirect URI is the thing that failed, so a refusal is shown on the
+   * page and never sent there (§5.3) — not even as an `error=` redirect.
+   */
+  it('refuses an unknown client, a foreign redirect uri and plain pkce without redirecting', async () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ client_id: 'qc_nobody' }, 'client_id'],
+      [{ redirect_uri: 'https://evil.example/cb' }, 'redirect_uri'],
+      [{ code_challenge_method: 'plain' }, 'code_challenge_method'],
+      [{ code_challenge_method: '' }, 'code_challenge_method'],
+      [{ code_challenge: 'short' }, 'code_challenge'],
+      [{ response_type: 'token' }, 'response_type'],
+    ]
+    for (const [override, field] of cases) {
+      for (const res of [
+        await describeRequest({ ...params, ...override }),
+        await approve(cookie, { ...params, ...override, scopes: ['read'], expiresIn: '90d' }),
+      ]) {
+        expect(res.status).toBe(422)
+        expect(res.body.error).toBe('validation_failed')
+        expect(Object.keys(res.body.fields)).toEqual([field])
+        expect(res.headers.location).toBeUndefined()
+      }
+    }
+
+    // A request with no PKCE at all is refused for both halves of it.
+    const bare: Record<string, string> = { ...params }
+    delete bare.code_challenge
+    delete bare.code_challenge_method
+    const res = await describeRequest(bare).expect(422)
+    expect(Object.keys(res.body.fields).sort()).toEqual(['code_challenge', 'code_challenge_method'])
+  })
+
+  /** Matched exactly (§5.2): another spelling is another URI. */
+  it('treats a case or trailing-slash difference in redirect_uri as foreign', async () => {
+    for (const redirect_uri of [
+      'https://Claude.ai/cb',
+      'https://claude.ai/cb/',
+      'https://claude.ai/CB',
+      'http://127.0.0.1:6275/cb',
+    ]) {
+      const res = await describeRequest({ ...params, redirect_uri }).expect(422)
+      expect(Object.keys(res.body.fields)).toEqual(['redirect_uri'])
+      expect(res.headers.location).toBeUndefined()
+    }
+    // The second registered URI is as good as the first.
+    await describeRequest({ ...params, redirect_uri: 'http://127.0.0.1:6274/cb' }).expect(200)
+  })
+
+  it('accepts its own resource and a listed one, refuses a stranger', async () => {
+    for (const resource of ['http://localhost:3000/mcp', 'https://mcp.example.com/mcp']) {
+      await describeRequest({ ...params, resource }).expect(200)
+    }
+    for (const resource of ['https://evil.example/mcp', 'http://localhost:3000/mcp/']) {
+      const res = await describeRequest({ ...params, resource }).expect(422)
+      expect(res.body.fields).toEqual({ resource: expect.any(String) })
+      const approved = await approve(cookie, {
+        ...params,
+        resource,
+        scopes: ['read'],
+        expiresIn: '90d',
+      }).expect(422)
+      expect(Object.keys(approved.body.fields)).toEqual(['resource'])
+    }
+  })
+
+  it('approves into a one-time code and exchanges it for a scoped token', async () => {
+    const { redirectTo } = (
+      await approve(cookie, {
+        ...params,
+        resource: 'http://localhost:3000/mcp',
+        scopes: ['read', 'write'],
+        expiresIn: '90d',
+      }).expect(200)
+    ).body
+    const url = new URL(redirectTo as string)
+    expect(url.origin + url.pathname).toBe('https://claude.ai/cb')
+    expect(url.searchParams.get('state')).toBe('xyz')
+    expect(url.searchParams.get('code')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+    const res = await exchange({ code: url.searchParams.get('code')! }).expect(200)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.body).toMatchObject({ token_type: 'Bearer', scope: 'read write' })
+    expect(res.body.access_token).toMatch(/^qt_[A-Za-z0-9_-]+\.qs_/)
+    expect(res.body.expires_in).toBeGreaterThan(89 * 86400)
+    expect(res.body.expires_in).toBeLessThanOrEqual(90 * 86400)
+    expect(res.body).not.toHaveProperty('refresh_token')
+
+    await http()
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${res.body.access_token}`)
+      .expect(200)
+    const listed = (await http().get('/api/v1/auth/tokens').set('Cookie', cookie)).body.find(
+      (t: { tokenId: string }) => t.tokenId === res.body.access_token.split('.')[0],
+    )
+    expect(listed).toMatchObject({
+      app: 'Claude',
+      name: 'Claude',
+      scopes: ['content:read', 'content:write'],
+      clientId: client_id,
+    })
+  })
+
+  /** `state` is the client's, passed back untouched, and absent when it sent none. */
+  it('passes state through untouched and keeps the redirect uri as registered', async () => {
+    const odd = 'a b&c=d/é?'
+    const withState = await approve(cookie, {
+      ...params,
+      state: odd,
+      scopes: ['read'],
+      expiresIn: '30d',
+    }).expect(200)
+    expect(new URL(withState.body.redirectTo).searchParams.get('state')).toBe(odd)
+
+    const stateless: Record<string, string> = { ...params }
+    delete stateless.state
+    const without = await approve(cookie, {
+      ...stateless,
+      scopes: ['read'],
+      expiresIn: '30d',
+    }).expect(200)
+    expect(new URL(without.body.redirectTo).searchParams.has('state')).toBe(false)
+    expect(without.body.redirectTo).toMatch(/^https:\/\/claude\.ai\/cb\?code=[A-Za-z0-9_-]{43}$/)
+  })
+
+  it('refuses a replayed code, a wrong verifier, a wrong client and a wrong redirect uri with invalid_grant', async () => {
+    const code = await codeFor()
+    await exchange({ code }).expect(200)
+    const replayed = await exchange({ code }).expect(400)
+    expect(replayed.body).toEqual({
+      error: 'invalid_grant',
+      error_description: expect.any(String),
+      message: replayed.body.error_description,
+    })
+
+    const other = await registerClient('Other', ['https://claude.ai/cb'])
+    const wrongs: Record<string, string>[] = [
+      { code_verifier: pkce().verifier },
+      { client_id: other },
+      { redirect_uri: 'http://127.0.0.1:6274/cb' },
+      { code: 'not-a-code' },
+    ]
+    for (const wrong of wrongs) {
+      const res = await exchange({ code: await codeFor(), ...wrong }).expect(400)
+      expect(res.body.error).toBe('invalid_grant')
+    }
+
+    // Presented wrongly once, a code is spent: the right verifier afterwards
+    // does not bring it back.
+    const spent = await codeFor()
+    await exchange({ code: spent, code_verifier: pkce().verifier }).expect(400)
+    expect((await exchange({ code: spent }).expect(400)).body.error).toBe('invalid_grant')
+  })
+
+  it('refuses an unknown grant type and a json body', async () => {
+    const code = await codeFor()
+    const refresh = await exchange({ code, grant_type: 'refresh_token' }).expect(400)
+    expect(refresh.body.error).toBe('unsupported_grant_type')
+
+    const json = await http()
+      .post(TOKEN)
+      .send({
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: verifier,
+        redirect_uri: 'https://claude.ai/cb',
+        client_id,
+      })
+      .expect(400)
+    expect(json.body.error).toBe('invalid_request')
+
+    for (const missing of ['grant_type', 'code', 'code_verifier', 'redirect_uri', 'client_id']) {
+      const fields: Record<string, string> = {
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: verifier,
+        redirect_uri: 'https://claude.ai/cb',
+        client_id,
+      }
+      delete fields[missing]
+      const res = await http().post(TOKEN).type('form').send(fields).expect(400)
+      expect(res.body.error).toBe('invalid_request')
+    }
+
+    // Refused before the store is touched, so the code is still good.
+    await exchange({ code }).expect(200)
+  })
+
+  /** A client whose registration has expired cannot redeem a code issued before it went. */
+  it('refuses a code whose client is gone with invalid_client', async () => {
+    const doomed = await registerClient('Doomed', ['https://claude.ai/cb'])
+    const res = await approve(cookie, {
+      ...params,
+      client_id: doomed,
+      scopes: ['read'],
+      expiresIn: '90d',
+    }).expect(200)
+    const code = new URL(res.body.redirectTo).searchParams.get('code')!
+    const clients = harness!.app.get<Model<OAuthClientDocument>>(getModelToken(OAuthClient.name))
+    await clients.deleteOne({ clientId: doomed }).exec()
+    const refused = await exchange({ code, client_id: doomed }).expect(400)
+    expect(refused.body.error).toBe('invalid_client')
+  })
+
+  /** Hashed at rest and gone in two minutes (§10). */
+  it('lets a code die after 120 seconds', async () => {
+    const code = await codeFor()
+    const key = `oauthcode:${createHash('sha256').update(code).digest('hex')}`
+    const ttl = await harness!.redis.ttl(key)
+    expect(ttl).toBeGreaterThanOrEqual(110)
+    expect(ttl).toBeLessThanOrEqual(120)
+
+    // Nothing in the store holds the code itself.
+    for (const stored of await testKeys(harness!.redis, 'oauthcode:*')) {
+      expect(stored).not.toContain(code)
+      expect(await harness!.redis.get(stored)).not.toContain(code)
+    }
+  })
+
+  it('revokes a token on request and says nothing about one it does not know', async () => {
+    const issued = await exchange({ code: await codeFor() }).expect(200)
+    const bearer = `Bearer ${issued.body.access_token}`
+    await http().get('/api/v1/auth/me').set('Authorization', bearer).expect(200)
+
+    const revoked = await http()
+      .post(REVOKE)
+      .type('form')
+      .send({ token: issued.body.access_token, token_type_hint: 'access_token' })
+      .expect(200)
+    expect(revoked.body).toEqual({})
+    await http().get('/api/v1/auth/me').set('Authorization', bearer).expect(401)
+
+    // Again, and for things that never were tokens: the same answer.
+    for (const token of [
+      issued.body.access_token,
+      'garbage',
+      'qt_nobody.qs_nothing',
+      `${issued.body.access_token.split('.')[0]}.qs_wrong`,
+    ]) {
+      const res = await http().post(REVOKE).type('form').send({ token }).expect(200)
+      expect(res.body).toEqual({})
+    }
+  })
+
+  it('refuses a revocation request that names no token', async () => {
+    const res = await http().post(REVOKE).type('form').send({}).expect(400)
+    expect(res.body.error).toBe('invalid_request')
+  })
+
+  it('mints nothing when no scope is left ticked', async () => {
+    const before = (await testKeys(harness!.redis, 'oauthcode:*')).length
+    for (const body of [
+      { ...params, scopes: [], expiresIn: '90d' },
+      { ...params, scopes: ['admin'], expiresIn: '90d' },
+      { ...params, scopes: ['read'], expiresIn: '7d' },
+    ]) {
+      const res = await approve(cookie, body).expect(422)
+      expect(res.headers.location).toBeUndefined()
+      expect(res.body.fields).toEqual(
+        body.expiresIn === '7d'
+          ? { expiresIn: expect.any(String) }
+          : { scopes: expect.any(String) },
+      )
+    }
+    expect(await testKeys(harness!.redis, 'oauthcode:*')).toHaveLength(before)
+  })
+})
+
+describe('oauth token endpoint rate limit', () => {
+  let harness: TestApp | undefined
+  const http = () => request(harness!.app.getHttpServer())
+
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { AUTH_RATE_LIMIT: '2' } })
+  })
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  it('spends the auth budget per address on token and revoke', async () => {
+    // A token request with nothing in it is a 400, a revocation of a token
+    // nobody has is a 200; either way the third in the window is a 429.
+    for (const [path, status] of [
+      [TOKEN, 400],
+      [REVOKE, 200],
+    ] as const) {
+      await http().post(path).type('form').send({ token: 'x' }).expect(status)
+      await http().post(path).type('form').send({ token: 'x' }).expect(status)
+      await http().post(path).type('form').send({ token: 'x' }).expect(429)
+    }
   })
 })

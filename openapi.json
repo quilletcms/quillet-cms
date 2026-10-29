@@ -1279,6 +1279,276 @@
         "x-connected-app": true
       }
     },
+    "/api/v1/oauth/authorize": {
+      "get": {
+        "description": "Session only: what the dashboard’s approval page calls with the query an MCP client sent it. Validates the client, the redirect URI (matched exactly against registration), PKCE (`S256` only) and the `resource`, and answers what to show: the client’s name — attacker-chosen, so text only — beside the host its codes go to, the scopes to pre-tick, and the lifetimes on offer. A request that fails is a 422 per field and is never redirected.",
+        "operationId": "oauth.authorizeRequest",
+        "parameters": [
+          {
+            "name": "client_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "response_type",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "code"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Passed back untouched on the redirect.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "S256"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "description": "Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": false,
+            "in": "query",
+            "description": "The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request is valid; this is what the approval page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeRequestView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Check an authorization request",
+        "tags": [
+          "oauth"
+        ]
+      },
+      "post": {
+        "description": "Session only. The authorization request’s parameters again, with the `scopes` the person left ticked (at least one) and the lifetime they chose. Re-validates everything `oauth.authorizeRequest` does and answers the registered redirect URI with a one-time `code`, valid for 120 seconds, and the client’s `state`. Nothing is minted until the client redeems the code with its PKCE verifier.",
+        "operationId": "oauth.approve",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "redirect_uri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "response_type": {
+                    "type": "string",
+                    "enum": [
+                      "code"
+                    ]
+                  },
+                  "state": {
+                    "description": "Passed back untouched on the redirect.",
+                    "type": "string"
+                  },
+                  "code_challenge": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "code_challenge_method": {
+                    "type": "string",
+                    "enum": [
+                      "S256"
+                    ]
+                  },
+                  "scope": {
+                    "description": "Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read.",
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`.",
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write",
+                        "publish"
+                      ]
+                    }
+                  },
+                  "expiresIn": {
+                    "nullable": true,
+                    "description": "`null` is a token that does not expire.",
+                    "type": "string",
+                    "enum": [
+                      "30d",
+                      "90d",
+                      "365d"
+                    ]
+                  }
+                },
+                "required": [
+                  "client_id",
+                  "redirect_uri",
+                  "response_type",
+                  "code_challenge",
+                  "code_challenge_method",
+                  "scopes",
+                  "expiresIn"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where to send the browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeRedirectView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Approve an authorization request",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
     "/api/v1/oauth/register": {
       "post": {
         "description": "RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered; a client that sends no name is named after the host of its first redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app scheme written as reverse DNS, never carries a fragment, and is written the way a URL parser writes it back (`https://claude.ai` may omit the root slash). A client unused for 90 days is deleted.",
@@ -1365,6 +1635,214 @@
           }
         },
         "summary": "Register an OAuth client",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/api/v1/oauth/revoke": {
+      "post": {
+        "description": "RFC 7009 token revocation, as a form. Public and rate limited per address. A token that verifies is revoked at once, exactly as from the Connected apps page. The answer is the same `200` for a token that is unknown, already revoked, expired or not a token at all; only a request with no `token` is refused.",
+        "operationId": "oauth.revoke",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The access token, `qt_<id>.qs_<secret>`."
+                  },
+                  "token_type_hint": {
+                    "description": "Ignored.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done, or there was nothing to do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRevokeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke a token",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/api/v1/oauth/token": {
+      "post": {
+        "description": "RFC 6749 authorization-code grant with PKCE, as a form. Public and rate limited per address. The code is single-use, lives 120 seconds and is spent by the first request that presents it, right or wrong; `client_id` and `redirect_uri` must be the ones it was issued for and `code_verifier` must hash to its challenge. The token is a personal token named after the client, with the scopes and lifetime the person approved, sent as `Authorization: Bearer`. No refresh token: when it expires, run the flow again. Refusals are `400` with RFC 6749 `error` and `error_description`.",
+        "operationId": "oauth.token",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grant_type": {
+                    "type": "string",
+                    "enum": [
+                      "authorization_code"
+                    ]
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string",
+                    "description": "The PKCE verifier, 43–128 characters."
+                  },
+                  "redirect_uri": {
+                    "type": "string",
+                    "description": "Exactly as sent to the authorization endpoint."
+                  },
+                  "client_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type",
+                  "code",
+                  "code_verifier",
+                  "redirect_uri",
+                  "client_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthTokenView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Exchange an authorization code for a token",
         "tags": [
           "oauth"
         ]
@@ -11372,6 +11850,69 @@
         "additionalProperties": false,
         "description": "Which ways in are open: whether the password sign-up form is, and which providers are configured. The dashboard reads it to draw the sign-in page."
       },
+      "AuthorizeRedirectView": {
+        "type": "object",
+        "properties": {
+          "redirectTo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirectTo"
+        ],
+        "additionalProperties": false,
+        "description": "The approved request’s redirect URI, carrying a one-time code."
+      },
+      "AuthorizeRequestView": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "redirectHost": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "redirectHost"
+            ],
+            "additionalProperties": false
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "publish"
+              ]
+            }
+          },
+          "lifetimes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "30d",
+                "90d",
+                "365d"
+              ]
+            }
+          }
+        },
+        "required": [
+          "client",
+          "scopes",
+          "lifetimes"
+        ],
+        "additionalProperties": false,
+        "description": "A valid authorization request, as the approval page shows it."
+      },
       "BaseMismatch": {
         "type": "object",
         "properties": {
@@ -13470,6 +14011,68 @@
         ],
         "additionalProperties": false,
         "description": "An OAuth client registered for an MCP assistant. Public: no secret."
+      },
+      "OAuthError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "invalid_grant",
+              "invalid_client",
+              "unsupported_grant_type"
+            ]
+          },
+          "error_description": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "error_description",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "A refusal from the token or revocation endpoint, in RFC 6749’s own shape, which is what an OAuth client reads. `invalid_request`: the request is malformed — not a form, a field missing or repeated — and nothing was spent, so it can be corrected and sent again. `unsupported_grant_type`: only `authorization_code` exists. `invalid_grant`: the code is unknown, expired or used, or was issued for another client, another redirect URI or another verifier; the code is spent either way, so sign in again. `invalid_client`: the client’s registration is gone."
+      },
+      "OAuthRevokeView": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "Nothing: the same answer whether or not the token existed."
+      },
+      "OAuthTokenView": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "description": "An access token: a personal token with the scopes the person approved."
       },
       "PayloadTooLarge": {
         "type": "object",

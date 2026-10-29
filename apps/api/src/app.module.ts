@@ -6,6 +6,7 @@ import { ShutdownService } from './app/lifecycle'
 import { RoleGateMiddleware } from './app/role-gate.middleware'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
+import { FormBodyMiddleware } from './auth/oauth-server/form-body.middleware'
 import { OAuthServerModule } from './auth/oauth-server/oauth-server.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { ImportBodyMiddleware, JsonBodyMiddleware } from './common/http/json-body.middleware'
@@ -116,6 +117,16 @@ export class AppModule implements NestModule {
       path: 'api/v1/projects/:project/import',
       method: RequestMethod.POST,
     })
+    // The same mechanism for the two routes an OAuth client posts a form to
+    // (RFC 6749 §4.1.3, RFC 7009 §2.1), so a form is read there and nowhere
+    // else — every other route stays JSON, which is half of what keeps a
+    // cross-site form from posting to a session route.
+    consumer
+      .apply(FormBodyMiddleware)
+      .forRoutes(
+        { path: 'api/v1/oauth/token', method: RequestMethod.POST },
+        { path: 'api/v1/oauth/revoke', method: RequestMethod.POST },
+      )
     consumer.apply(JsonBodyMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
   }
 }

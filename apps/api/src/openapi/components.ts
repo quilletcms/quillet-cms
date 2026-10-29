@@ -22,7 +22,13 @@ import {
   mintedPersonalTokenViewSchema,
   personalTokenViewSchema,
 } from '../auth/personal-tokens/views.schema'
-import { oauthClientViewSchema } from '../auth/oauth-server/views.schema'
+import {
+  authorizeRedirectViewSchema,
+  authorizeRequestViewSchema,
+  oauthClientViewSchema,
+  oauthRevokeViewSchema,
+  oauthTokenViewSchema,
+} from '../auth/oauth-server/views.schema'
 import {
   deliveryFolderMetaSchema,
   deliveryFolderSchema,
@@ -126,6 +132,8 @@ export const RESPONSE_VIEWS = {
   AssetVariants: assetVariantsSchema,
   AssetView: assetViewSchema,
   AuthOptionsView: authOptionsViewSchema,
+  AuthorizeRedirectView: authorizeRedirectViewSchema,
+  AuthorizeRequestView: authorizeRequestViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
   CompareItem: compareItemSchema,
@@ -165,6 +173,8 @@ export const RESPONSE_VIEWS = {
   MintedKeyView: mintedKeyViewSchema,
   MintedPersonalTokenView: mintedPersonalTokenViewSchema,
   OAuthClientView: oauthClientViewSchema,
+  OAuthRevokeView: oauthRevokeViewSchema,
+  OAuthTokenView: oauthTokenViewSchema,
   PersonMeView: personMeViewSchema,
   PersonalTokenView: personalTokenViewSchema,
   PreviewTokenView: previewTokenViewSchema,

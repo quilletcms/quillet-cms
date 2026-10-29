@@ -1,16 +1,35 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common'
-import { z } from 'zod'
 import {
-  FieldValidationException,
-  zodToFields,
-  type FieldErrors,
-} from '../../common/errors/field-error'
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common'
+import type { Request, Response } from 'express'
+import { z } from 'zod'
+import { FieldValidationException, zodToFields } from '../../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../../openapi/api-route.decorator'
 import { view } from '../../openapi/components'
+import { SESSION_AUTH } from '../../openapi/security'
 import { RateLimitGuard } from '../guards/rate-limit.guard'
+import { NOT_SIGNED_IN, SessionGuard } from '../guards/session.guard'
+import { TOKEN_LIFETIME_CHOICES } from '../personal-tokens/personal-tokens.service'
 import { OAuthClientsService } from './oauth-clients.service'
+import { OAuthServerService, byTopLevelField } from './oauth-server.service'
 import { redirectHostOf, redirectUriProblem } from './redirect-uri'
-import type { OAuthClientView } from './views.schema'
+import { USER_SCOPES, parseScopeParam } from './user-scopes'
+import type {
+  AuthorizeRedirectView,
+  AuthorizeRequestView,
+  OAuthClientView,
+  OAuthRevokeView,
+  OAuthTokenView,
+} from './views.schema'
 
 /**
  * What is removed from a client's name before it is stored: C0 and C1
@@ -94,6 +113,85 @@ const registerSchema = z.object({
     }),
 })
 
+const CODE_CHALLENGE =
+  'Send a code_challenge: the base64url SHA-256 of your code verifier, 43 characters.'
+const S256_ONLY = 'Use PKCE with code_challenge_method=S256; plain is not accepted.'
+
+/**
+ * An authorization request's parameters (RFC 6749 §4.1.1 with PKCE, RFC 7636
+ * §4.3, and `resource`, RFC 8707), as the approval page passes them on from
+ * its own URL.
+ *
+ * `z.object`, not `strictObject`: a client may add parameters this server
+ * does not read (`prompt`, `nonce`), and an approval page that refused them
+ * would refuse the client. Everything checked here is checked on the shape
+ * alone; whether the client and its redirect URI exist is
+ * `OAuthServerService.validRequest`'s to say. The challenge is held to what
+ * `S256` produces — 43 base64url characters — since that is the only method.
+ */
+const authorizeParamsSchema = z.object({
+  client_id: z.string('Name the client.').min(1, 'Name the client.'),
+  redirect_uri: z.string('Name the redirect URI.').min(1, 'Name the redirect URI.'),
+  response_type: z.literal('code', 'Only response_type=code is supported.'),
+  state: z
+    .string('The state has to be text.')
+    .optional()
+    .meta({ description: 'Passed back untouched on the redirect.' }),
+  code_challenge: z.string(CODE_CHALLENGE).regex(/^[A-Za-z0-9_-]{43}$/, CODE_CHALLENGE),
+  code_challenge_method: z.literal('S256', S256_ONLY),
+  scope: z
+    .string('The scope has to be text.')
+    .optional()
+    .meta({
+      description:
+        `Space-separated, from ${USER_SCOPES.join(', ')}. Names this server does not ` +
+        'know are ignored; nothing left means read.',
+    }),
+  resource: z
+    .string('The resource has to be text.')
+    .optional()
+    .meta({
+      description:
+        'The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed ' +
+        'in `MCP_RESOURCE_URLS`.',
+    }),
+})
+
+/**
+ * The approval: the request again, re-validated in full, with what the person
+ * decided — the scopes they left ticked, at least one, and the lifetime.
+ */
+const approveSchema = authorizeParamsSchema.extend({
+  scopes: z
+    .array(
+      z.enum(USER_SCOPES, `Choose from: ${USER_SCOPES.join(', ')}.`),
+      'Tick at least one scope.',
+    )
+    .min(1, 'Tick at least one scope.'),
+  expiresIn: z
+    .enum(TOKEN_LIFETIME_CHOICES, `Choose one of: ${TOKEN_LIFETIME_CHOICES.join(', ')}.`)
+    .nullable()
+    .meta({ description: '`null` is a token that does not expire.' }),
+})
+
+/** The token request (RFC 6749 §4.1.3), as the document describes it. */
+const tokenRequestSchema = z.object({
+  grant_type: z.literal('authorization_code'),
+  code: z.string(),
+  code_verifier: z.string().meta({ description: 'The PKCE verifier, 43–128 characters.' }),
+  redirect_uri: z.string().meta({ description: 'Exactly as sent to the authorization endpoint.' }),
+  client_id: z.string(),
+})
+
+/** The revocation request (RFC 7009 §2.1), as the document describes it. */
+const revokeRequestSchema = z.object({
+  token: z.string().meta({ description: 'The access token, `qt_<id>.qs_<secret>`.' }),
+  token_type_hint: z.string().optional().meta({ description: 'Ignored.' }),
+})
+
+/** The media type the token and revocation endpoints take, and nothing else. */
+const FORM = 'application/x-www-form-urlencoded'
+
 /**
  * What a client that sent no name is called: the host of its first redirect
  * URI, or the scheme of an app's own (`com.example.app:/oauth` is
@@ -111,21 +209,6 @@ function fallbackName(redirectUri: string): string {
 }
 
 /**
- * Every field error filed under the top-level field it belongs to.
- *
- * A non-string element is reported by zod at `redirect_uris.0`; a client set
- * `redirect_uris`, and that is the one field this route's 422 promises to name.
- */
-function byTopLevelField(fields: FieldErrors): FieldErrors {
-  const out: FieldErrors = {}
-  for (const [path, message] of Object.entries(fields)) {
-    const field = path.split('.')[0]
-    if (!(field in out)) out[field] = message
-  }
-  return out
-}
-
-/**
  * The authorization server's own routes, under `/api/v1/oauth` (design §5).
  *
  * Under `/api` so `SERVE_API` gates them with everything else the API serves,
@@ -134,7 +217,10 @@ function byTopLevelField(fields: FieldErrors): FieldErrors {
 @Controller('api/v1/oauth')
 @ApiResource('oauth')
 export class OAuthServerController {
-  constructor(private readonly clients: OAuthClientsService) {}
+  constructor(
+    private readonly clients: OAuthClientsService,
+    private readonly server: OAuthServerService,
+  ) {}
 
   /**
    * Dynamic client registration (RFC 7591), which is how an assistant that has
@@ -190,4 +276,166 @@ export class OAuthServerController {
       response_types: ['code'],
     }
   }
+
+  /**
+   * What the approval page asks before it shows anything (design §5.3): is
+   * this a request that can be approved, and what should the person see?
+   *
+   * Session only, through `SessionGuard`, which reads the cookie and nothing
+   * else — a connected app's bearer is not a way in (§10), and is answered
+   * exactly as no credential is. A request that fails is a 422 naming each
+   * field, for the page to show; it is never redirected, because the redirect
+   * URI may be what failed.
+   */
+  @Get('authorize')
+  @UseGuards(SessionGuard)
+  @ApiRoute({
+    id: 'oauth.authorizeRequest',
+    summary: 'Check an authorization request',
+    description:
+      'Session only: what the dashboard’s approval page calls with the query an MCP ' +
+      'client sent it. Validates the client, the redirect URI (matched exactly against ' +
+      'registration), PKCE (`S256` only) and the `resource`, and answers what to show: ' +
+      'the client’s name — attacker-chosen, so text only — beside the host its codes go ' +
+      'to, the scopes to pre-tick, and the lifetimes on offer. A request that fails is a ' +
+      '422 per field and is never redirected.',
+    auth: [SESSION_AUTH],
+    query: authorizeParamsSchema,
+    status: 200,
+    response: view('AuthorizeRequestView'),
+    responseDescription: 'The request is valid; this is what the approval page shows.',
+    errors: ['validation'],
+  })
+  async authorizeRequest(@Query() query: unknown): Promise<AuthorizeRequestView> {
+    const { params, client } = await this.server.validRequest(authorizeParamsSchema, query)
+    return {
+      client: { name: client.name, redirectHost: redirectHostOf(params.redirect_uri) },
+      scopes: parseScopeParam(params.scope),
+      lifetimes: [...TOKEN_LIFETIME_CHOICES],
+    }
+  }
+
+  /**
+   * The person's Approve: the request re-validated in full, then a one-time
+   * code bound to all of it and to the person, and the redirect URI to send
+   * the browser to with that code on it.
+   *
+   * Session only, and JSON only — the general parser is the only one on this
+   * route — so a cross-site form cannot post it, and `SameSite=Lax` keeps the
+   * cookie off a cross-site `fetch`: the same posture as every other
+   * state-changing session route (§10). `no-store` because the answer holds a
+   * code, however briefly it lives.
+   */
+  @Post('authorize')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  @ApiRoute({
+    id: 'oauth.approve',
+    summary: 'Approve an authorization request',
+    description:
+      'Session only. The authorization request’s parameters again, with the `scopes` the ' +
+      'person left ticked (at least one) and the lifetime they chose. Re-validates ' +
+      'everything `oauth.authorizeRequest` does and answers the registered redirect URI ' +
+      'with a one-time `code`, valid for 120 seconds, and the client’s `state`. Nothing ' +
+      'is minted until the client redeems the code with its PKCE verifier.',
+    auth: [SESSION_AUTH],
+    body: approveSchema,
+    status: 200,
+    response: view('AuthorizeRedirectView'),
+    responseDescription: 'Where to send the browser.',
+    errors: ['validation'],
+  })
+  async approve(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ): Promise<AuthorizeRedirectView> {
+    res.setHeader('Cache-Control', 'no-store')
+    const actor = req.actor
+    // `SessionGuard` always leaves a session actor; this narrows the type and
+    // turns a route mounted without it into a 401 rather than a crash.
+    if (actor?.kind !== 'user') throw new UnauthorizedException(NOT_SIGNED_IN)
+    const redirectTo = await this.server.approve(actor.userId, approveSchema, body)
+    return { redirectTo }
+  }
+
+  /**
+   * The token endpoint (RFC 6749 §4.1.3, design §5.4): what the client calls,
+   * from anywhere, with the code and its verifier.
+   *
+   * Public — the code and the verifier are the credential — and rate limited
+   * per address with the auth budget. Refusals are RFC 6749's own shape, which
+   * is what an OAuth client reads; `no-store` on every answer, as §5.1 of that
+   * RFC requires of one that may carry a token.
+   */
+  @Post('token')
+  @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'oauth.token',
+    summary: 'Exchange an authorization code for a token',
+    description:
+      'RFC 6749 authorization-code grant with PKCE, as a form. Public and rate limited per ' +
+      'address. The code is single-use, lives 120 seconds and is spent by the first request ' +
+      'that presents it, right or wrong; `client_id` and `redirect_uri` must be the ones it ' +
+      'was issued for and `code_verifier` must hash to its challenge. The token is a ' +
+      'personal token named after the client, with the scopes and lifetime the person ' +
+      'approved, sent as `Authorization: Bearer`. No refresh token: when it expires, run ' +
+      'the flow again. Refusals are `400` with RFC 6749 `error` and `error_description`.',
+    auth: [],
+    consumes: FORM,
+    body: tokenRequestSchema,
+    status: 200,
+    response: view('OAuthTokenView'),
+    responseDescription: 'The access token.',
+    errors: ['oauthError', 'payloadTooLarge', 'rateLimited', 'unavailable'],
+  })
+  async token(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ): Promise<OAuthTokenView> {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Pragma', 'no-cache')
+    return this.server.exchange(body, isForm(req))
+  }
+
+  /**
+   * Revocation (RFC 7009): a client disconnecting itself. Public, because the
+   * token is its own proof, and rate limited, because each call verifies a
+   * secret against its hash.
+   */
+  @Post('revoke')
+  @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'oauth.revoke',
+    summary: 'Revoke a token',
+    description:
+      'RFC 7009 token revocation, as a form. Public and rate limited per address. A token ' +
+      'that verifies is revoked at once, exactly as from the Connected apps page. The ' +
+      'answer is the same `200` for a token that is unknown, already revoked, expired or ' +
+      'not a token at all; only a request with no `token` is refused.',
+    auth: [],
+    consumes: FORM,
+    body: revokeRequestSchema,
+    status: 200,
+    response: view('OAuthRevokeView'),
+    responseDescription: 'Done, or there was nothing to do.',
+    errors: ['oauthError', 'payloadTooLarge', 'rateLimited', 'unavailable'],
+  })
+  async revoke(@Req() req: Request, @Body() body: unknown): Promise<OAuthRevokeView> {
+    await this.server.revoke(body, isForm(req))
+    return {}
+  }
+}
+
+/**
+ * Whether the request arrived as a form — the only media type the token and
+ * revocation endpoints take. `FormBodyMiddleware` leaves any other body to the
+ * general parser, so a JSON body *is* parsed by the time it gets here, and is
+ * refused by its type rather than accepted in a shape RFC 6749 does not allow.
+ */
+function isForm(req: Request): boolean {
+  return Boolean(req.is(FORM))
 }

@@ -3,10 +3,12 @@ import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { AuthModule } from '../auth.module'
 import { RateLimitGuard } from '../guards/rate-limit.guard'
+import { AuthorizationCodesStore } from './authorization-codes.store'
 import { OAuthClient, OAuthClientSchema, type OAuthClientDocument } from './oauth-client.schema'
 import { OAuthClientsService } from './oauth-clients.service'
 import { OAuthMetadataController } from './oauth-metadata.controller'
 import { OAuthServerController } from './oauth-server.controller'
+import { OAuthServerService } from './oauth-server.service'
 
 /**
  * Quillet as an OAuth 2.1 authorization server for MCP clients (design §5).
@@ -29,7 +31,7 @@ import { OAuthServerController } from './oauth-server.controller'
   // `RateLimitGuard` bare is the auth budget, per handler per address. Listed
   // here because Nest builds a guard in the module of the controller naming
   // it, as `WebhooksModule` lists its own variant.
-  providers: [OAuthClientsService, RateLimitGuard],
+  providers: [OAuthClientsService, OAuthServerService, AuthorizationCodesStore, RateLimitGuard],
   exports: [OAuthClientsService],
 })
 export class OAuthServerModule implements OnApplicationBootstrap {
