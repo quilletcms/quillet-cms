@@ -36,7 +36,7 @@ Then the values — this is the whole minimal file:
 # values.yaml
 image:
   repository: registry.digitalocean.com/acme/quillet
-  tag: '1.1.1'
+  tag: '1.2.0'
 ingress:
   enabled: true
   host: cms.example.com
@@ -67,7 +67,7 @@ so a host that disagrees with `config.baseUrl` shows up as a refused callback.
 ## Upgrade
 
 ```bash
-helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.1.1 --wait
+helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.2.0 --wait
 ```
 
 Every upgrade runs the index migration first, as a `pre-upgrade` hook
