@@ -10,7 +10,7 @@ import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableHead, WIDE_CELL } from '@/components/table-card'
-import { API_URL_VAR, CREDENTIAL_VAR, appLabel } from '@/lib/connected-apps'
+import { scopeLabel } from '@/lib/connected-apps'
 import { copy } from '@/lib/copy'
 import { relativeTime } from '@/lib/relative-time'
 import { ConnectAppButton, ConnectAppDialog } from './connect-app-dialog'
@@ -22,11 +22,13 @@ type PersonalTokenView = components['schemas']['PersonalTokenView']
 type ConnectedApp = PersonalTokenView & { app: NonNullable<PersonalTokenView['app']> }
 
 /**
- * The AI assistants connected to Quillet — Claude, ChatGPT — and how to
- * connect another (design: the Account page's sections, dashboard redesign
- * §5.8).
+ * The AI assistants connected to Quillet — Claude, ChatGPT, LM Studio — and
+ * how to connect another (design: the Account page's sections, dashboard
+ * redesign §5.8; the MCP server's design §7.2).
  *
- * Each connection is a personal access token minted for that app: the same
+ * Each connection is a personal access token minted for that app — by the
+ * approval page when the app connected by URL and signed in, or here by hand
+ * for a client that takes a header — and scoped to what it may do: the same
  * credential a terminal holds, listed apart because the question is a
  * different one — not "which machine still has a token?" but "which
  * assistant can still act as me?" — and the answer to a connection gone wrong
@@ -40,7 +42,7 @@ export function ConnectedAppsPanel() {
     <>
       <SettingsRow
         title={copy.connectedApps}
-        description="An AI assistant reaches Quillet through its MCP server, signed in as you with a token minted here. Each app holds a token of its own, so one can be cut off without touching the others; revoke it and the app is signed out at its next request."
+        description="An AI assistant reaches Quillet through its MCP server, signed in as you with a token of its own, so one can be cut off without touching the others; revoke it and the app is signed out at its next request."
       >
         <ConnectAppDialog>
           <ConnectedAppList tokens={tokens} />
@@ -71,7 +73,7 @@ function ConnectedAppList({ tokens }: { tokens: ReturnType<typeof useTokens> }) 
       <EmptyState
         className="border-0 px-0 py-6"
         title="No connected apps yet"
-        description="Connect Claude, ChatGPT or another MCP client, and it can read and write your projects as you — until you revoke it here."
+        description="Connect Claude, ChatGPT or another MCP client, and it can work in your projects as you, within the scopes you give it — until you revoke it here."
         action={<ConnectAppButton />}
       />
     )
@@ -89,6 +91,9 @@ function ConnectedAppList({ tokens }: { tokens: ReturnType<typeof useTokens> }) 
             <tr>
               <th scope="col" className="px-5 py-2.5 font-medium">
                 App
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Scopes
               </th>
               <th scope="col" className="px-4 py-2.5 font-medium">
                 Connected
@@ -151,17 +156,22 @@ function ConnectedAppRow({ token }: { token: ConnectedApp }) {
     <tr className={revoked ? 'text-muted-foreground' : undefined}>
       <td className="px-5 py-3">
         <span className={revoked ? 'font-medium line-through' : 'font-medium'}>{token.name}</span>
-        <span className="block text-xs text-muted-foreground">
-          {appLabel(token.app)}
-          <span aria-hidden="true"> · </span>
-          <span className="font-mono">{token.tokenId}</span>
-        </span>
+        <span className="block font-mono text-xs text-muted-foreground">{token.tokenId}</span>
+        {/* Through the approval page: the token carries the OAuth client it
+            was issued to. The design also names the client's redirect host
+            here, which the token's view does not carry. */}
+        {token.clientId !== null ? (
+          <span className="block text-xs text-muted-foreground">connected by sign-in</span>
+        ) : null}
         <p data-testid="stacked" className="mt-0.5 text-xs text-muted-foreground sm:hidden">
           {[
             token.lastUsedAt ? `used ${relativeTime(token.lastUsedAt)}` : 'never used',
             token.expiresAt ? `expires ${relativeTime(token.expiresAt)}` : 'never expires',
           ].join(' · ')}
         </p>
+      </td>
+      <td className={WIDE}>
+        <Scopes scopes={token.scopes} />
       </td>
       <td className={WIDE}>
         <time dateTime={token.createdAt} title={token.createdAt}>
@@ -234,43 +244,46 @@ function ConnectedAppRow({ token }: { token: ConnectedApp }) {
 }
 
 /**
+ * What a connection may do, as the approval page names it: a badge per scope.
+ * A connection minted before scopes existed — 1.2.0's, from the fixed app
+ * list — may do everything its owner may, and says so as All rather than as
+ * three badges that would suggest somebody chose them.
+ */
+function Scopes({ scopes }: { scopes: PersonalTokenView['scopes'] }) {
+  if (scopes === null) return <Badge variant="outline">All</Badge>
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {scopes.map((scope) => (
+        <Badge key={scope} variant="outline">
+          {scopeLabel(scope)}
+        </Badge>
+      ))}
+    </span>
+  )
+}
+
+/**
  * How an app connects, said once beside the list rather than only inside
- * the dialog that mints the token — because the question is asked before
- * pressing the button, and asked again later by somebody who did not press
- * it.
+ * the dialog that does it — because the question is asked before pressing
+ * the button, and asked again later by somebody who did not press it.
  */
 function HowToConnect() {
   return (
     <SettingsRow
       title="Connecting an app"
-      description="The same two settings for every app: where Quillet is, and the token that signs in as you. The app's MCP server reads them exactly as the Quillet CLI does."
+      description="Every app reaches the same MCP server, at this Quillet’s address followed by /mcp."
     >
-      <ol className="list-decimal space-y-2 pl-5 text-sm">
-        <li>
-          Press <strong>Connect an app</strong>, choose the app and give the connection a name you
-          will recognise here later.
-        </li>
-        <li>
-          Copy the set-up it shows: <code className="font-mono text-xs">{API_URL_VAR}</code>, the
-          address of this Quillet, and <code className="font-mono text-xs">{CREDENTIAL_VAR}</code>,
-          the token id and secret joined by a colon. The secret is shown once.
-        </li>
-        <li>
-          Put them where the app keeps its MCP servers: <strong>Claude Desktop</strong> in
-          claude_desktop_config.json, from Settings › Developer › Edit Config;{' '}
-          <strong>Claude Code</strong> with{' '}
-          <code className="font-mono text-xs">claude mcp add</code>; <strong>ChatGPT</strong> from
-          Settings › Connectors, pointed at a hosted copy of the server.
-        </li>
-      </ol>
-      <p className="text-sm text-muted-foreground">
-        To sign an app out, <strong>Revoke</strong> its token: the next request it makes is refused,
-        with nothing to wait out. A revoked connection stays listed as a record until you{' '}
-        <strong>Remove</strong> it.
+      <p className="text-sm">
+        Most apps connect by URL: paste the address from <strong>Connect an app</strong> into the
+        app, and it opens Quillet for you to sign in and approve what it may do.
+      </p>
+      <p className="text-sm">
+        A client configured with a header instead — Claude Code, LM Studio — uses a token minted in
+        the same dialog, with the scopes you tick; its secret is shown once.
       </p>
       <p className="text-sm text-muted-foreground">
-        Quillet’s MCP server is not published yet. The token minted here is what it will sign in
-        with, and the Quillet CLI takes the same two settings today.
+        <strong>Revoke</strong> signs an app out at its next request, and keeps it listed as a
+        record until you <strong>Remove</strong> it.
       </p>
     </SettingsRow>
   )

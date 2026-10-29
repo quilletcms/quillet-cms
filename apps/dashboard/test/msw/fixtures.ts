@@ -612,6 +612,25 @@ export const fx = {
     revokedAt: null,
   } satisfies PersonalTokenView,
 
+  /**
+   * A token an app was given by signing in through the approval page: named
+   * after the app, limited to the scopes the person left ticked, and carrying
+   * the OAuth client it was issued to — which is how the Connected apps list
+   * tells it from one minted by hand there.
+   */
+  connectedToken: {
+    id: 't9',
+    tokenId: 'qt_claude_mac',
+    name: 'Claude',
+    app: 'Claude',
+    scopes: ['content:read', 'content:write'],
+    clientId: 'qc_1',
+    expiresAt: '2026-12-30T10:00:00.000Z',
+    lastUsedAt: '2026-10-28T09:00:00.000Z',
+    createdAt: '2026-10-01T10:00:00.000Z',
+    revokedAt: null,
+  } satisfies PersonalTokenView,
+
   /** What minting a token answers with — a secret the reveal tests can look for. */
   mintedToken: {
     id: 't2',
