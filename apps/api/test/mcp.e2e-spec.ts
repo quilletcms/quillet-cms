@@ -205,6 +205,11 @@ describe('the MCP endpoint', () => {
       // a stateless server has no stream to send on.
       expect(c.getServerCapabilities()).toEqual({ tools: { listChanged: false } })
       expect(c.getInstructions()).toMatch(/list_projects/)
+      // Environment names vary — `prod` for new projects, `main` for older
+      // ones, whatever the creator chose — so the instructions send a model to
+      // `list_environments` rather than promising it a name it might guess.
+      expect(c.getInstructions()).toMatch(/list_environments/)
+      expect(c.getInstructions()).not.toMatch(/every project has/i)
       expect((await c.listTools()).tools).toEqual([])
     })
 
