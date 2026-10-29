@@ -1,8 +1,8 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common'
+import { UnauthorizedException } from '@nestjs/common'
 import type { Request } from 'express'
 import { NOT_SIGNED_IN } from '../../auth/guards/session.guard'
-import { SCOPE_MIN_ROLE, type Scope } from '../../keys/scopes'
-import { atLeast } from '../roles'
+import type { Scope } from '../../keys/scopes'
+import { authoriseActor } from './authorise'
 
 export const REQUIRE_SCOPE = 'quillet:require-scope'
 
@@ -10,7 +10,8 @@ export const REQUIRE_SCOPE = 'quillet:require-scope'
  * The scopes a handler behind `ProjectRoleGuard` needs, on top of its role.
  *
  * A key must hold every one of them literally; a person satisfies them through
- * their role (see `SCOPE_MIN_ROLE`), because people hold roles and not scopes.
+ * their role (see `SCOPE_MIN_ROLE`), because people hold roles and not scopes;
+ * a scoped token must do both (`authoriseActor`).
  * `@RequireRole` alone is the coarse answer — "may this caller touch the
  * project at all" — and this is the fine one: a CI key with `content:write`
  * should be able to save a draft without also being able to publish it.
@@ -39,9 +40,10 @@ export function RequireScope(...scopes: Scope[]): MethodDecorator & ClassDecorat
  * `@RequireScope` answers a question a route asks of every request; some routes
  * ask it of only some — `POST …/promote` needs `content:publish` when and only
  * when the body carries `publish: true` (§5.5). Rather than a second reading of
- * the rule in the handler, this is the rule, and `ProjectRoleGuard` calls it
- * too: one place decides what a scope means for a key and for a person, and
- * there is no way for the two callers to drift apart.
+ * the rule in the handler, this hands the question to `authoriseActor`, which
+ * `ProjectRoleGuard` and the MCP tools call too: one place decides what a scope
+ * means for a key, a person and a connected app, and there is no way for the
+ * callers to drift apart.
  *
  * Reads `req.actor` and `req.membership`, both settled by `ProjectRoleGuard`,
  * so a handler calling it is asking about a caller that guard has already
@@ -52,20 +54,5 @@ export function assertScope(req: Request, scope: Scope): void {
   // No actor means this ran without an authenticating guard in front of it. A
   // 401 says so; without it this would read `undefined.kind`.
   if (!actor) throw new UnauthorizedException(NOT_SIGNED_IN)
-
-  // Literally, and every one of them: a key was minted with a list of the
-  // things it may do, and that list is the whole of what it may do.
-  if (actor.kind === 'key') {
-    if (!actor.scopes.includes(scope)) {
-      throw new ForbiddenException(`This needs the ${scope} scope.`)
-    }
-    return
-  }
-
-  // A person holds no scopes, so their role has to answer for them, or every
-  // scoped route would be shut to the dashboard.
-  const membership = req.membership
-  if (!membership || !atLeast(membership.role, SCOPE_MIN_ROLE[scope])) {
-    throw new ForbiddenException(`This needs the ${scope} scope.`)
-  }
+  authoriseActor(actor, req.membership ?? null, { scopes: [scope] })
 }

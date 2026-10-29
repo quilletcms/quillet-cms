@@ -1,13 +1,17 @@
 import {
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common'
+import { Reflector } from '@nestjs/core'
 import type { Request } from 'express'
 import { ApiKeyGuard, basicCredentials, hasBasicCredentials } from '../../keys/guards/api-key.guard'
+import { CONNECTED_APP } from '../../openapi/api-route.decorator'
 import { SESSION_COOKIE } from '../session.cookie'
 import { PersonalTokenGuard, TOKEN_PREFIX, hasTokenBearer } from './personal-token.guard'
+import { isScopedToken, SCOPES_DO_NOT_COVER } from './scoped-token'
 import { NOT_SIGNED_IN, SessionGuard } from './session.guard'
 
 /**
@@ -19,16 +23,42 @@ import { NOT_SIGNED_IN, SessionGuard } from './session.guard'
  * the real guards instead of reading the cookie or the header itself — one
  * implementation of each, so a change to session handling or credential
  * verification cannot apply to only half the callers.
+ *
+ * It is also where a scoped token — a connected app — is confined to the routes
+ * that say they are open to one (`@ApiRoute({ connectedApp: true })`, design
+ * §5.5). Here rather than in `ProjectRoleGuard` because half the routes a token
+ * could reach have no project — `auth/tokens`, `auth/password`, `about` — and
+ * every one of them sits behind this guard; one check in the one place every
+ * token passes through is the default-deny the design asks for.
  */
 @Injectable()
 export class ActorGuard implements CanActivate {
   constructor(
+    private readonly reflector: Reflector,
     private readonly session: SessionGuard,
     private readonly apiKey: ApiKeyGuard,
     private readonly personalToken: PersonalTokenGuard,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (!(await this.authenticate(context))) return false
+    const actor = context.switchToHttp().getRequest<Request>().actor
+    // After authenticating rather than before: a token that does not verify is
+    // `INVALID_KEY` everywhere, and must not learn which routes an app may
+    // reach by being told *this* first. The handler is asked before the class,
+    // so a flag on either opens the route.
+    if (actor && isScopedToken(actor)) {
+      const open = this.reflector.getAllAndOverride<true | undefined>(CONNECTED_APP, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+      if (!open) throw new ForbiddenException(SCOPES_DO_NOT_COVER)
+    }
+    return true
+  }
+
+  /** Sets `req.actor` through whichever guard the credential belongs to, or throws. */
+  private async authenticate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>()
     // Signed, like `SessionGuard` reads it: an unsigned or edited cookie is not
     // a cookie as far as this API is concerned, and must not even count as an

@@ -52,6 +52,7 @@ export class AssetFoldersController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'folders.list',
+    connectedApp: true,
     summary: 'List a project’s folders',
     description:
       'Every folder, flat, each carrying its `parentId`. Not paged: a project’s ' +

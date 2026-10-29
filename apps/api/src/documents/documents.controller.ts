@@ -212,6 +212,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.list',
+    connectedApp: true,
     summary: 'List documents',
     description:
       'Drafts included, bodies excluded: a page of a hundred documents would ' +
@@ -253,6 +254,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.get',
+    connectedApp: true,
     summary: 'Read a document',
     description:
       'The draft head, body included — what the dashboard edits. ' +
@@ -291,6 +293,7 @@ export class DocumentsController {
   @RequireScope('content:write')
   @ApiRoute({
     id: 'documents.put',
+    connectedApp: true,
     summary: 'Create or update a document',
     description:
       'Appends a version and moves the draft head. It never publishes: what ' +
@@ -463,6 +466,7 @@ export class DocumentsController {
   @RequireScope('content:write')
   @ApiRoute({
     id: 'documents.delete',
+    connectedApp: true,
     summary: 'Delete a document',
     description:
       'Soft: the document stops being served, its history stays, and a later write ' +
@@ -512,6 +516,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.references',
+    connectedApp: true,
     summary: 'List what references a document',
     description:
       'Every live document in the environment whose current version points at this ' +
@@ -548,6 +553,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.translations',
+    connectedApp: true,
     summary: 'How complete each locale of a document is',
     description:
       'Every project locale, in the project’s order, and whether this key exists in it ' +
@@ -612,6 +618,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.workQueue',
+    connectedApp: true,
     summary: 'Find unfinished work across an environment',
     description:
       'One view at a time — rows with unpublished changes, locales with no translation, ' +
@@ -646,6 +653,7 @@ export class DocumentsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'documents.versions',
+    connectedApp: true,
     summary: 'Read a document’s history',
     description:
       'Under `versions/` rather than `documents/{key}/versions`, because a suffix ' +

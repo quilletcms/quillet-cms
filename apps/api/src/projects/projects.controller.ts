@@ -231,6 +231,7 @@ export class ProjectsController {
   @RequireRole('viewer')
   @ApiRoute({
     id: 'projects.get',
+    connectedApp: true,
     summary: 'Read a project',
     description:
       'A project the caller is not a member of answers 404, not 403: slugs are ' +

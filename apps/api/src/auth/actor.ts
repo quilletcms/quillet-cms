@@ -26,6 +26,18 @@ export type Actor =
       via: 'session' | 'token'
       /** The token's public id, when `via` is `token`. Never a secret. */
       tokenId?: string
+      /**
+       * What a scoped token may do — set only when the token was minted with a
+       * list, which is what a connected app's token is (design §5.5).
+       *
+       * Absent is the person, unrestricted: a session, or a terminal token
+       * minted before scopes existed or without them. Present, the actor is
+       * still the person for "which projects exist", but every other question
+       * is answered by the key ladder against this list (`authoriseActor`), and
+       * `ActorGuard` confines it to the routes that name themselves open to a
+       * connected app. Never an empty list: the mint route refuses one.
+       */
+      scopes?: Scope[]
     }
   | {
       kind: 'key'

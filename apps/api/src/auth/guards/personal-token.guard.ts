@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 import { INVALID_KEY, basicCredentials, type Credentials } from '../../keys/guards/api-key.guard'
+import type { Scope } from '../../keys/scopes'
 import type { Actor } from '../actor'
 import { PersonalTokensService } from '../personal-tokens/personal-tokens.service'
 
@@ -74,7 +75,8 @@ export function hasTokenBearer(req: Request): boolean {
  * check, every membership lookup and `SCOPE_MIN_ROLE` read `kind` and `userId`
  * and cannot tell a token from a browser, so a token is the person everywhere
  * a session would be, with no route touched. `via` records the difference for
- * the one rule that needs it — a token may not manage tokens.
+ * the one rule that needs it — a token may not manage tokens. A token minted
+ * with scopes carries them too, and is then held to them (`authoriseActor`).
  *
  * Every failure is the same `INVALID_KEY` an API key gets, deliberately: the
  * message is not changed to say "token", because a `qt_` prefix is already what
@@ -99,6 +101,11 @@ export class PersonalTokenGuard implements CanActivate {
       userId: token.userId.toString(),
       via: 'token',
       tokenId: token.tokenId,
+      // Only a list makes a scoped token; `null` is the person, unrestricted,
+      // which every token minted before scopes existed reads as (design §5.6).
+      // Left off when null, so an unscoped token's actor is exactly the one it
+      // was before scopes existed.
+      ...(token.scopes ? { scopes: token.scopes as Scope[] } : {}),
     }
     req.actor = actor
     return true

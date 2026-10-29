@@ -109,6 +109,7 @@ export class PublishingController {
   @RequireScope('content:publish')
   @ApiRoute({
     id: 'publishing.publish',
+    connectedApp: true,
     summary: 'Publish documents',
     description:
       'Moves the pointer delivery reads, for up to 200 documents in one ' +
@@ -165,6 +166,7 @@ export class PublishingController {
   @RequireScope('content:publish')
   @ApiRoute({
     id: 'publishing.unpublish',
+    connectedApp: true,
     summary: 'Unpublish documents',
     description:
       'Clears the pointer, so delivery stops serving these documents. The content ' +
@@ -206,6 +208,7 @@ export class PublishingController {
   @RequireScope('content:publish')
   @ApiRoute({
     id: 'publishing.impact',
+    connectedApp: true,
     summary: 'Preview what publishing a document would change',
     description:
       'What `publish` would do to this one document, without doing it: every check the ' +
