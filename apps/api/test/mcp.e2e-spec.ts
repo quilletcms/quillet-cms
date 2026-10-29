@@ -197,6 +197,9 @@ describe('the MCP endpoint', () => {
       // `list_environments` rather than promising it a name it might guess.
       expect(c.getInstructions()).toMatch(/list_environments/)
       expect(c.getInstructions()).not.toMatch(/every project has/i)
+      // Saving is not publishing — with the one exception said, since a save
+      // to a deleted, once-published document is live for readers at once.
+      expect(c.getInstructions()).toMatch(/deleted document that had been published/)
       // The two tools the instructions send a model to first exist, so the
       // advice it is given on connecting can be followed.
       const names = (await c.listTools()).tools.map((tool) => tool.name)

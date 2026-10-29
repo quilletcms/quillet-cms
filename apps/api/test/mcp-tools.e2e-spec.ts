@@ -524,6 +524,28 @@ describe('the MCP tools', () => {
       )
       expect(unpublished.results).toEqual([expect.objectContaining({ status: 'unpublished' })])
       await delivery(ctx.app, 'beta', 'prod', deliveryAuth).content('mcp/live').expect(404)
+
+      // The one save that reaches readers, as `put_document` says: a deleted
+      // document that had been published is live again the moment it is saved.
+      payload(await call(c, 'publish_documents', { ...inBeta, documents: [{ key: 'mcp/live' }] }))
+      payload(await call(c, 'delete_document', { ...inBeta, key: 'mcp/live' }))
+      await delivery(ctx.app, 'beta', 'prod', deliveryAuth).content('mcp/live').expect(404)
+      payload(
+        await call(c, 'put_document', {
+          ...inBeta,
+          key: 'mcp/live',
+          type: 'json',
+          content: { title: 'Back' },
+        }),
+      )
+      const revived = await delivery(ctx.app, 'beta', 'prod', deliveryAuth)
+        .content('mcp/live')
+        .expect(200)
+      expect(JSON.stringify(revived.body)).toContain('Live')
+      const { tools } = await c.listTools()
+      expect(tools.find((tool) => tool.name === 'put_document')?.description).toMatch(
+        /deleted document that had been published/,
+      )
     })
 
     it('refuses a publish of more documents than the route takes', async () => {

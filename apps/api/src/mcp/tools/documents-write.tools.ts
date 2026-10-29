@@ -25,8 +25,10 @@ export function registerDocumentWriteTools(
     name: 'put_document',
     title: 'Save a document',
     description:
-      'Saves a document’s draft in one locale and answers it as it now stands. It never ' +
-      'publishes: readers see nothing until `publish_documents` runs. Say what you meant ' +
+      'Saves a document’s draft in one locale and answers it as it now stands. Saving does ' +
+      'not publish: readers see the change only once `publish_documents` runs. The one ' +
+      'exception is a save to a deleted document that had been published, which brings ' +
+      'back its published version for readers at once. Say what you meant ' +
       'with `mode` — `create` refuses a key that already holds a document, `update` ' +
       'refuses one that does not, and `upsert` (the default) does either. A body equal to ' +
       'the current draft saves no new version. For a json document bound to a content ' +
