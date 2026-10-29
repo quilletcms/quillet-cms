@@ -10771,7 +10771,7 @@
   "info": {
     "title": "Quillet CMS API",
     "description": "Two surfaces, one deployment.\n\n`/api/v1` is the management API: a person signs in and gets a session cookie, and a machine sends an API key over HTTP basic. Every write is validated field by field and refused with a 422 that names each offending input.\n\n`/d/v1` is the delivery API: published content only, one environment, read with a delivery key. Its answers carry an `ETag` and a `Cache-Control`, and a publish invalidates them.",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "contact": {}
   },
   "tags": [
