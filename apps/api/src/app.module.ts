@@ -21,6 +21,7 @@ import { HealthController } from './health/health.controller'
 import { ImportModule } from './import/import.module'
 import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
+import { McpModule } from './mcp/mcp.module'
 import { PreviewCoreModule } from './preview/preview-core.module'
 import { PreviewModule } from './preview/preview.module'
 import { PromotionModule } from './promotion/promotion.module'
@@ -47,6 +48,9 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     // The authorization server MCP clients sign in through (§5). After
     // `AuthModule`, whose guards and token service it builds on.
     OAuthServerModule,
+    // `/mcp` and its protected-resource metadata (§6), behind `SERVE_MCP`.
+    // After `AuthModule` too, for the token service its guard verifies with.
+    McpModule,
     LocalesModule,
     ProjectsModule,
     DocumentsModule,

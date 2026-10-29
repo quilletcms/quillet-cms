@@ -7,6 +7,7 @@ import {
   type FieldErrors,
 } from '../../common/errors/field-error'
 import { ConfigService } from '../../config/config.module'
+import { mcpResourceUrl } from '../../mcp/mcp-urls'
 import { bearerOf, bearerTokenCredentials } from '../guards/personal-token.guard'
 import {
   TOKEN_LIFETIMES,
@@ -268,8 +269,7 @@ export class OAuthServerService {
    */
   private servesResource(resource: string): boolean {
     const { baseUrl, mcp } = this.config.get()
-    const own = `${baseUrl.replace(/\/+$/, '')}/mcp`
-    return resource === own || mcp.resourceUrls.includes(resource)
+    return resource === mcpResourceUrl(baseUrl) || mcp.resourceUrls.includes(resource)
   }
 }
 

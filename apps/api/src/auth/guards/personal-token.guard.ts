@@ -9,6 +9,7 @@ import { INVALID_KEY, basicCredentials, type Credentials } from '../../keys/guar
 import type { Scope } from '../../keys/scopes'
 import type { Actor } from '../actor'
 import { PersonalTokensService } from '../personal-tokens/personal-tokens.service'
+import type { PersonalTokenDocument } from '../personal-tokens/schemas/personal-token.schema'
 
 /**
  * The prefix that tells a personal access token from an API key in a Basic
@@ -96,18 +97,30 @@ export class PersonalTokenGuard implements CanActivate {
     const token = await this.tokens.verify(credentials.keyId, credentials.secret)
     if (!token) throw new UnauthorizedException(INVALID_KEY)
 
-    const actor: Actor = {
-      kind: 'user',
-      userId: token.userId.toString(),
-      via: 'token',
-      tokenId: token.tokenId,
-      // Only a list makes a scoped token; `null` is the person, unrestricted,
-      // which every token minted before scopes existed reads as (design §5.6).
-      // Left off when null, so an unscoped token's actor is exactly the one it
-      // was before scopes existed.
-      ...(token.scopes ? { scopes: token.scopes as Scope[] } : {}),
-    }
-    req.actor = actor
+    req.actor = tokenActor(token)
     return true
+  }
+}
+
+/**
+ * The actor a verified personal token makes: the person who minted it, with
+ * the token's scopes when it has any.
+ *
+ * Shared by `PersonalTokenGuard` and the MCP endpoint's guard, which take the
+ * credential from different headers but must arrive at the same actor — a
+ * token that was the person, scoped, on `/api/v1` and something else on `/mcp`
+ * would be two authorisation models for one credential.
+ */
+export function tokenActor(token: PersonalTokenDocument): Actor {
+  return {
+    kind: 'user',
+    userId: token.userId.toString(),
+    via: 'token',
+    tokenId: token.tokenId,
+    // Only a list makes a scoped token; `null` is the person, unrestricted,
+    // which every token minted before scopes existed reads as (design §5.6).
+    // Left off when null, so an unscoped token's actor is exactly the one it
+    // was before scopes existed.
+    ...(token.scopes ? { scopes: token.scopes as Scope[] } : {}),
   }
 }

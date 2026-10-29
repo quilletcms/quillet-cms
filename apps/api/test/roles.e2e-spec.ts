@@ -27,6 +27,9 @@ function fakeBuild(): string {
 /** What a request to a surface this instance is not serving is told. */
 const API_NOT_SERVED_BODY = { error: 'not_found', message: 'This instance does not serve the API.' }
 
+/** And what `/mcp` and its metadata are told when `SERVE_MCP` is off. */
+const MCP_NOT_SERVED_BODY = { error: 'not_found', message: 'This instance does not serve MCP.' }
+
 /**
  * The role switches (§8): one image, three surfaces, and an environment that
  * says which of them a given process answers.
@@ -124,6 +127,56 @@ describe('role switches', () => {
     })
   })
 
+  describe('SERVE_MCP at its default', () => {
+    let harness: TestApp | undefined
+    let dist: string
+    const http = () => request(harness!.app.getHttpServer())
+
+    beforeAll(async () => {
+      // With a dashboard, so the refusal has the shell's fallback to beat: an
+      // MCP client pointed at an instance that does not serve it must read a
+      // JSON 404, never a 200 of HTML it then fails to parse.
+      dist = fakeBuild()
+      harness = await withTestApp({ env: { DASHBOARD_DIST: dist } })
+    })
+
+    afterAll(async () => {
+      await harness?.close()
+      rmSync(dist, { recursive: true, force: true })
+    })
+
+    /**
+     * Off unless asked for (§8.1). Through the real routes, so it is the
+     * guard on `/mcp` and on its metadata that answers — before the bearer is
+     * looked at, so a token is never verified for a surface that is not here.
+     */
+    it('serves no /mcp by default', async () => {
+      const post = await http()
+        .post('/mcp')
+        .set('Authorization', 'Bearer qt_x.qs_y')
+        .send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+        .expect(404)
+      expect(post.body).toEqual(MCP_NOT_SERVED_BODY)
+      expect(post.headers['www-authenticate']).toBeUndefined()
+      const get = await http().get('/mcp').expect(404).expect('content-type', /json/)
+      expect(get.body).toEqual(MCP_NOT_SERVED_BODY)
+      expect((await http().delete('/mcp').expect(404)).body).toEqual(MCP_NOT_SERVED_BODY)
+      const scoped = await http()
+        .get('/.well-known/oauth-protected-resource/mcp')
+        .expect(404)
+        .expect('content-type', /json/)
+      expect(scoped.body).toEqual(MCP_NOT_SERVED_BODY)
+      const root = await http().get('/.well-known/oauth-protected-resource').expect(404)
+      expect(root.body).toEqual(MCP_NOT_SERVED_BODY)
+      // The API's own discovery document is not MCP's to withhold.
+      await http().get('/.well-known/oauth-authorization-server').expect(200)
+    })
+
+    it('answers a miss under /mcp with json, not the shell', async () => {
+      await http().get('/mcp/anything').expect(404).expect('content-type', /json/)
+    })
+  })
+
   describe('SERVE_DASHBOARD=off with a build present', () => {
     let harness: TestApp | undefined
     let dist: string
@@ -158,8 +211,7 @@ describe('role switches', () => {
   })
 
   /**
-   * No shipped route carries the guard yet — the `.well-known` documents and
-   * `/mcp` that will are later work — so it is asserted on directly, and the
+   * The guard on its own, beside the real routes above that carry it: the
    * body it produces is the one `FieldErrorFilter` rewrites into the envelope.
    */
   describe('ServeGuard', () => {

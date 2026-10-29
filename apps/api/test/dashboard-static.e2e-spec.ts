@@ -88,6 +88,9 @@ describe('dashboard static serving', () => {
         .expect(404)
         .expect('content-type', /json/)
       await http().get('/readyz').expect(200).expect('content-type', /json/)
+      // The MCP endpoint is the API's too, and an assistant that typoed its
+      // path must not be handed a page to parse as JSON-RPC.
+      await http().get('/mcp/nothing-here').expect(404).expect('content-type', /json/)
     })
 
     /**

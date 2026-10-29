@@ -19,8 +19,16 @@ import { hasDashboardBuild } from './dashboard.config'
  * documents are API routes, and a miss there — an MCP client falling back to
  * `openid-configuration` — has to be a JSON 404, not a 200 of HTML that the
  * client then fails to parse. Nothing the dashboard serves lives under it.
+ *
+ * `/mcp` for the same reason (§6.1). The endpoint itself is a registered route
+ * and wins on its own, but `/mcp/` or `/mcp/sse` — a client configured with a
+ * trailing slash, or one still trying the old SSE transport's path — is a miss
+ * the shell would otherwise answer 200 with a page, which reads to the client
+ * as a server that is up and speaking nonsense rather than as a wrong URL. A
+ * prefix rather than an exact path because the misses are exactly what is
+ * under it, and the dashboard has no route there to lose.
  */
-const API_PREFIXES = ['/api', '/d', '/.well-known']
+const API_PREFIXES = ['/api', '/d', '/.well-known', '/mcp']
 
 /** The paths the API owns exactly. */
 const API_EXACT = ['/healthz', '/readyz']
