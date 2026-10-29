@@ -26,6 +26,14 @@ export type ToolSpec<Shape extends ZodRawShape> = {
   destructive?: boolean
   idempotent?: boolean
   input: Shape
+  /**
+   * The shape of a successful answer, for the few tools a client reads as
+   * data rather than as text: declared as the tool's `outputSchema`, and the
+   * answer sent as `structuredContent` beside the same JSON text. ChatGPT's
+   * `search` and `fetch` are the ones that ask for it; every other tool
+   * answers text alone, as it always has.
+   */
+  output?: ZodRawShape
   run: (args: z.infer<ZodObject<Shape>>, actor: Actor) => Promise<unknown>
 }
 
@@ -43,7 +51,8 @@ const logger = new Logger('McpTools')
  * with each is its role's question, asked per call.
  *
  * **Every answer is a tool result.** A success is the service's view as one
- * JSON `text` block — the same body the HTTP route would have sent. A refusal
+ * JSON `text` block — the same body the HTTP route would have sent — and, for
+ * a tool that declares an `output`, the same value as `structuredContent`. A refusal
  * from the service layer (`HttpException`, or a tool's own `McpToolError`) is
  * `isError: true` with the API's sentence, and a field refusal's fields joined
  * under it one per line, so a model reads which input to change. The SDK
@@ -78,6 +87,7 @@ export function defineTool<Shape extends ZodRawShape>(
       title: spec.title,
       description: spec.description,
       inputSchema: input,
+      ...(spec.output === undefined ? {} : { outputSchema: spec.output }),
       annotations: {
         readOnlyHint: spec.readOnly,
         ...(spec.destructive === undefined ? {} : { destructiveHint: spec.destructive }),
@@ -102,7 +112,13 @@ async function answer<Shape extends ZodRawShape>(
   try {
     const result = await spec.run(args, actor)
     ok = true
-    return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+    const content: CallToolResult['content'] = [{ type: 'text', text: JSON.stringify(result) }]
+    // The SDK checks it against `outputSchema` before it is sent, so a tool
+    // whose answer drifts from what it declared fails here rather than in a
+    // client.
+    return spec.output === undefined
+      ? { content }
+      : { content, structuredContent: result as Record<string, unknown> }
   } catch (err) {
     return { isError: true, content: [{ type: 'text', text: refusalOf(err) }] }
   } finally {

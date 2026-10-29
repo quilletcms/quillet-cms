@@ -22,6 +22,7 @@ type ToolResult = { isError?: boolean; content: { type: string; text: string }[]
 
 /** Every read tool (§6.3), as a read-only connection lists them. */
 const READ_TOOLS = [
+  'fetch',
   'get_asset',
   'get_document',
   'get_document_versions',
@@ -34,6 +35,8 @@ const READ_TOOLS = [
   'list_environments',
   'list_folders',
   'list_projects',
+  'search',
+  'search_documents',
   'validate_document',
 ]
 
@@ -275,6 +278,98 @@ describe('the MCP tools', () => {
         await call(await client(readOnly), 'validate_document', { ...inAcme, schema: 'article' }),
       )
       expect(report.results).toEqual([expect.objectContaining({ key: 'docs/intro', valid: true })])
+    })
+  })
+
+  /**
+   * ChatGPT's connector contract (§6.3): `search` answers `{ results }`, each
+   * with an `id` that `fetch` takes back; both as JSON text and as structured
+   * content, as OpenAI's documentation asks.
+   */
+  describe('ChatGPT’s search and fetch', () => {
+    type Results = { results: { id: string; title: string; url: string }[] }
+    type Fetched = {
+      id: string
+      title: string
+      text: string
+      url: string
+      metadata: Record<string, unknown>
+    }
+
+    it('answers chatgpt search with ids it can fetch', async () => {
+      const c = await client(readOnly)
+      const searched = (await c.callTool({ name: 'search', arguments: { query: 'intro' } })) as
+        ToolResult | (ToolResult & { structuredContent: unknown })
+      const found = payload<Results>(searched)
+      expect('structuredContent' in searched && searched.structuredContent).toEqual(found)
+      expect(found.results).toEqual([
+        {
+          id: 'acme/prod/docs/intro?locale=en-US',
+          // No title of its own, so the key names it.
+          title: 'docs/intro',
+          url: 'http://localhost:3000/p/acme/content/docs/intro?env=prod&locale=en-US',
+        },
+      ])
+
+      const fetched = payload<Fetched>(
+        await call(c, 'fetch', { id: 'acme/prod/docs/intro?locale=en-US' }),
+      )
+      expect(fetched).toEqual({
+        id: 'acme/prod/docs/intro?locale=en-US',
+        title: 'docs/intro',
+        text: JSON.stringify({ title: 'Intro' }, null, 2),
+        url: 'http://localhost:3000/p/acme/content/docs/intro?env=prod&locale=en-US',
+        metadata: {
+          project: 'acme',
+          environment: 'prod',
+          key: 'docs/intro',
+          locale: 'en-US',
+          type: 'json',
+          status: 'draft',
+        },
+      })
+      expect(fetched.text).toContain('Intro')
+
+      // Without a locale, the project's default — the id it answers names it.
+      const bare = payload<Fetched>(await call(c, 'fetch', { id: 'acme/prod/docs/intro' }))
+      expect(bare.id).toBe('acme/prod/docs/intro?locale=en-US')
+    })
+
+    it('searches nothing a stranger cannot see, and fetches it as if it did not exist', async () => {
+      const c = await client(stranger)
+      expect(payload<Results>(await call(c, 'search', { query: 'intro' }))).toEqual({
+        results: [],
+      })
+      const theirs = await call(c, 'fetch', { id: 'acme/prod/docs/intro?locale=en-US' })
+      const nobodys = await call(await client(readOnly), 'fetch', { id: 'nope/prod/docs/intro' })
+      expect(theirs).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'No such project.' }],
+      })
+      expect(nobodys).toEqual(theirs)
+    })
+
+    it('refuses an id that names no document', async () => {
+      const c = await client(readOnly)
+      for (const id of ['acme', 'acme/prod', 'acme//docs/intro', '/prod/docs/intro']) {
+        const result = await call(c, 'fetch', { id })
+        expect({ id, result }).toEqual({
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'Use an id from `search`: project/environment/key, as in acme/prod/docs/intro?locale=en-US.',
+              },
+            ],
+          },
+        })
+      }
+      expect(await call(c, 'fetch', { id: 'acme/prod/docs/missing' })).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'No such document.' }],
+      })
     })
   })
 

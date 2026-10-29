@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common'
 import { AssetsService } from '../../assets/assets.service'
 import { AssetFoldersService } from '../../assets/folders/asset-folders.service'
 import type { Actor } from '../../auth/actor'
+import { ConfigService } from '../../config/config.module'
 import { DocumentsQueryService } from '../../documents/documents-query.service'
 import { DocumentsService } from '../../documents/documents.service'
 import { PublishImpactService } from '../../documents/publish-impact.service'
@@ -14,6 +15,7 @@ import { ProjectsService } from '../../projects/projects.service'
 import { SchemaValidationService } from '../../schemas/schema-validation.service'
 import { SchemasService } from '../../schemas/schemas.service'
 import { registerAssetTools } from './assets.tools'
+import { registerChatGptTools } from './chatgpt.tools'
 import { registerDocumentReadTools } from './documents-read.tools'
 import { registerDocumentWriteTools } from './documents-write.tools'
 import { registerProjectTools } from './projects.tools'
@@ -27,7 +29,9 @@ import { ToolContextResolver } from './tool-context'
  *
  * The services the controllers call, and only those (§6.3): a tool is the
  * controller's handler with a different transport in front of it, never a
- * request to the API over HTTP. `context` is the guards' half.
+ * request to the API over HTTP. `context` is the guards' half; `config` is
+ * where ChatGPT's `search` and `fetch` learn the dashboard's origin, for the
+ * links they cite.
  */
 @Injectable()
 export class ToolServices {
@@ -45,6 +49,7 @@ export class ToolServices {
     readonly impacts: PublishImpactService,
     readonly assets: AssetsService,
     readonly assetFolders: AssetFoldersService,
+    readonly config: ConfigService,
   ) {}
 }
 
@@ -62,4 +67,5 @@ export function registerTools(server: McpServer, actor: Actor, services: ToolSer
   registerDocumentWriteTools(server, actor, services)
   registerPublishingTools(server, actor, services)
   registerAssetTools(server, actor, services)
+  registerChatGptTools(server, actor, services)
 }

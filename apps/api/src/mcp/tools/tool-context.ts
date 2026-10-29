@@ -80,4 +80,25 @@ export class ToolContextResolver {
     const environment = await this.environments.byKey(project._id.toString(), envKey)
     return { project, environment, actor, role: membership?.role ?? null }
   }
+
+  /**
+   * A `ContentContext` for every environment of the project `slug` names, for
+   * a tool that reads across all of them — ChatGPT's `search`, which is given
+   * a query and nothing else to narrow it with.
+   *
+   * The project is authorised once, by `project` above and so by
+   * `authoriseActor`; every environment of a project is open to whoever may
+   * read the project, which is what `content` asks of each one in turn. What
+   * this saves is only the repeated lookups, never a check.
+   */
+  async everyEnvironment(actor: Actor, slug: string, need: Need): Promise<ContentContext[]> {
+    const { project, membership } = await this.project(actor, slug, need)
+    const found = await this.environments.list(project._id.toString())
+    return found.map((environment) => ({
+      project,
+      environment,
+      actor,
+      role: membership?.role ?? null,
+    }))
+  }
 }

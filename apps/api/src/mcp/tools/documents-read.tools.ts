@@ -2,6 +2,11 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { Actor } from '../../auth/actor'
 import { DEFAULT_LIMIT, DEFAULT_VERSIONS, MAX_VERSIONS } from '../../documents/documents.controller'
+import {
+  DEFAULT_SEARCH_RESULTS,
+  MAX_SEARCH_QUERY,
+  MAX_SEARCH_RESULTS,
+} from '../../documents/documents-query.service'
 import { DOCUMENT_TYPES } from '../../documents/folder-settings'
 import { WORK_QUEUE_VIEWS } from '../../documents/views'
 import { QUEUE_DEFAULT_LIMIT, QUEUE_MAX_LIMIT } from '../../documents/work-queue.service'
@@ -14,7 +19,7 @@ import type { ToolServices } from './index'
  * `.references`, `.translations` and `.workQueue` — is guarded by
  * `@RequireRole('viewer')` and `@RequireScope('content:read')`.
  */
-const READ_CONTENT: Need = { role: 'viewer', scopes: ['content:read'] }
+export const READ_CONTENT: Need = { role: 'viewer', scopes: ['content:read'] }
 
 /**
  * A page of `list_documents`: at most 100, where the HTTP route allows 500.
@@ -25,7 +30,7 @@ const READ_CONTENT: Need = { role: 'viewer', scopes: ['content:read'] }
  */
 const MAX_DOCUMENTS = 100
 
-/** Reading content: listings, one document, its history, its users, unfinished work. */
+/** Reading content: listings, a search, one document, its history, its users, unfinished work. */
 export function registerDocumentReadTools(server: McpServer, actor: Actor, services: ToolServices) {
   defineTool(server, actor, {
     name: 'list_documents',
@@ -60,6 +65,47 @@ export function registerDocumentReadTools(server: McpServer, actor: Actor, servi
     run: async ({ project, environment, limit, ...query }, who) => {
       const ctx = await services.context.content(who, project, environment, READ_CONTENT)
       return services.queries.list(ctx, { ...query, limit: limit ?? DEFAULT_LIMIT })
+    },
+  })
+
+  defineTool(server, actor, {
+    name: 'search_documents',
+    title: 'Search documents',
+    description:
+      'Documents of an environment whose key, title or preview label contains `query`, ' +
+      'ignoring case — drafts and published alike, newest change first, bodies left out. ' +
+      'A simple text match, not ranked and not full text: search for a word you expect in ' +
+      'a title or a key. When you already know the key or its folder, `list_documents` ' +
+      'with `prefix` is the better tool.',
+    scope: 'content:read',
+    readOnly: true,
+    input: {
+      project: fields.project,
+      environment: fields.environment,
+      query: z
+        .string()
+        .min(1, 'Enter something to search for.')
+        .max(MAX_SEARCH_QUERY, `Use at most ${MAX_SEARCH_QUERY} characters.`)
+        .describe('Text to look for in keys, titles and preview labels. Not a pattern.'),
+      type: z
+        .enum(DOCUMENT_TYPES, `Choose one of: ${DOCUMENT_TYPES.join(', ')}.`)
+        .optional()
+        .describe('Only documents of this storage type.'),
+      prefix: z
+        .string()
+        .optional()
+        .describe('Only keys under this folder, written with its trailing slash: `docs/`.'),
+      locale: z
+        .string()
+        .optional()
+        .describe('Only this locale, such as `en-US`. Left out, every locale is searched.'),
+      limit: fields.limit(MAX_SEARCH_RESULTS, DEFAULT_SEARCH_RESULTS, 'documents'),
+    },
+    // No route of its own (§6.5): the need is `list_documents`'s, whose rows
+    // these are.
+    run: async ({ project, environment, query, ...filters }, who) => {
+      const ctx = await services.context.content(who, project, environment, READ_CONTENT)
+      return services.queries.search(ctx, { q: query, ...filters })
     },
   })
 

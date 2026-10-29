@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
+import { escapeRegExp } from '../assets/inputs'
+import { FieldValidationException } from '../common/errors/field-error'
 import { linkRefsOf } from '../schemas/links'
 import { defaultLocaleBindings } from './bases'
 import { collectReferences } from '../schemas/references'
@@ -67,6 +69,24 @@ export type VersionPage = {
   nextCursor: string | null
 }
 
+/** What a search is asked for (§6.5), before any of it has been checked. */
+export type SearchQuery = {
+  /** Matched as text, never as a pattern: 1 to `MAX_SEARCH_QUERY` characters. */
+  q: string
+  type?: string
+  prefix?: string
+  locale?: string
+  /** 1 to `MAX_SEARCH_RESULTS`; `DEFAULT_SEARCH_RESULTS` when left out. */
+  limit?: number
+}
+
+/** The longest query a search takes, as the longest title a document may have. */
+export const MAX_SEARCH_QUERY = 200
+export const DEFAULT_SEARCH_RESULTS = 20
+/** The cap §6.5 sets: a search is for finding a document, not for reading an environment. */
+export const MAX_SEARCH_RESULTS = 50
+
+const COULD_NOT_SEARCH = 'Could not search the documents.'
 const COULD_NOT_LIST = 'Could not list the documents.'
 const COULD_NOT_READ = 'Could not read the document.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
@@ -377,6 +397,103 @@ export class DocumentsQueryService {
       .exec()
 
     const page = rows.slice(0, query.limit)
+    const items = await this.viewsOf(ctx, page)
+    const last = page[page.length - 1]
+    return {
+      items,
+      nextCursor:
+        rows.length > query.limit && last
+          ? encodeCursor({ key: last.key, locale: last.locale })
+          : null,
+    }
+  }
+
+  /**
+   * The environment's current documents whose key, title or preview label
+   * holds `q`, newest change first (§6.5).
+   *
+   * Deliberately simple: a case-insensitive substring match, not ranked and
+   * not full text. The delivery search index is the wrong backing — it holds
+   * published content only, and only for projects that switched search on —
+   * while an assistant's work is mostly drafts, so this reads the rows a
+   * listing reads, drafts and published alike. `q` is text, never a pattern:
+   * it is escaped before it reaches `$regex`, so `a.*` finds a title that says
+   * `a.*` and nothing else.
+   *
+   * The key, the title and the preview because those are the three things a
+   * document is called: the key in a URL, the title an editor gave it, and the
+   * preview the dashboard's tree labels it with. All three live on the row, so
+   * no body is read to answer.
+   *
+   * `type`, `prefix` and `locale` narrow it exactly as they narrow `list` — a
+   * locale is a filter, checked so a typo answers, and no locale is every
+   * locale. The prefix is the one condition an index can use (the key range
+   * inside `projectId, envId, key`); the match itself is an unanchored regex,
+   * which no index serves, so the cap keeps what it costs to read to one page.
+   * Folder `_index` rows are left out, as a listing leaves them out.
+   */
+  async search(ctx: ContentContext, query: SearchQuery): Promise<DocumentView[]> {
+    const q = query.q
+    if (q.length === 0) {
+      throw new FieldValidationException(
+        { query: 'Enter something to search for.' },
+        COULD_NOT_SEARCH,
+      )
+    }
+    if (q.length > MAX_SEARCH_QUERY) {
+      throw new FieldValidationException(
+        { query: `Use at most ${MAX_SEARCH_QUERY} characters.` },
+        COULD_NOT_SEARCH,
+      )
+    }
+    const limit = query.limit ?? DEFAULT_SEARCH_RESULTS
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SEARCH_RESULTS) {
+      throw new FieldValidationException(
+        { limit: `Ask for between 1 and ${MAX_SEARCH_RESULTS} documents.` },
+        COULD_NOT_SEARCH,
+      )
+    }
+    const prefix = parsePrefix(query.prefix, COULD_NOT_SEARCH)
+    if (query.locale !== undefined && query.locale !== '') {
+      resolveLocale(ctx.project, query.locale, COULD_NOT_SEARCH)
+    }
+
+    const pattern = { $regex: escapeRegExp(q), $options: 'i' }
+    const conditions: QueryFilter<DocumentDocument>[] = [
+      {
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        key: { $not: INDEX_KEY },
+      },
+      { $or: [{ key: pattern }, { title: pattern }, { preview: pattern }] },
+    ]
+    if (prefix !== '') {
+      conditions.push({ key: { $gte: prefix, $lt: prefix + ABOVE_EVERY_KEY } })
+    }
+    if (query.locale) conditions.push({ locale: query.locale })
+    if (query.type) conditions.push({ type: query.type })
+
+    const rows = await this.documents
+      .find({ $and: conditions })
+      // `_id` second: two saves inside one millisecond share an `updatedAt`,
+      // and an ObjectId still says which row was made later.
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(limit)
+      .lean()
+      .exec()
+    return this.viewsOf(ctx, rows)
+  }
+
+  /**
+   * The views of a page of rows, without their bodies.
+   *
+   * Three queries whatever the page holds: their current and published
+   * versions in one `$in`, the folder settings of every key at once, and the
+   * key bindings of the page's translations. Shared by `list` and `search`,
+   * which differ only in which rows they pick.
+   */
+  private async viewsOf(ctx: ContentContext, page: readonly Document[]): Promise<DocumentView[]> {
     // Both pointers of every row in one `$in`: a listing that fetched the
     // published versions separately would double the query count of the page
     // the dashboard tree opens with.
@@ -404,7 +521,7 @@ export class DocumentsQueryService {
     ])
     const versionById = new Map(versions.map((version) => [String(version._id), version]))
 
-    const items = page.map((row) =>
+    return page.map((row) =>
       toDocumentView(row, {
         current: row.currentVersionId
           ? (versionById.get(String(row.currentVersionId)) ?? null)
@@ -417,13 +534,5 @@ export class DocumentsQueryService {
         keyBinding: bound.get(row.key) ?? NO_KEY_BINDING,
       }),
     )
-    const last = page[page.length - 1]
-    return {
-      items,
-      nextCursor:
-        rows.length > query.limit && last
-          ? encodeCursor({ key: last.key, locale: last.locale })
-          : null,
-    }
   }
 }
