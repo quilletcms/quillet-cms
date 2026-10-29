@@ -159,6 +159,8 @@ describe('sign in with a provider', () => {
         name: expected.name,
         // A provider sign-in ends in the same session cookie a password does.
         via: 'session',
+        // And in an account with no password, which the Account page offers to set.
+        hasPassword: false,
       })
       const row = await users.findOne({ email: expected.email }).lean()
       expect(row?.passwordHash).toBeUndefined()
@@ -280,6 +282,7 @@ describe('sign in with a provider', () => {
       email: 'renamed@example.test',
       name: 'Octo Cat',
       via: 'session',
+      hasPassword: false,
     })
     expect(await users.countDocuments()).toBe(1)
   })

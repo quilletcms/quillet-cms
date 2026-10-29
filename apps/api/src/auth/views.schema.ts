@@ -35,8 +35,18 @@ export const personMeViewSchema = userViewSchema
      * and to know that the token routes will refuse it (design §4.3).
      */
     via: z.enum(['session', 'token']),
+    /**
+     * Whether the account has a password. False for one a GitHub or Google
+     * sign-in created that has not set one yet; the Account page then offers
+     * to set a password instead of asking for the current one.
+     */
+    hasPassword: z.boolean(),
   })
-  .meta({ description: 'A signed-in person, and which credential they arrived with.' })
+  .meta({
+    description:
+      'A signed-in person, which credential they arrived with, and whether the ' +
+      'account has a password to change.',
+  })
 
 /** `GET /auth/me` for a `cli` API key: what that credential is, by name. */
 export const keyMeViewSchema = z

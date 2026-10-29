@@ -2502,17 +2502,18 @@ provider sends the browser back to `BASE_URL`, so set
 **Linking.** A person who already has a password account and signs in with a
 provider whose verified email matches is signed in as that account, which is
 then linked; the password keeps working. An account made by a provider has no
-password, and a password attempt against it gets the same 401 as any wrong
-password. Each of the four provider routes carries its own per-address budget,
-like `login` and `register`.
+password until it sets one under **Password** on the Account page, and until
+then a password attempt against it gets the same 401 as any wrong password.
+Each of the four provider routes carries its own per-address budget, like
+`login` and `register`.
 
 ## Personal access tokens
 
 An API key belongs to a project and can never be an owner — so creating a
 project or an environment, editing settings, adding members and minting keys
 are all refused to one, on purpose. A **personal access token** is the other
-credential: a person mints one for themselves on the dashboard's **Account**
-page, and it authenticates as them, with their memberships and their roles, in
+credential: a person mints one for themselves under **Tokens** on the dashboard's
+**Account** page, and it authenticates as them, with their memberships and their roles, in
 every project. It is presented exactly as a key is, over HTTP basic with the
 token id as the user name and the secret as the password, so the CLI and
 anything else that can send a key can send a token with no change:
@@ -2545,6 +2546,69 @@ live. The project's Keys page is where to start — `createdAt` says what was
 minted and `lastUsedAt` says which of them has been used since — and the members
 list is where to check that nobody was added. Revoke or remove anything you did
 not do yourself.
+
+## Connected apps: Claude, ChatGPT and other MCP clients
+
+An AI assistant reaches Quillet the way the CLI does: through an **MCP server**
+that signs in with a personal access token, as you, in every project you are a
+member of. **Connected apps** on the dashboard's **Account** page
+(`/account/connected-apps`) is where those tokens are minted and cut off,
+listed apart from the terminal's tokens so the question "which assistant can
+still act as me?" has a page of its own.
+
+**Connecting an app.** Press **Connect an app**, choose Claude Desktop, Claude
+Code, ChatGPT or Other, keep or change the name the form proposes, and choose an
+expiry (90 days by default). The dialog shows the secret once and, under it,
+the set-up to paste for that app. It is the same two settings for every app —
+the ones the Quillet CLI reads, so a token works with either:
+
+```bash
+QUILLET_API_URL=https://cms.example.com          # where this Quillet is served
+QUILLET_MANAGEMENT_KEY=qt_…:qs_…                 # the token id and secret, joined by a colon
+```
+
+Where they go depends on the app:
+
+- **Claude Desktop** keeps its servers in `claude_desktop_config.json`, opened
+  from Settings › Developer › Edit Config: add Quillet's MCP server under
+  `mcpServers` with the two variables in its `env`, and restart Claude Desktop.
+- **Claude Code** registers a server from the terminal, each variable as a
+  flag; the last argument is the command that starts the server:
+
+  ```bash
+  claude mcp add quillet \
+    --env QUILLET_API_URL=https://cms.example.com \
+    --env QUILLET_MANAGEMENT_KEY=qt_…:qs_… \
+    -- <quillet-mcp-server>
+  ```
+
+- **ChatGPT** connects to an MCP server over HTTPS only: run the server
+  somewhere ChatGPT can reach, with the two variables in its environment, then
+  in ChatGPT open Settings › Connectors › Create and paste that address.
+- **Other** is any MCP client that can start a server with those two variables.
+
+**Quillet's MCP server is not published yet.** The page mints the credential
+it will sign in with, in the shape it will take; until it ships, the same
+credential signs the [Quillet CLI](https://github.com/quilletcms/quillet-cli)
+in, which an assistant can drive from a shell. Like the CLI, the server will
+only ever hold a token: it will not register accounts, sign in with a password,
+manage keys or members, or create projects.
+
+**Signing an app out.** **Revoke** its connection — the confirmation names it —
+and the very next request the app makes is a 401, with no session to wait out;
+the API checks `revokedAt` on every request, and `apps/api/test/auth-tokens.e2e-spec.ts`
+holds it to that. The connection stays listed with a **Revoked** badge, as a
+record of what could act as you, until **Remove** takes it off the list; a
+token that still works cannot be removed (`409 not_revoked`), so revoking is
+always the first step. As with any token, revoking reaches nothing the app
+already did: look over the project's keys and members afterwards, as the
+previous section says.
+
+On the wire, a connected app is an ordinary personal access token whose `app`
+is set: `POST /api/v1/auth/tokens` takes `app` beside `name` and `expiresIn`,
+`PersonalTokenView` carries it (`null` for a terminal's token), and
+`POST /api/v1/auth/tokens/{id}/remove` is the second step. All three are
+session only, as every token route is.
 
 ## Configuration
 
@@ -3140,6 +3204,18 @@ change in behaviour — they were true before and undocumented.
   in.
 - `POST /api/v1/auth/logout` accepts a token or a key and answers `204` without
   doing anything: there is no session behind either to end.
+
+### What changed for clients in the connected-apps work
+
+- `POST /api/v1/auth/tokens` takes an optional `app`:
+  `"claude-desktop" | "claude-code" | "chatgpt" | "other" | null`, and
+  `PersonalTokenView` (and so `MintedPersonalTokenView`) carries `app`, `null`
+  for every token minted before the field existed or without one. An unknown
+  value is a `422` under `app`.
+- `POST /api/v1/auth/tokens/{id}/remove` (`auth.removeToken`) is new and session
+  only. It deletes the row of a token that has already been revoked and answers
+  `204`; a token that still works is a `409` with `error: "not_revoked"`, and
+  somebody else's id, or none, is a `404`. The `NotRevoked` error component is new.
 
 ### What changed for clients in the webhooks work
 

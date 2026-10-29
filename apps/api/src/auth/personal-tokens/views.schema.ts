@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isoDateTime, nullableIsoDateTime } from '../../openapi/wire'
+import { TOKEN_APPS } from './personal-tokens.service'
 
 /**
  * `PersonalTokenView`, as it arrives on the wire.
@@ -16,6 +17,12 @@ export const personalTokenViewSchema = z
     /** The public half of the credential, and the basic-auth user name. */
     tokenId: z.string(),
     name: z.string(),
+    /**
+     * The application the token was minted for, when the Connected apps page
+     * minted it: an AI assistant that reaches the API through an MCP server.
+     * `null` for a token minted under Tokens, for a terminal.
+     */
+    app: z.enum(TOKEN_APPS).nullable(),
     expiresAt: nullableIsoDateTime,
     lastUsedAt: nullableIsoDateTime,
     createdAt: isoDateTime,

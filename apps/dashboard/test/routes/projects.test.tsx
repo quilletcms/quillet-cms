@@ -101,7 +101,7 @@ describe('the project list', () => {
     const { router } = await renderRoute('/')
     await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: copy.account }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/account'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account/tokens'))
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 

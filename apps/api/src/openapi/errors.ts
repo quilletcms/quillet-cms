@@ -58,8 +58,9 @@ export const ERROR_SCHEMAS = {
   }),
   NotRevoked: z.object({ error: z.literal('not_revoked'), message: z.string() }).meta({
     description:
-      'A key that still works cannot be removed. Revoke it first — a live key is ' +
-      'evidence of what can reach the project until somebody has decided it should not.',
+      'A credential that still works cannot be removed. Revoke it first — a live key or ' +
+      'token is evidence of what can reach the project until somebody has decided it ' +
+      'should not.',
   }),
   BaseMismatch: z
     .object({
@@ -320,7 +321,7 @@ export const ERROR_RESPONSES = {
   },
   notRevoked: {
     status: 409,
-    description: 'The key has not been revoked. Revoke it first, then remove it.',
+    description: 'The credential has not been revoked. Revoke it first, then remove it.',
     schema: errorRef('NotRevoked'),
   },
   inUse: {

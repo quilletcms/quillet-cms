@@ -55,7 +55,11 @@ function TokenList({ tokens }: { tokens: ReturnType<typeof useTokens> }) {
     return <ErrorState error={tokens.error} onRetry={() => void tokens.refetch()} />
   }
 
-  if (tokens.data.length === 0) {
+  // A token minted for an app is listed under Connected apps instead: the
+  // same credential, but the question somebody brings here — "which terminal
+  // still has one?" — is not the one they bring there.
+  const terminal = tokens.data.filter((token) => token.app === null)
+  if (terminal.length === 0) {
     return (
       // The card is the frame already, so the empty state draws none of its own.
       <EmptyState
@@ -99,7 +103,7 @@ function TokenList({ tokens }: { tokens: ReturnType<typeof useTokens> }) {
             </tr>
           </TableHead>
           <tbody className="divide-y">
-            {tokens.data.map((token) => (
+            {terminal.map((token) => (
               <TokenRow key={token.id} token={token} />
             ))}
           </tbody>

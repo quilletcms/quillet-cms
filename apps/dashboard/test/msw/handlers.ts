@@ -60,7 +60,7 @@ import { sharedPathsOf } from '@/lib/shared-paths'
 import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '@/lib/webhook-events'
 import { documentId, state, type DocumentId, type Role } from './state'
 
-/** The one password `POST /auth/login` accepts. */
+/** The password every account starts with — `state.password`, until a change replaces it. */
 export const PASSWORD = 'correct horse battery'
 
 const RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 }
@@ -72,7 +72,16 @@ const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_TOKEN = 'No such token.'
+/** The apps a token can be minted for, as the API's `TOKEN_APPS` lists them. */
+const TOKEN_APPS: NonNullable<PersonalTokenView['app']>[] = [
+  'claude-desktop',
+  'claude-code',
+  'chatgpt',
+  'other',
+]
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
+const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
+const NOT_YOUR_PASSWORD = 'That is not your current password.'
 /** Far enough ahead to read as a live token, and fixed so a test can name it. */
 const EXPIRES = '2026-12-09T00:00:00.000Z'
 const NO_SUCH_ENVIRONMENT = 'No such environment.'
@@ -917,7 +926,9 @@ export const handlers: RequestHandler[] = [
     // Always a person on a session: the route answers for an API key too, but
     // there is nowhere in this application to type one — which is also why the
     // token routes can refuse everything that is not a session.
-    return isResponse(me) ? me : HttpResponse.json({ kind: 'user', ...me, via: 'session' })
+    return isResponse(me)
+      ? me
+      : HttpResponse.json({ kind: 'user', ...me, via: 'session', hasPassword: state.hasPassword })
   }),
 
   http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
@@ -936,7 +947,7 @@ export const handlers: RequestHandler[] = [
     if (Object.keys(fields).length > 0) return invalid(fields, 'Could not sign you in.')
 
     const account = state.accounts.find((user) => user.email === body.email)
-    if (!account || body.password !== PASSWORD) {
+    if (!account || body.password !== state.password) {
       return envelope(401, 'unauthorized', BAD_CREDENTIALS)
     }
     state.me = account
@@ -971,6 +982,29 @@ export const handlers: RequestHandler[] = [
     return HttpResponse.json(account, { status: 201 })
   }),
 
+  http.post('/api/v1/auth/password', async ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const body = (await request.json()) as { currentPassword?: string; newPassword?: string }
+    const fields: Record<string, string> = {}
+    // The current password is asked for only once there is one; an account a
+    // provider sign-in created sets its first without, and anything it sends
+    // as a current password is ignored, as the API ignores it.
+    if (state.hasPassword && typeof body.currentPassword !== 'string') {
+      fields.currentPassword = 'Enter your current password.'
+    }
+    if ((body.newPassword ?? '').length < 12) fields.newPassword = 'Use at least 12 characters.'
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_CHANGE_PASSWORD)
+    // Verified after the shape, as the API does it: a wrong one is a field
+    // error under the input, never a 401 for somebody who is signed in.
+    if (state.hasPassword && body.currentPassword !== state.password) {
+      return invalid({ currentPassword: NOT_YOUR_PASSWORD }, COULD_NOT_CHANGE_PASSWORD)
+    }
+    state.password = body.newPassword ?? state.password
+    state.hasPassword = true
+    return new HttpResponse(null, { status: 204 })
+  }),
+
   // ── personal access tokens ────────────────────────────────────────────────
   http.get('/api/v1/auth/tokens', () => {
     const me = session()
@@ -980,13 +1014,22 @@ export const handlers: RequestHandler[] = [
   http.post('/api/v1/auth/tokens', async ({ request }) => {
     const me = session()
     if (isResponse(me)) return me
-    const body = (await request.json()) as { name?: string; expiresIn?: string | null }
+    const body = (await request.json()) as {
+      name?: string
+      expiresIn?: string | null
+      app?: PersonalTokenView['app']
+    }
     if (!body.name?.trim()) return invalid({ name: 'Enter a name.' }, COULD_NOT_CREATE_TOKEN)
+    // The closed set the API offers; anything else is refused under the field.
+    if (body.app && !TOKEN_APPS.includes(body.app)) {
+      return invalid({ app: `Choose one of: ${TOKEN_APPS.join(', ')}.` }, COULD_NOT_CREATE_TOKEN)
+    }
 
     const minted: MintedPersonalTokenView = {
       ...fx.mintedToken,
       id: `t${state.tokens.length + 1}`,
       name: body.name,
+      app: body.app ?? null,
       // The API computes the instant from the choice; the double only has to
       // answer something that is a date when one was asked for, so that the
       // Expires column has both cases to draw.
@@ -1006,6 +1049,19 @@ export const handlers: RequestHandler[] = [
     if (!token) return envelope(404, 'not_found', NO_SUCH_TOKEN)
     // Idempotent: revoking twice keeps the moment it first stopped working.
     token.revokedAt ??= NOW
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.post('/api/v1/auth/tokens/:id/remove', ({ params }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const at = state.tokens.findIndex((row) => row.id === String(params.id))
+    if (at === -1) return envelope(404, 'not_found', NO_SUCH_TOKEN)
+    // The second step of two: a token that still works is not removed.
+    if (state.tokens[at].revokedAt === null) {
+      return envelope(409, 'not_revoked', 'Revoke the token before removing it.')
+    }
+    state.tokens.splice(at, 1)
     return new HttpResponse(null, { status: 204 })
   }),
 

@@ -43,6 +43,8 @@ export const copy = {
   signIn: 'Sign in',
   signOut: 'Sign out',
   account: 'Account',
+  /** The Account section listing the AI assistants connected through MCP. */
+  connectedApps: 'Connected apps',
   createAccount: 'Create account',
   accountCreated: 'Account created — sign in to continue.',
   continueWith: (provider: 'GitHub' | 'Google') => `Continue with ${provider}`,

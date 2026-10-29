@@ -34,6 +34,19 @@ export class PersonalToken {
   @Prop({ required: true, unique: true })
   tokenId!: string
 
+  /**
+   * The application the token was minted for, when it was minted for one —
+   * an AI assistant reaching the API through an MCP server — and `null` for a
+   * token minted for a terminal. One of `TOKEN_APPS`; a closed set on the
+   * wire, but a string here so an app added later needs no migration.
+   *
+   * What the dashboard lists under Connected apps apart from Tokens: the same
+   * credential, told apart by what it was minted for rather than by its name,
+   * which a person may call anything.
+   */
+  @Prop({ type: String, default: null })
+  app!: string | null
+
   @Prop({ required: true })
   secretHash!: string
 
