@@ -22,6 +22,7 @@ import {
   mintedPersonalTokenViewSchema,
   personalTokenViewSchema,
 } from '../auth/personal-tokens/views.schema'
+import { oauthClientViewSchema } from '../auth/oauth-server/views.schema'
 import {
   deliveryFolderMetaSchema,
   deliveryFolderSchema,
@@ -163,6 +164,7 @@ export const RESPONSE_VIEWS = {
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
   MintedPersonalTokenView: mintedPersonalTokenViewSchema,
+  OAuthClientView: oauthClientViewSchema,
   PersonMeView: personMeViewSchema,
   PersonalTokenView: personalTokenViewSchema,
   PreviewTokenView: previewTokenViewSchema,

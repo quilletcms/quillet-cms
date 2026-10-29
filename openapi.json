@@ -1279,6 +1279,97 @@
         "x-connected-app": true
       }
     },
+    "/api/v1/oauth/register": {
+      "post": {
+        "description": "RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. A client unused for 90 days is deleted.",
+        "operationId": "oauth.register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_name": {
+                    "description": "At most 64 characters once control characters are removed.",
+                    "type": "string"
+                  },
+                  "redirect_uris": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "client_name",
+                  "redirect_uris"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The client as registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthClientView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Register an OAuth client",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "post": {
         "description": "The caller becomes its owner, and the project’s environments are created alongside it in one transaction. A session only: a key is issued for one project and cannot make another. `locales` and `defaultLocale` must come from `GET /locales`; a tag outside it is a 422 on `locales.N` or `defaultLocale`. `environments` is a list of `{ key, name? }` — the key rules are the ones `POST /environments` enforces, a repeated key is a 422 on `environments.N.key`, and a missing `name` is the key with its first letter capitalised. Omit the list and the project gets one environment, `prod` (“Prod”). `defaultEnvironment` names the one that carries `isDefault` and defaults to the first in the list; naming one that is not listed is a 422 on `defaultEnvironment`. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ \"enabled\": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background.",
@@ -10813,6 +10904,10 @@
       "description": "Registering, signing in, and the session cookie the dashboard uses."
     },
     {
+      "name": "oauth",
+      "description": "Quillet as an OAuth authorization server for MCP assistants: registering a client, approving it, and the token it is issued."
+    },
+    {
       "name": "projects",
       "description": "Projects: their slug, their locales and their settings."
     },
@@ -13324,6 +13419,57 @@
         ],
         "additionalProperties": false,
         "description": "A credential that still works cannot be removed. Revoke it first — a live key or token is evidence of what can reach the project until somebody has decided it should not."
+      },
+      "OAuthClientView": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "grant_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "authorization_code"
+              ]
+            }
+          },
+          "response_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "code"
+              ]
+            }
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_uris",
+          "token_endpoint_auth_method",
+          "grant_types",
+          "response_types"
+        ],
+        "additionalProperties": false,
+        "description": "An OAuth client registered for an MCP assistant. Public: no secret."
       },
       "PayloadTooLarge": {
         "type": "object",

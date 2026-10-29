@@ -103,6 +103,25 @@ describe('role switches', () => {
       const delivery = await http().get('/d/v1/acme/prod/content/landing').expect(404)
       expect(delivery.body).toEqual(API_NOT_SERVED_BODY)
     })
+
+    /**
+     * `/.well-known` is outside `/api`, so the authorization server's metadata
+     * is gated by its own guard — and everything else under it must not be
+     * the shell either: an MCP client that falls back to OpenID discovery and
+     * gets a 200 of HTML has a parse error where a 404 would have told it to
+     * stop looking.
+     */
+    it('answers the discovery paths with json, not the shell', async () => {
+      const metadata = await http()
+        .get('/.well-known/oauth-authorization-server')
+        .expect(404)
+        .expect('content-type', /json/)
+      expect(metadata.body).toEqual(API_NOT_SERVED_BODY)
+      await http()
+        .get('/.well-known/openid-configuration')
+        .expect(404)
+        .expect('content-type', /json/)
+    })
   })
 
   describe('SERVE_DASHBOARD=off with a build present', () => {

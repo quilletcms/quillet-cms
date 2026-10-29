@@ -308,6 +308,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an OAuth client
+         * @description RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. A client unused for 90 days is deleted.
+         */
+        post: operations["oauth.register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -2107,6 +2127,16 @@ export interface components {
             error: "not_revoked";
             message: string;
         };
+        /** @description An OAuth client registered for an MCP assistant. Public: no secret. */
+        OAuthClientView: {
+            client_id: string;
+            client_name: string;
+            redirect_uris: string[];
+            /** @enum {string} */
+            token_endpoint_auth_method: "none";
+            grant_types: "authorization_code"[];
+            response_types: "code"[];
+        };
         /** @description The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
         PayloadTooLarge: {
             /** @enum {string} */
@@ -3554,6 +3584,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "oauth.register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description At most 64 characters once control characters are removed. */
+                    client_name: string;
+                    redirect_uris: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The client as registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientView"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
                 };
             };
         };

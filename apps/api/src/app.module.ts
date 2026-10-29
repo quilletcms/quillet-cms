@@ -6,6 +6,7 @@ import { ShutdownService } from './app/lifecycle'
 import { RoleGateMiddleware } from './app/role-gate.middleware'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
+import { OAuthServerModule } from './auth/oauth-server/oauth-server.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { ImportBodyMiddleware, JsonBodyMiddleware } from './common/http/json-body.middleware'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
@@ -42,6 +43,9 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     RedisModule,
     KeysModule,
     AuthModule,
+    // The authorization server MCP clients sign in through (§5). After
+    // `AuthModule`, whose guards and token service it builds on.
+    OAuthServerModule,
     LocalesModule,
     ProjectsModule,
     DocumentsModule,

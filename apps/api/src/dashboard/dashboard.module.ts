@@ -12,8 +12,15 @@ import { join, sep } from 'node:path'
 import { ConfigService } from '../config/config.module'
 import { hasDashboardBuild } from './dashboard.config'
 
-/** The prefixes the API owns, as its controllers mount them. */
-const API_PREFIXES = ['/api', '/d']
+/**
+ * The prefixes the API owns, as its controllers mount them.
+ *
+ * `/.well-known` among them since the authorization server (design §5.1): its
+ * documents are API routes, and a miss there — an MCP client falling back to
+ * `openid-configuration` — has to be a JSON 404, not a 200 of HTML that the
+ * client then fails to parse. Nothing the dashboard serves lives under it.
+ */
+const API_PREFIXES = ['/api', '/d', '/.well-known']
 
 /** The paths the API owns exactly. */
 const API_EXACT = ['/healthz', '/readyz']
