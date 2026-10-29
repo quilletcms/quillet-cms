@@ -3,6 +3,7 @@ import type { Model } from 'mongoose'
 import request from 'supertest'
 import { User, type UserDocument } from '../src/auth/schemas/user.schema'
 import { INVALID_KEY } from '../src/keys/guards/api-key.guard'
+import { bearerOf, bearerTokenCredentials } from '../src/auth/guards/personal-token.guard'
 import {
   PersonalToken,
   type PersonalTokenDocument,
@@ -230,6 +231,60 @@ describe('personal access tokens', () => {
       expect(second!.getTime()).toBeGreaterThan(aged.getTime())
       // And it really did advance past where it was the first time round.
       expect(second!.getTime()).toBeGreaterThanOrEqual(first!.getTime())
+    })
+  })
+
+  /**
+   * The same token, spelled the way an OAuth client sends one: RFC 6750's
+   * `token68` has no room for Basic's colon, so the two halves are joined with
+   * a dot instead (design §5.4).
+   */
+  describe('as a bearer', () => {
+    it('authenticates with Authorization: Bearer tokenId.secret', async () => {
+      const res = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${bearerOf(token.tokenId, token.secret)}`)
+        .expect(200)
+      expect(res.body).toMatchObject({ kind: 'user', via: 'token' })
+      // And on a project route, which is where `ActorGuard` has to route it.
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', `Bearer ${token.tokenId}.${token.secret}`)
+        .expect(200)
+    })
+
+    it('splits at the first dot only', () => {
+      expect(bearerOf('qt_a', 'qs_b')).toBe('qt_a.qs_b')
+      expect(bearerTokenCredentials('Bearer qt_a.qs_b.c')).toEqual({
+        keyId: 'qt_a',
+        secret: 'qs_b.c',
+      })
+      expect(bearerTokenCredentials('bearer qt_a.qs_b')).toEqual({ keyId: 'qt_a', secret: 'qs_b' })
+      expect(bearerTokenCredentials('Bearer qk_a.qs_b')).toBeNull()
+      expect(bearerTokenCredentials('Bearer qt_a')).toBeNull()
+      expect(bearerTokenCredentials('Bearer qt_a.')).toBeNull()
+      expect(bearerTokenCredentials('Bearer .qs_b')).toBeNull()
+      expect(bearerTokenCredentials(basicAuth('qt_a', 'qs_b'))).toBeNull()
+      expect(bearerTokenCredentials(undefined)).toBeNull()
+    })
+
+    it('refuses a bearer for a revoked token with INVALID_KEY', async () => {
+      const minted = await mint(cookie, 'revoked bearer')
+      const bearer = `Bearer ${bearerOf(minted.tokenId, minted.secret)}`
+      await http().get('/api/v1/auth/me').set('Authorization', bearer).expect(200)
+
+      await http().delete(`/api/v1/auth/tokens/${minted.id}`).set('Cookie', cookie).expect(204)
+
+      const refused = await http().get('/api/v1/auth/me').set('Authorization', bearer).expect(401)
+      expect(refused.body.message).toBe(INVALID_KEY)
+    })
+
+    it('answers a wrong secret as a credential failure, not as nobody signed in', async () => {
+      const refused = await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', `Bearer ${bearerOf(token.tokenId, 'qs_not-the-secret')}`)
+        .expect(401)
+      expect(refused.body.message).toBe(INVALID_KEY)
     })
   })
 

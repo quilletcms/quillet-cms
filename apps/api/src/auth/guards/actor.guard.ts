@@ -7,7 +7,7 @@ import {
 import type { Request } from 'express'
 import { ApiKeyGuard, basicCredentials, hasBasicCredentials } from '../../keys/guards/api-key.guard'
 import { SESSION_COOKIE } from '../session.cookie'
-import { PersonalTokenGuard, TOKEN_PREFIX } from './personal-token.guard'
+import { PersonalTokenGuard, TOKEN_PREFIX, hasTokenBearer } from './personal-token.guard'
 import { NOT_SIGNED_IN, SessionGuard } from './session.guard'
 
 /**
@@ -35,7 +35,10 @@ export class ActorGuard implements CanActivate {
     // attempt to authenticate with a session.
     const cookie: unknown = req.signedCookies?.[SESSION_COOKIE]
     const hasCookie = typeof cookie === 'string' && cookie !== ''
-    const hasKey = hasBasicCredentials(req)
+    // A bearer counts only when it names a token (`qt_<id>.qs_<secret>`). Any
+    // other bearer is a scheme this API does not speak, and stays what it has
+    // always been here: nothing presented at all.
+    const hasKey = hasBasicCredentials(req) || hasTokenBearer(req)
 
     // Nothing was presented at all. The session message, because a browser is
     // the only caller that arrives without meaning to authenticate.
@@ -53,10 +56,13 @@ export class ActorGuard implements CanActivate {
     // A key and a token are both Basic credentials, and the user name says
     // which: `qt_` is a token, anything else is a key. Deciding on the prefix
     // rather than trying both keeps a wrong secret to one Argon2 verification.
+    // A bearer that got this far is a token by construction — `hasTokenBearer`
+    // admits nothing else — so it goes to the token guard too.
     return this.credentialGuard(req).canActivate(context)
   }
 
   private credentialGuard(req: Request): ApiKeyGuard | PersonalTokenGuard {
+    if (hasTokenBearer(req)) return this.personalToken
     const credentials = basicCredentials(req.headers.authorization)
     return credentials?.keyId.startsWith(TOKEN_PREFIX) ? this.personalToken : this.apiKey
   }

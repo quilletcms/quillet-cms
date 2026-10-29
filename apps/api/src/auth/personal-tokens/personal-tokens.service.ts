@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
+import type Redis from 'ioredis'
 import { Types, type Model } from 'mongoose'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { SecretHasher, newSecret } from '../../common/secret-hasher'
+import { REDIS } from '../../db/redis.module'
 import type { Scope } from '../../keys/scopes'
 import { User, type UserDocument } from '../schemas/user.schema'
 import { PersonalToken, type PersonalTokenDocument } from './schemas/personal-token.schema'
@@ -66,6 +68,20 @@ export type MintOptions = {
  */
 const LAST_USED_RESOLUTION_MS = 60_000
 
+/**
+ * How long a secret that has just passed the Argon2 comparison is taken on
+ * trust, in seconds (design §6.2).
+ *
+ * An assistant makes many calls a minute, and each would otherwise cost a hash
+ * that is expensive on purpose. A minute is long enough to collapse a burst to
+ * one comparison and short enough that nothing stale can matter: what the
+ * cache remembers is only "this secret matched this token's hash", which no
+ * longer changes once a token is minted. Whether the token still *works* —
+ * revoked, expired, its owner gone — is read from Mongo on every request and
+ * never from here.
+ */
+const VERIFIED_TTL_SECONDS = 60
+
 @Injectable()
 export class PersonalTokensService {
   /** When this process last wrote `lastUsedAt` for a token. See `recordUse`. */
@@ -75,6 +91,7 @@ export class PersonalTokensService {
     @InjectModel(PersonalToken.name) private readonly tokens: Model<PersonalTokenDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly secrets: SecretHasher,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   /**
@@ -172,22 +189,72 @@ export class PersonalTokensService {
    * The user is loaded rather than assumed: deleting an account has to take its
    * tokens with it immediately, and a row that only *refers* to a user would
    * otherwise keep authenticating as somebody who no longer exists.
+   *
+   * The same is true of every check here but one: the row lookup, the expiry
+   * and the user are read on every request, so a revocation is seen by the very
+   * next one on every pod. Only the Argon2 comparison may be skipped, for a
+   * secret that passed it within the last minute — see `secretMatches`.
    */
   async verify(tokenId: string, secret: string): Promise<PersonalTokenDocument | null> {
     const token = await this.tokens.findOne({ tokenId, revokedAt: null }).exec()
     if (!token || (token.expiresAt && token.expiresAt.getTime() <= Date.now())) {
       // Through the same decoy a missing key goes through, so that a token id
-      // nobody ever minted costs exactly what a wrong secret costs.
+      // nobody ever minted costs exactly what a wrong secret costs. The cache
+      // is not consulted on this path at all: a token that does not work has
+      // nothing to remember, and asking Redis first would make a miss cheaper
+      // than a wrong secret by exactly the round trip the decoy is there to
+      // hide.
       await this.secrets.verifyDecoy(secret)
       return null
     }
-    if (!(await this.secrets.verify(token.secretHash, secret))) return null
+    if (!(await this.secretMatches(token, secret))) return null
 
     const user = await this.users.exists({ _id: token.userId }).exec()
     if (!user) return null
 
     this.recordUse(token)
     return token
+  }
+
+  /**
+   * Whether `secret` is the one behind `token`'s hash — from the verification
+   * cache when it passed within the last minute, and by Argon2 otherwise.
+   *
+   * Only a match is ever remembered. A wrong secret pays the full comparison
+   * every time it is tried, so the cache can make a correct guess no cheaper
+   * to find; it only makes a correct credential cheaper to *keep presenting*.
+   *
+   * Redis failing is never a reason to refuse, and never a reason to admit:
+   * a read that errors is a cache miss and goes to Argon2, and a write that
+   * errors leaves the next request to do the same. The comparison is the
+   * authority; the cache is a shortcut past it and nothing more.
+   */
+  private async secretMatches(token: PersonalTokenDocument, secret: string): Promise<boolean> {
+    const key = this.verifiedKey(token.tokenId, secret)
+    const cached = await this.redis.get(key).catch(() => null)
+    if (cached !== null) return true
+
+    if (!(await this.secrets.verify(token.secretHash, secret))) return false
+    await this.redis.set(key, '1', 'EX', VERIFIED_TTL_SECONDS).catch(() => undefined)
+    return true
+  }
+
+  /**
+   * Where a verified secret is remembered: under the token id and the secret's
+   * SHA-256, so Redis — its backups, its `MONITOR`, whoever else shares it —
+   * never holds a secret, only something that cannot be turned back into one.
+   *
+   * A fast hash is enough here where Argon2 is needed for the row: the secret
+   * carries 256 bits of randomness, so there is no dictionary to run SHA-256
+   * against, and what Argon2 defends — a guessable human password — is not a
+   * thing this key is ever made from. The id is in the key so that one token's
+   * entries can be found by it, and so two tokens can never share one.
+   *
+   * No namespace spelled here: the client's `keyPrefix` puts it under
+   * `REDIS_KEY_PREFIX`, as it does every key this process writes.
+   */
+  private verifiedKey(tokenId: string, secret: string): string {
+    return `tokenverify:${tokenId}:${createHash('sha256').update(secret).digest('hex')}`
   }
 
   /**
