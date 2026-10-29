@@ -16,6 +16,7 @@ type MintedToken = {
   id: string
   tokenId: string
   name: string
+  app: string | null
   secret: string
   expiresAt: string | null
   lastUsedAt: string | null
@@ -426,6 +427,131 @@ describe('personal access tokens', () => {
       await http().get('/api/v1/auth/tokens').expect(401)
       await http().post('/api/v1/auth/tokens').send({ name: 'nope' }).expect(401)
       await http().delete(`/api/v1/auth/tokens/${token.id}`).expect(401)
+    })
+  })
+
+  /**
+   * A token minted for an AI assistant — Claude, ChatGPT — that reaches the
+   * API through an MCP server. The same credential as any other token, with
+   * `app` saying which application it was minted for, so the dashboard can list
+   * the connections apart from the terminal's tokens and cut one off on its own.
+   */
+  describe('connected apps', () => {
+    it('remembers which app a token was minted for, and none when it was not', async () => {
+      const res = await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'Claude Desktop', app: 'claude-desktop', expiresIn: '90d' })
+        .expect(201)
+      const minted = res.body as MintedToken
+      expect(minted).toMatchObject({ name: 'Claude Desktop', app: 'claude-desktop' })
+      expect(minted.tokenId).toMatch(/^qt_/)
+
+      const list = await http().get('/api/v1/auth/tokens').set('Cookie', cookie).expect(200)
+      const rows = list.body as MintedToken[]
+      expect(rows.find((row) => row.id === minted.id)).toMatchObject({ app: 'claude-desktop' })
+      // The terminal's token, minted without naming an app, says so.
+      expect(rows.find((row) => row.id === token.id)).toMatchObject({ app: null })
+    })
+
+    it('refuses an app it does not know', async () => {
+      const res = await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'Something', app: 'copilot' })
+        .expect(422)
+      expect(res.body.fields.app).toMatch(/claude-desktop/)
+    })
+
+    it('signs the app out the moment its token is revoked', async () => {
+      const res = await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'ChatGPT', app: 'chatgpt' })
+        .expect(201)
+      const minted = res.body as MintedToken
+      // Connected: the app is the person, on every request it makes.
+      const me = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', asToken(minted))
+        .expect(200)
+      expect(me.body).toMatchObject({ kind: 'user', via: 'token' })
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asToken(minted))
+        .expect(200)
+
+      await http().delete(`/api/v1/auth/tokens/${minted.id}`).set('Cookie', cookie).expect(204)
+
+      // The very next request, whatever it is, is refused — there is no session
+      // behind a token to linger, so nothing has to time out.
+      const refused = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', asToken(minted))
+        .expect(401)
+      expect(refused.body.message).toBe(INVALID_KEY)
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asToken(minted))
+        .expect(401)
+
+      const list = await http().get('/api/v1/auth/tokens').set('Cookie', cookie).expect(200)
+      expect((list.body as MintedToken[]).find((row) => row.id === minted.id)).toMatchObject({
+        app: 'chatgpt',
+        revokedAt: expect.any(String),
+      })
+    })
+
+    describe('removing a token for good', () => {
+      it('refuses a token that still works, and says to revoke it first', async () => {
+        const live = await mint(cookie, 'still connected')
+        const res = await http()
+          .post(`/api/v1/auth/tokens/${live.id}/remove`)
+          .set('Cookie', cookie)
+          .expect(409)
+        expect(res.body).toEqual({
+          error: 'not_revoked',
+          message: expect.stringMatching(/[Rr]evoke/),
+        })
+        // Still there, and still working.
+        await http().get('/api/v1/auth/me').set('Authorization', asToken(live)).expect(200)
+      })
+
+      it('removes a revoked token from the list', async () => {
+        const gone = await mint(cookie, 'an old connection')
+        await http().delete(`/api/v1/auth/tokens/${gone.id}`).set('Cookie', cookie).expect(204)
+        await http().post(`/api/v1/auth/tokens/${gone.id}/remove`).set('Cookie', cookie).expect(204)
+
+        const list = await http().get('/api/v1/auth/tokens').set('Cookie', cookie).expect(200)
+        expect((list.body as MintedToken[]).find((row) => row.id === gone.id)).toBeUndefined()
+        // Removing what is already gone is a 404, as an id that never existed is.
+        await http().post(`/api/v1/auth/tokens/${gone.id}/remove`).set('Cookie', cookie).expect(404)
+        await http().get('/api/v1/auth/me').set('Authorization', asToken(gone)).expect(401)
+      })
+
+      it('is a 404 for somebody else’s, and a 403 for a token or a key', async () => {
+        const theirs = await mint(otherCookie, 'theirs, revoked')
+        await http()
+          .delete(`/api/v1/auth/tokens/${theirs.id}`)
+          .set('Cookie', otherCookie)
+          .expect(204)
+        const stranger = await http()
+          .post(`/api/v1/auth/tokens/${theirs.id}/remove`)
+          .set('Cookie', cookie)
+          .expect(404)
+        const nonsense = await http()
+          .post('/api/v1/auth/tokens/not-an-id/remove')
+          .set('Cookie', cookie)
+          .expect(404)
+        expect(stranger.body).toEqual(nonsense.body)
+
+        const byToken = await http()
+          .post(`/api/v1/auth/tokens/${theirs.id}/remove`)
+          .set('Authorization', asToken(token))
+          .expect(403)
+        expect(byToken.body.message).toBe(TOKEN_CANNOT_MANAGE_TOKENS)
+        await http().post(`/api/v1/auth/tokens/${theirs.id}/remove`).expect(401)
+      })
     })
   })
 
