@@ -14,18 +14,19 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
-import { FieldValidationException, zodToFields } from '../../common/errors/field-error'
+import {
+  FieldValidationException,
+  zodToFields,
+  type FieldErrors,
+} from '../../common/errors/field-error'
 import { NotRevokedException } from '../../common/errors/not-revoked'
 import { ApiResource, ApiRoute } from '../../openapi/api-route.decorator'
 import { view, viewArray } from '../../openapi/components'
 import { SESSION_AUTH } from '../../openapi/security'
 import { ActorGuard } from '../guards/actor.guard'
 import { NOT_SIGNED_IN } from '../guards/session.guard'
-import {
-  TOKEN_APPS,
-  TOKEN_LIFETIME_CHOICES,
-  PersonalTokensService,
-} from './personal-tokens.service'
+import { SCOPES } from '../../keys/scopes'
+import { TOKEN_LIFETIME_CHOICES, PersonalTokensService } from './personal-tokens.service'
 import { toPersonalTokenView, type MintedPersonalTokenView, type PersonalTokenView } from './views'
 
 const COULD_NOT_CREATE = 'Could not create the token.'
@@ -56,11 +57,25 @@ const createTokenSchema = z.object({
   expiresIn: z
     .enum(TOKEN_LIFETIME_CHOICES, `Choose one of: ${TOKEN_LIFETIME_CHOICES.join(', ')}.`)
     .nullish(),
-  // Which application the token is for, when it is for one: the Connected
-  // apps page names it so the connection can be listed and cut off by itself.
-  // Absent or `null` is a token for a terminal, which is what every token was
-  // before the field existed.
-  app: z.enum(TOKEN_APPS, `Choose one of: ${TOKEN_APPS.join(', ')}.`).nullish(),
+  // Which application the token is for, when it is for one: free text, the
+  // name the person gives the assistant, so the connection can be listed and
+  // cut off by itself. Absent or `null` is a token for a terminal, which is
+  // what every token was before the field existed.
+  app: z
+    .string('Enter the app’s name.')
+    .trim()
+    .min(1, 'Enter the app’s name.')
+    .max(64, 'Use at most 64 characters.')
+    .nullish(),
+  // What the token may do, when it is to do less than its owner may. Absent or
+  // `null` is the unrestricted token the Tokens page mints for a terminal; an
+  // empty list would be a token that can do nothing, which is a mistake rather
+  // than a choice, so it is refused rather than minted.
+  scopes: z
+    .array(z.enum(SCOPES, `Choose from: ${SCOPES.join(', ')}.`))
+    .min(1, `Choose at least one of: ${SCOPES.join(', ')}.`)
+    .refine((scopes) => new Set(scopes).size === scopes.length, 'Name each scope once.')
+    .nullish(),
 })
 
 /**
@@ -107,8 +122,10 @@ export class PersonalTokensController {
       'Session only, and the only response that ever carries the secret. The token ' +
       'authenticates as you, over HTTP basic as `tokenId:secret`, with every right you ' +
       'have in every project — for as long as it lives, which is why an expiry is worth ' +
-      'choosing. It cannot mint further tokens. `app` names the AI assistant the token ' +
-      'is for when it is minted as a connected app; left out, it is a token for a terminal.',
+      'choosing. It cannot mint further tokens. `app` is free text naming the app the ' +
+      'token is for when it is minted as a connected app; left out, it is a token for a ' +
+      'terminal. `scopes` limits the token to those scopes, still within your own role in ' +
+      'each project; left out, the token may do everything you may.',
     auth: [SESSION_AUTH],
     body: createTokenSchema,
     status: 201,
@@ -120,7 +137,10 @@ export class PersonalTokensController {
     const userId = sessionUser(req)
     const parsed = createTokenSchema.safeParse(body)
     if (!parsed.success) {
-      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_CREATE)
+      throw new FieldValidationException(
+        onePlaceForScopes(zodToFields(parsed.error)),
+        COULD_NOT_CREATE,
+      )
     }
 
     // `undefined` from an absent field and `null` from an explicit one are the
@@ -129,7 +149,7 @@ export class PersonalTokensController {
       userId,
       parsed.data.name,
       parsed.data.expiresIn ?? null,
-      parsed.data.app ?? null,
+      { app: parsed.data.app ?? null, scopes: parsed.data.scopes ?? null },
     )
     return { ...toPersonalTokenView(token), secret }
   }
@@ -180,6 +200,23 @@ export class PersonalTokensController {
     const revoked = await this.tokens.revoke(sessionUser(req), id)
     if (!revoked) throw new NotFoundException(NO_SUCH_TOKEN)
   }
+}
+
+/**
+ * Files every problem with `scopes` under `scopes` itself.
+ *
+ * Zod reports an unknown scope at its index — `scopes.0` — which is the right
+ * address for a list of inputs and the wrong one for this list: the form draws
+ * the scopes as one group of checkboxes, so a message about the second of them
+ * has nowhere to go but the group. The first message wins, as in `zodToFields`.
+ */
+function onePlaceForScopes(fields: FieldErrors): FieldErrors {
+  const placed: FieldErrors = {}
+  for (const [path, message] of Object.entries(fields)) {
+    const key = path.startsWith('scopes.') ? 'scopes' : path
+    if (!(key in placed)) placed[key] = message
+  }
+  return placed
 }
 
 /**

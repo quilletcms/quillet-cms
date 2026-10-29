@@ -72,12 +72,12 @@ const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_TOKEN = 'No such token.'
-/** The apps a token can be minted for, as the API's `TOKEN_APPS` lists them. */
-const TOKEN_APPS: NonNullable<PersonalTokenView['app']>[] = [
-  'claude-desktop',
-  'claude-code',
-  'chatgpt',
-  'other',
+/** The scopes a token can be limited to, as the API's `SCOPES` lists them. */
+const TOKEN_SCOPES: NonNullable<PersonalTokenView['scopes']> = [
+  'content:read',
+  'content:write',
+  'content:publish',
+  'assets:private',
 ]
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
 const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
@@ -1017,19 +1017,43 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as {
       name?: string
       expiresIn?: string | null
-      app?: PersonalTokenView['app']
+      app?: string | null
+      scopes?: string[] | null
     }
     if (!body.name?.trim()) return invalid({ name: 'Enter a name.' }, COULD_NOT_CREATE_TOKEN)
-    // The closed set the API offers; anything else is refused under the field.
-    if (body.app && !TOKEN_APPS.includes(body.app)) {
-      return invalid({ app: `Choose one of: ${TOKEN_APPS.join(', ')}.` }, COULD_NOT_CREATE_TOKEN)
+    // Free text, as the API takes it, up to the same 64 characters.
+    if (body.app != null && body.app.trim().length > 64) {
+      return invalid({ app: 'Use at most 64 characters.' }, COULD_NOT_CREATE_TOKEN)
+    }
+    // The API's rules for a scope list, refused under the one field as it does:
+    // known scopes only, at least one, each once.
+    const scopes = body.scopes ?? null
+    if (scopes !== null) {
+      const known = (scope: string): scope is (typeof TOKEN_SCOPES)[number] =>
+        (TOKEN_SCOPES as string[]).includes(scope)
+      if (!scopes.every(known)) {
+        return invalid(
+          { scopes: `Choose from: ${TOKEN_SCOPES.join(', ')}.` },
+          COULD_NOT_CREATE_TOKEN,
+        )
+      }
+      if (scopes.length === 0) {
+        return invalid(
+          { scopes: `Choose at least one of: ${TOKEN_SCOPES.join(', ')}.` },
+          COULD_NOT_CREATE_TOKEN,
+        )
+      }
+      if (new Set(scopes).size !== scopes.length) {
+        return invalid({ scopes: 'Name each scope once.' }, COULD_NOT_CREATE_TOKEN)
+      }
     }
 
     const minted: MintedPersonalTokenView = {
       ...fx.mintedToken,
       id: `t${state.tokens.length + 1}`,
       name: body.name,
-      app: body.app ?? null,
+      app: body.app?.trim() ?? null,
+      scopes: scopes as PersonalTokenView['scopes'],
       // The API computes the instant from the choice; the double only has to
       // answer something that is a date when one was asked for, so that the
       // Expires column has both cases to draw.

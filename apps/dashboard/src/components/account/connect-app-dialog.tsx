@@ -14,7 +14,6 @@ import { appLabel, setupFor, type Credential } from '@/lib/connected-apps'
 import { copy } from '@/lib/copy'
 import { ConnectAppForm } from './connect-app-form'
 import type { components } from '@/api/schema'
-import type { TokenApp } from '@/api/hooks/tokens'
 
 type MintedPersonalTokenView = components['schemas']['MintedPersonalTokenView']
 
@@ -34,7 +33,7 @@ type MintedPersonalTokenView = components['schemas']['MintedPersonalTokenView']
 export function ConnectAppDialog({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [minted, setMinted] = useState<MintedPersonalTokenView | null>(null)
-  const app: TokenApp = minted?.app ?? 'other'
+  const app: string = minted?.app ?? 'other'
 
   return (
     <Dialog
@@ -92,7 +91,7 @@ export function ConnectAppDialog({ children }: { children: ReactNode }) {
  * other landmarks. The snippet quotes the secret, which is why it lives
  * inside the reveal: it is complete only while the secret is on the screen.
  */
-function AppSetup({ app, credential }: { app: TokenApp; credential: Credential }) {
+function AppSetup({ app, credential }: { app: string; credential: Credential }) {
   const titleId = useId()
   const [copied, setCopied] = useState(false)
   const setup = setupFor(app, credential)

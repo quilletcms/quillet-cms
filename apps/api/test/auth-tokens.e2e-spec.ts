@@ -17,6 +17,8 @@ type MintedToken = {
   tokenId: string
   name: string
   app: string | null
+  scopes: string[] | null
+  clientId: string | null
   secret: string
   expiresAt: string | null
   lastUsedAt: string | null
@@ -454,13 +456,49 @@ describe('personal access tokens', () => {
       expect(rows.find((row) => row.id === token.id)).toMatchObject({ app: null })
     })
 
-    it('refuses an app it does not know', async () => {
-      const res = await http()
+    it('mints a scoped token for a named app', async () => {
+      const minted = await http()
         .post('/api/v1/auth/tokens')
         .set('Cookie', cookie)
-        .send({ name: 'Something', app: 'copilot' })
+        .send({ name: 'Claude', app: 'Claude', scopes: ['content:read', 'content:write'] })
+        .expect(201)
+      expect(minted.body).toMatchObject({
+        app: 'Claude',
+        scopes: ['content:read', 'content:write'],
+        clientId: null,
+      })
+    })
+
+    it('leaves a terminal token unscoped', async () => {
+      expect(token).toMatchObject({ app: null, scopes: null, clientId: null })
+    })
+
+    it('refuses an unknown scope and an empty scope list, under scopes', async () => {
+      const bad = await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'x', scopes: ['admin'] })
         .expect(422)
-      expect(res.body.fields.app).toMatch(/claude-desktop/)
+      expect(bad.body.fields.scopes).toMatch(/content:read/)
+      await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'x', scopes: [] })
+        .expect(422)
+      const twice = await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'x', scopes: ['content:read', 'content:read'] })
+        .expect(422)
+      expect(twice.body.fields).toHaveProperty('scopes')
+    })
+
+    it('caps the app name at 64 characters', async () => {
+      await http()
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'x', app: 'a'.repeat(65) })
+        .expect(422)
     })
 
     it('signs the app out the moment its token is revoked', async () => {

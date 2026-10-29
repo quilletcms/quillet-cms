@@ -1,14 +1,5 @@
-import { TOKEN_APPS, type TokenApp } from './personal-tokens.service'
+import type { Scope } from '../../keys/scopes'
 import type { PersonalTokenDocument } from './schemas/personal-token.schema'
-
-/**
- * Whether a stored `app` is one the contract names. The column is a string so
- * that an app added later needs no migration; a value this build does not know
- * is shown as no app rather than sent as a word the client's type forbids.
- */
-function isTokenApp(app: string | null): app is TokenApp {
-  return app !== null && (TOKEN_APPS as readonly string[]).includes(app)
-}
 
 /**
  * Everything a client may see of a personal access token, and nothing else.
@@ -23,7 +14,11 @@ export type PersonalTokenView = {
   tokenId: string
   name: string
   /** The app it was minted for — a connected AI assistant — or `null` for a terminal's. */
-  app: TokenApp | null
+  app: string | null
+  /** What it may do, or `null` for everything its owner may do. */
+  scopes: Scope[] | null
+  /** The OAuth client it was issued to, or `null` for a token minted by hand. */
+  clientId: string | null
   expiresAt: Date | null
   lastUsedAt: Date | null
   createdAt: Date
@@ -38,7 +33,12 @@ export function toPersonalTokenView(token: PersonalTokenDocument): PersonalToken
     id: token._id.toString(),
     tokenId: token.tokenId,
     name: token.name,
-    app: isTokenApp(token.app) ? token.app : null,
+    app: token.app,
+    // Copied out of the Mongoose array into a plain one, so nothing downstream
+    // holds a live document path. Stored as plain strings, but only `mint`,
+    // which takes `Scope[]`, ever writes the column.
+    scopes: token.scopes ? ([...token.scopes] as Scope[]) : null,
+    clientId: token.clientId,
     expiresAt: token.expiresAt,
     lastUsedAt: token.lastUsedAt,
     createdAt: token.createdAt,

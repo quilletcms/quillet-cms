@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a personal access token
-         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` names the AI assistant the token is for when it is minted as a connected app; left out, it is a token for a terminal.
+         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` is free text naming the app the token is for when it is minted as a connected app; left out, it is a token for a terminal. `scopes` limits the token to those scopes, still within your own role in each project; left out, the token may do everything you may.
          */
         post: operations["auth.createToken"];
         delete?: never;
@@ -2066,8 +2066,9 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
-            /** @enum {string|null} */
-            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+            app: string | null;
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
+            clientId: string | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -2128,8 +2129,9 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
-            /** @enum {string|null} */
-            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+            app: string | null;
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
+            clientId: string | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -3324,8 +3326,8 @@ export interface operations {
                     name: string;
                     /** @enum {string|null} */
                     expiresIn?: "30d" | "90d" | "365d" | null;
-                    /** @enum {string|null} */
-                    app?: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+                    app?: string | null;
+                    scopes?: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
                 };
             };
         };

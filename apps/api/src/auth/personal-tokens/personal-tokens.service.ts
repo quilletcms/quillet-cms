@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { randomBytes } from 'node:crypto'
 import { SecretHasher, newSecret } from '../../common/secret-hasher'
+import type { Scope } from '../../keys/scopes'
 import { User, type UserDocument } from '../schemas/user.schema'
 import { PersonalToken, type PersonalTokenDocument } from './schemas/personal-token.schema'
 
@@ -42,18 +43,20 @@ export const TOKEN_LIFETIME_CHOICES = ['30d', '90d', '365d'] as const satisfies 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * The applications a token can be minted *for*, as the Connected apps page
- * offers them: the AI assistants that reach the API through an MCP server,
- * and `other` for any MCP client the list does not name.
+ * What a mint may say about the token beyond its name and lifetime — all of it
+ * absent for a token minted for a terminal, which is unrestricted and for no
+ * app in particular.
  *
- * A closed set rather than free text so the dashboard can draw each one by
- * name and show the set-up that fits it. Deliberately not a kind of token: the
- * credential is the same whichever app holds it, and the field only says which
- * connection to cut off.
+ * - `app`: the application it is for, as free text — the OAuth client's
+ *   display name, or whatever the person typed on the Connected apps page.
+ * - `scopes`: what it may do, or `null` for everything its owner may do.
+ * - `clientId`: the OAuth client it was issued to, when an approval issued it.
  */
-export const TOKEN_APPS = ['claude-desktop', 'claude-code', 'chatgpt', 'other'] as const
-
-export type TokenApp = (typeof TOKEN_APPS)[number]
+export type MintOptions = {
+  app?: string | null
+  scopes?: Scope[] | null
+  clientId?: string | null
+}
 
 /**
  * How stale `lastUsedAt` is allowed to get before it is written again — the
@@ -81,18 +84,23 @@ export class PersonalTokensService {
    * `expiresIn` is turned into an instant here rather than in the controller
    * because when a token stops working is what a token *is*, not how a request
    * happened to spell it — anything that mints one gets the same arithmetic.
+   * The dashboard's form and an OAuth approval both come through here, the one
+   * with what the person typed and the other with what the client registered
+   * and the person ticked, so a token is the same row whichever way it began.
    */
   async mint(
     userId: string,
     name: string,
     expiresIn: TokenLifetime | null,
-    app: TokenApp | null = null,
+    options: MintOptions = {},
   ): Promise<{ token: PersonalTokenDocument; secret: string }> {
     const secret = newSecret()
     const token = await this.tokens.create({
       userId: new Types.ObjectId(userId),
       name,
-      app,
+      app: options.app ?? null,
+      scopes: options.scopes ?? null,
+      clientId: options.clientId ?? null,
       tokenId: 'qt_' + randomBytes(TOKEN_ID_BYTES).toString('base64url'),
       secretHash: await this.secrets.hash(secret),
       expiresAt: expiresIn ? new Date(Date.now() + TOKEN_LIFETIMES[expiresIn] * DAY_MS) : null,

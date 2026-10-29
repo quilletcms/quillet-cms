@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { z } from 'zod'
-import { useCreateToken, type TokenApp } from '@/api/hooks/tokens'
+import { useCreateToken } from '@/api/hooks/tokens'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -25,7 +25,7 @@ const LIFETIMES: { value: NonNullable<CreateBody['expiresIn']> | ''; label: stri
   { value: '', label: 'Never' },
 ]
 
-const APP_IDS = APPS.map((app) => app.id) as [TokenApp, ...TokenApp[]]
+const APP_IDS = APPS.map((app) => app.id) as [string, ...string[]]
 
 const schema = z
   .object({
@@ -44,7 +44,7 @@ const schema = z
   }))
 
 /** The name the form proposes for an app: its label, or nothing for Other. */
-function proposedName(app: TokenApp): string {
+function proposedName(app: string): string {
   return app === 'other' ? '' : appLabel(app)
 }
 
@@ -78,7 +78,7 @@ export function ConnectAppForm({ onMinted }: ConnectAppFormProps) {
   // edited one without watching every keystroke.
   const proposed = useRef(proposedName('claude-desktop'))
 
-  function onAppChange(app: TokenApp) {
+  function onAppChange(app: string) {
     const current = form.getValues('name')
     if (current === proposed.current) {
       proposed.current = proposedName(app)
@@ -100,7 +100,7 @@ export function ConnectAppForm({ onMinted }: ConnectAppFormProps) {
             value={field.value}
             onChange={(event) => {
               field.onChange(event)
-              onAppChange(event.target.value as TokenApp)
+              onAppChange(event.target.value)
             }}
           >
             {APPS.map((app) => (

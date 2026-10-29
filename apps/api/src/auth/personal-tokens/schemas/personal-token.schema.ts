@@ -36,9 +36,11 @@ export class PersonalToken {
 
   /**
    * The application the token was minted for, when it was minted for one —
-   * an AI assistant reaching the API through an MCP server — and `null` for a
-   * token minted for a terminal. One of `TOKEN_APPS`; a closed set on the
-   * wire, but a string here so an app added later needs no migration.
+   * an AI assistant reaching the API through MCP — and `null` for a token
+   * minted for a terminal. Free text: the client's own display name when an
+   * OAuth approval minted it, whatever the person typed when they minted it by
+   * hand. Not a closed set any more, because the apps that can connect are
+   * whichever ones speak MCP, and a list in this build would always be behind.
    *
    * What the dashboard lists under Connected apps apart from Tokens: the same
    * credential, told apart by what it was minted for rather than by its name,
@@ -46,6 +48,27 @@ export class PersonalToken {
    */
   @Prop({ type: String, default: null })
   app!: string | null
+
+  /**
+   * What the token may do, as a subset of `SCOPES`, or `null` for everything
+   * its owner may do — which is what every token minted before the field
+   * existed is, so an old row needs no migration to mean what it always meant.
+   *
+   * A narrowing of the person, never a widening: a scope a token holds is
+   * still checked against its owner's role in the project, so a viewer's token
+   * with `content:write` writes nothing.
+   */
+  @Prop({ type: [String], default: null })
+  scopes!: string[] | null
+
+  /**
+   * The OAuth client the token was issued to, when an approval issued it, and
+   * `null` for a token minted by hand. What lets one client's connection be
+   * found and cut off without touching another's that happens to share an
+   * `app` name.
+   */
+  @Prop({ type: String, default: null })
+  clientId!: string | null
 
   @Prop({ required: true })
   secretHash!: string

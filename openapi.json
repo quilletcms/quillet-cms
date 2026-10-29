@@ -916,7 +916,7 @@
         ]
       },
       "post": {
-        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` names the AI assistant the token is for when it is minted as a connected app; left out, it is a token for a terminal.",
+        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` is free text naming the app the token is for when it is minted as a connected app; left out, it is a token for a terminal. `scopes` limits the token to those scopes, still within your own role in each project; left out, the token may do everything you may.",
         "operationId": "auth.createToken",
         "parameters": [],
         "requestBody": {
@@ -943,12 +943,22 @@
                   "app": {
                     "nullable": true,
                     "type": "string",
-                    "enum": [
-                      "claude-desktop",
-                      "claude-code",
-                      "chatgpt",
-                      "other"
-                    ]
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "scopes": {
+                    "nullable": true,
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "content:read",
+                        "content:write",
+                        "content:publish",
+                        "assets:private"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -13166,13 +13176,24 @@
           },
           "app": {
             "nullable": true,
-            "type": "string",
-            "enum": [
-              "claude-desktop",
-              "claude-code",
-              "chatgpt",
-              "other"
-            ]
+            "type": "string"
+          },
+          "scopes": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish",
+                "assets:private"
+              ]
+            }
+          },
+          "clientId": {
+            "nullable": true,
+            "type": "string"
           },
           "expiresAt": {
             "nullable": true,
@@ -13210,6 +13231,8 @@
           "tokenId",
           "name",
           "app",
+          "scopes",
+          "clientId",
           "expiresAt",
           "lastUsedAt",
           "createdAt",
@@ -13353,13 +13376,24 @@
           },
           "app": {
             "nullable": true,
-            "type": "string",
-            "enum": [
-              "claude-desktop",
-              "claude-code",
-              "chatgpt",
-              "other"
-            ]
+            "type": "string"
+          },
+          "scopes": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish",
+                "assets:private"
+              ]
+            }
+          },
+          "clientId": {
+            "nullable": true,
+            "type": "string"
           },
           "expiresAt": {
             "nullable": true,
@@ -13394,6 +13428,8 @@
           "tokenId",
           "name",
           "app",
+          "scopes",
+          "clientId",
           "expiresAt",
           "lastUsedAt",
           "createdAt",

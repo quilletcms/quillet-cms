@@ -1,5 +1,3 @@
-import type { TokenApp } from '@/api/hooks/tokens'
-
 /**
  * The apps the Connected apps page offers, in the order the form lists them,
  * each with the name a person recognises it by.
@@ -11,14 +9,14 @@ import type { TokenApp } from '@/api/hooks/tokens'
  * differs per app is only *where* those two go, which is what `setupFor`
  * spells out.
  */
-export const APPS: { id: TokenApp; label: string }[] = [
+export const APPS: { id: string; label: string }[] = [
   { id: 'claude-desktop', label: 'Claude Desktop' },
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'chatgpt', label: 'ChatGPT' },
   { id: 'other', label: 'Other' },
 ]
 
-export function appLabel(app: TokenApp): string {
+export function appLabel(app: string): string {
   return APPS.find((candidate) => candidate.id === app)?.label ?? app
 }
 
@@ -53,7 +51,7 @@ function envBlock({ apiUrl, tokenId, secret }: Credential): string {
  * ChatGPT reaches a server over HTTPS only, so the server runs somewhere it
  * can be reached and ChatGPT is given that address.
  */
-export function setupFor(app: TokenApp, credential: Credential): AppSetup {
+export function setupFor(app: string, credential: Credential): AppSetup {
   switch (app) {
     case 'claude-desktop':
       return {
@@ -83,7 +81,9 @@ export function setupFor(app: TokenApp, credential: Credential): AppSetup {
         ],
         snippet: envBlock(credential),
       }
-    case 'other':
+    // `other`, and any app named by free text: the API no longer keeps a
+    // closed list, so whatever this one does not know gets the general set-up.
+    default:
       return {
         steps: [
           'Start Quillet’s MCP server with these two variables in its environment, and add it to the app the way it adds any MCP server.',
