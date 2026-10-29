@@ -147,13 +147,33 @@ describe('oauth clients and discovery', () => {
       .send({ client_name: 'x'.repeat(64), redirect_uris: ['https://claude.ai/cb'] })
       .expect(201)
 
-    // Nothing left once the controls are gone is no name at all.
-    for (const client_name of [undefined, '', '\u0000\u0007', 42]) {
-      const res = await http()
-        .post(REGISTER)
-        .send({ client_name, redirect_uris: ['https://claude.ai/cb'] })
-        .expect(422)
-      expect(Object.keys(res.body.fields)).toEqual(['client_name'])
+    // A name that is there but is not text is still refused.
+    const wrongType = await http()
+      .post(REGISTER)
+      .send({ client_name: 42, redirect_uris: ['https://claude.ai/cb'] })
+      .expect(422)
+    expect(Object.keys(wrongType.body.fields)).toEqual(['client_name'])
+  })
+
+  /**
+   * RFC 7591 makes `client_name` optional, and a client that conforms must be
+   * able to connect. Without one, the client is called by where its codes go:
+   * the host of its first redirect URI, or the scheme of an app's own URI.
+   */
+  it('names a client that sends no name after its first redirect uri', async () => {
+    const cases: [unknown, string, string][] = [
+      [undefined, 'https://claude.ai/api/mcp/auth_callback', 'claude.ai'],
+      [null, 'http://127.0.0.1:6274/oauth/callback', '127.0.0.1'],
+      ['', 'http://localhost:3334/cb', 'localhost'],
+      ['\u0000\u0007 ', 'http://[::1]:8080/cb', '[::1]'],
+      [undefined, 'com.example.app:/oauth', 'com.example.app'],
+      [undefined, `https://${'a'.repeat(60)}.example/cb`, `${'a'.repeat(60)}.exa`],
+    ]
+    for (const [client_name, uri, expected] of cases) {
+      const body: Record<string, unknown> = { redirect_uris: [uri, 'https://second.example/cb'] }
+      if (client_name !== undefined) body.client_name = client_name
+      const res = await http().post(REGISTER).send(body).expect(201)
+      expect(res.body.client_name).toBe(expected)
     }
   })
 

@@ -319,7 +319,7 @@ export interface paths {
         put?: never;
         /**
          * Register an OAuth client
-         * @description RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. A client unused for 90 days is deleted.
+         * @description RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered; a client that sends no name is named after the host of its first redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. A client unused for 90 days is deleted.
          */
         post: operations["oauth.register"];
         delete?: never;
@@ -3598,8 +3598,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description At most 64 characters once control characters are removed. */
-                    client_name: string;
+                    /** @description At most 64 characters once control characters are removed. Optional: without one, the client is named after the host of its first redirect URI. */
+                    client_name?: string | null;
                     redirect_uris: string[];
                 };
             };

@@ -37,7 +37,7 @@ const NAME_MAX = 64
 const REDIRECT_URIS_MAX = 10
 const REDIRECT_URI_MAX_LENGTH = 2000
 
-const NAME_REQUIRED = 'Name the client.'
+const NAME_NOT_TEXT = 'The client name has to be text.'
 const REDIRECT_URIS_REQUIRED = 'List at least one redirect URI.'
 
 /**
@@ -54,17 +54,19 @@ const REDIRECT_URIS_REQUIRED = 'List at least one redirect URI.'
  * message names the URI, since there may be several.
  */
 const registerSchema = z.object({
+  // Optional, as RFC 7591 has it: a client that sends none — or one that is
+  // nothing but control characters — is named by `fallbackName` instead. A
+  // name that *is* sent is held to the cap rather than cut to it, so whoever
+  // chose it learns the approval page would not show it whole.
   client_name: z
-    .string(NAME_REQUIRED)
+    .string(NAME_NOT_TEXT)
     .transform((name) => name.replace(NAME_CONTROLS, '').trim())
-    .pipe(
-      z
-        .string()
-        .min(1, NAME_REQUIRED)
-        .max(NAME_MAX, `Use at most ${NAME_MAX} characters for the client name.`),
-    )
+    .pipe(z.string().max(NAME_MAX, `Use at most ${NAME_MAX} characters for the client name.`))
+    .nullish()
     .meta({
-      description: `At most ${NAME_MAX} characters once control characters are removed.`,
+      description:
+        `At most ${NAME_MAX} characters once control characters are removed. Optional: ` +
+        'without one, the client is named after the host of its first redirect URI.',
     }),
   redirect_uris: z
     .array(z.string(), REDIRECT_URIS_REQUIRED)
@@ -83,6 +85,23 @@ const registerSchema = z.object({
       }
     }),
 })
+
+/**
+ * What a client that sent no name is called: the host of its first redirect
+ * URI, or the scheme of an app's own (`com.example.app:/oauth` is
+ * `com.example.app`).
+ *
+ * Where the codes go is the one thing about a nameless client that is both
+ * true and checked, and it is what the approval page would show beside a name
+ * anyway. Capped like any name, since a host may be far longer. The URI has
+ * passed `redirectUriProblem` by now, so it parses, and a host or scheme
+ * carries no control characters to strip.
+ */
+function fallbackName(redirectUri: string): string {
+  const url = new URL(redirectUri)
+  const name = url.hostname || url.protocol.slice(0, -1)
+  return name.slice(0, NAME_MAX)
+}
 
 /**
  * Every field error filed under the top-level field it belongs to.
@@ -130,7 +149,8 @@ export class OAuthServerController {
       'per address. Every client is public: no secret is issued, and PKCE (`S256`) is ' +
       'what binds a token request to the client that started the flow. Metadata other ' +
       'than `client_name` and `redirect_uris` is ignored, and the answer says what was ' +
-      'registered. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` ' +
+      'registered; a client that sends no name is named after the host of its first ' +
+      'redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` ' +
       'or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. ' +
       'A client unused for 90 days is deleted.',
     auth: [],
@@ -148,7 +168,11 @@ export class OAuthServerController {
         'Could not register the client.',
       )
     }
-    const client = await this.clients.register(parsed.data)
+    const { client_name, redirect_uris } = parsed.data
+    const client = await this.clients.register({
+      client_name: client_name || fallbackName(redirect_uris[0]),
+      redirect_uris,
+    })
     return {
       client_id: client.clientId,
       client_name: client.name,
