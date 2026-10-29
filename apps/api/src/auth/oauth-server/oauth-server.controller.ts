@@ -9,20 +9,27 @@ import { ApiResource, ApiRoute } from '../../openapi/api-route.decorator'
 import { view } from '../../openapi/components'
 import { RateLimitGuard } from '../guards/rate-limit.guard'
 import { OAuthClientsService } from './oauth-clients.service'
-import { redirectUriProblem } from './redirect-uri'
+import { redirectHostOf, redirectUriProblem } from './redirect-uri'
 import type { OAuthClientView } from './views.schema'
 
 /**
  * What is removed from a client's name before it is stored: C0 and C1
- * controls, the line and paragraph separators, and the bidirectional controls.
+ * controls, the line and paragraph separators, every format character, and
+ * the Hangul fillers.
  *
  * The name is attacker-chosen and shown to a person deciding whether to trust
  * the app (design §5.2). A newline would break the sentence it sits in on the
  * approval page; a right-to-left override would let `Claude\u202Eevil` render
- * as something it does not say. Rendering it as text — which the dashboard
- * always does — stops markup; this stops the characters that lie without any.
+ * as something it does not say. Format characters (`\p{Cf}`: the bidirectional
+ * controls, zero-width spaces and joiners, the word joiner, the soft hyphen)
+ * and the four Hangul fillers draw nothing at all, so `Cla\u200Bude` passes for
+ * `Claude` to the eye and not to a comparison, and a name made only of them
+ * shows as a blank. Rendering it as text — which the dashboard always does —
+ * stops markup; this stops the characters that lie without any. The price is
+ * an emoji sequence held together by a zero-width joiner coming apart into its
+ * pieces, which is a fair trade in a name.
  */
-const NAME_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu
+const NAME_CONTROLS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/gu
 
 /** The longest name a client may register, after the controls are gone. */
 const NAME_MAX = 64
@@ -55,7 +62,7 @@ const REDIRECT_URIS_REQUIRED = 'List at least one redirect URI.'
  */
 const registerSchema = z.object({
   // Optional, as RFC 7591 has it: a client that sends none — or one that is
-  // nothing but control characters — is named by `fallbackName` instead. A
+  // nothing but characters that draw nothing — is named by `fallbackName`. A
   // name that *is* sent is held to the cap rather than cut to it, so whoever
   // chose it learns the approval page would not show it whole.
   client_name: z
@@ -65,8 +72,9 @@ const registerSchema = z.object({
     .nullish()
     .meta({
       description:
-        `At most ${NAME_MAX} characters once control characters are removed. Optional: ` +
-        'without one, the client is named after the host of its first redirect URI.',
+        `At most ${NAME_MAX} characters once control and invisible formatting characters ` +
+        'are removed. Optional: without one, or with nothing visible left, the client is ' +
+        'named after the host of its first redirect URI.',
     }),
   redirect_uris: z
     .array(z.string(), REDIRECT_URIS_REQUIRED)
@@ -89,7 +97,8 @@ const registerSchema = z.object({
 /**
  * What a client that sent no name is called: the host of its first redirect
  * URI, or the scheme of an app's own (`com.example.app:/oauth` is
- * `com.example.app`).
+ * `com.example.app`) — `redirectHostOf`, the same words the approval page puts
+ * beside a name.
  *
  * Where the codes go is the one thing about a nameless client that is both
  * true and checked, and it is what the approval page would show beside a name
@@ -98,9 +107,7 @@ const registerSchema = z.object({
  * carries no control characters to strip.
  */
 function fallbackName(redirectUri: string): string {
-  const url = new URL(redirectUri)
-  const name = url.hostname || url.protocol.slice(0, -1)
-  return name.slice(0, NAME_MAX)
+  return redirectHostOf(redirectUri).slice(0, NAME_MAX)
 }
 
 /**
@@ -151,7 +158,8 @@ export class OAuthServerController {
       'than `client_name` and `redirect_uris` is ignored, and the answer says what was ' +
       'registered; a client that sends no name is named after the host of its first ' +
       'redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` ' +
-      'or `[::1]`, or an app scheme written as reverse DNS, and never carries a fragment. ' +
+      'or `[::1]`, or an app scheme written as reverse DNS, never carries a fragment, and is ' +
+      'written the way a URL parser writes it back (`https://claude.ai` may omit the root slash). ' +
       'A client unused for 90 days is deleted.',
     auth: [],
     body: registerSchema,

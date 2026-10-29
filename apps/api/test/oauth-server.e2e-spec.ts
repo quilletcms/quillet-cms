@@ -37,6 +37,7 @@ describe('oauth clients and discovery', () => {
       token_endpoint: 'http://localhost:3000/api/v1/oauth/token',
       registration_endpoint: 'http://localhost:3000/api/v1/oauth/register',
       revocation_endpoint: 'http://localhost:3000/api/v1/oauth/revoke',
+      revocation_endpoint_auth_methods_supported: ['none'],
       code_challenge_methods_supported: ['S256'],
       grant_types_supported: ['authorization_code'],
       response_types_supported: ['code'],
@@ -118,6 +119,25 @@ describe('oauth clients and discovery', () => {
     expect(res.body.fields).toEqual({ redirect_uris: expect.any(String) })
   })
 
+  /**
+   * A string the parser would read as another address is refused rather than
+   * stored, so the URI an authorization request is matched against and the
+   * address the browser is sent to are the same one.
+   */
+  it('refuses a redirect uri that is not written the way the browser will read it', async () => {
+    for (const uri of [
+      'https://evil.com\\@claude.ai/cb',
+      'https:claude.ai',
+      'http://2130706433/cb',
+    ]) {
+      const res = await http()
+        .post(REGISTER)
+        .send({ client_name: 'Claude', redirect_uris: [uri] })
+        .expect(422)
+      expect(res.body.fields).toEqual({ redirect_uris: expect.any(String) })
+    }
+  })
+
   it('refuses a registration with no redirect uri at all', async () => {
     for (const body of [
       { client_name: 'Claude' },
@@ -156,6 +176,29 @@ describe('oauth clients and discovery', () => {
   })
 
   /**
+   * Characters that draw nothing — zero-width spaces and joiners, the word
+   * joiner, the Hangul fillers — would let `Cla\u200Bude` pass for a name it is
+   * not, or let a name that is all filler show as an empty space on the
+   * approval page. Gone like the controls, and a name with nothing visible
+   * left is no name at all.
+   */
+  it('strips invisible format characters and fillers from the name', async () => {
+    const cases: [string, string][] = [
+      ['Cla\u200Bude\u2060\uFEFF', 'Claude'],
+      ['\u00ADClaude\u200D', 'Claude'],
+      ['\u3164', 'claude.ai'],
+      ['\u115F\u1160\uFFA0\u200B ', 'claude.ai'],
+    ]
+    for (const [client_name, expected] of cases) {
+      const res = await http()
+        .post(REGISTER)
+        .send({ client_name, redirect_uris: ['https://claude.ai/cb'] })
+        .expect(201)
+      expect(res.body.client_name).toBe(expected)
+    }
+  })
+
+  /**
    * RFC 7591 makes `client_name` optional, and a client that conforms must be
    * able to connect. Without one, the client is called by where its codes go:
    * the host of its first redirect URI, or the scheme of an app's own URI.
@@ -167,6 +210,8 @@ describe('oauth clients and discovery', () => {
       ['', 'http://localhost:3334/cb', 'localhost'],
       ['\u0000\u0007 ', 'http://[::1]:8080/cb', '[::1]'],
       [undefined, 'com.example.app:/oauth', 'com.example.app'],
+      // An app's scheme is the app, whatever looks like a host after it.
+      [undefined, 'com.evil.app://claude.ai/cb', 'com.evil.app'],
       [undefined, `https://${'a'.repeat(60)}.example/cb`, `${'a'.repeat(60)}.exa`],
     ]
     for (const [client_name, uri, expected] of cases) {

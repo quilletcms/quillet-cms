@@ -55,6 +55,11 @@ export function redirectUriProblem(uri: string): string | null {
     return 'A redirect URI has to be an absolute URL.'
   }
 
+  return schemeProblem(url) ?? canonicalProblem(uri, url)
+}
+
+/** Whether `url`'s scheme and host are a place a code may go, as above. */
+function schemeProblem(url: URL): string | null {
   if (url.protocol === 'https:') {
     return url.hostname ? null : 'An https redirect URI needs a host.'
   }
@@ -70,4 +75,47 @@ export function redirectUriProblem(uri: string): string | null {
     return 'An app’s own scheme has to be written as reverse DNS, such as com.example.app:/callback.'
   }
   return null
+}
+
+/**
+ * Whether `uri` is written the way the URL parser writes it back.
+ *
+ * Every check above reads the *parsed* URL, and the parser is generous:
+ * `https://evil.com\@claude.ai/cb` is evil.com with a path, `http://2130706433/`
+ * and `http://①②⑦.0.0.1/` are 127.0.0.1, `https:claude.ai` is
+ * `https://claude.ai/`. Stored as written, such a string reads as one address
+ * to the person looking at it and goes to another — and the string is what an
+ * authorization request is matched against, and what the approval page derives
+ * the host it shows from. Requiring the parser's own spelling makes the
+ * written, the checked and the visited address one thing.
+ *
+ * The single allowance is the root path's slash, which the parser adds to a
+ * bare origin: `https://claude.ai` is the same address as `https://claude.ai/`
+ * by any reading, and clients do register it that way.
+ */
+function canonicalProblem(uri: string, url: URL): string | null {
+  if (url.href === uri || url.href === `${uri}/`) return null
+  return `Write the redirect URI as the browser would read it: ${url.href.slice(0, 200)}`
+}
+
+/**
+ * The host a redirect URI sends a browser to, as the approval page names it
+ * ("**Claude** will be sent back to `claude.ai`", design §5.3) and as a client
+ * that registered no name is called.
+ *
+ * The client's name is attacker-chosen; where its codes go is the one thing
+ * about it that registration checked, so this is what a person anchors on to
+ * tell Claude from something calling itself Claude. Scheme-aware for that
+ * reason: for `http` and `https` it is the parsed host, the address the
+ * browser really goes to. For an app's own scheme there is no host at all —
+ * the operating system hands the URI to whichever app claimed the scheme — so
+ * it is the scheme, and never a host-looking part after it:
+ * `com.evil.app://claude.ai/cb` is `com.evil.app`, not `claude.ai`.
+ *
+ * Takes a URI `redirectUriProblem` has accepted, so it parses.
+ */
+export function redirectHostOf(uri: string): string {
+  const url = new URL(uri)
+  if (url.protocol === 'https:' || url.protocol === 'http:') return url.hostname
+  return url.protocol.slice(0, -1)
 }
