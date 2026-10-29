@@ -1,9 +1,6 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
-import type { AddressInfo } from 'node:net'
 import request from 'supertest'
 import { bearerOf } from '../src/auth/guards/personal-token.guard'
 import {
@@ -12,6 +9,7 @@ import {
 } from '../src/auth/personal-tokens/schemas/personal-token.schema'
 import { apiVersion } from '../src/openapi/workspace'
 import { registerAndLogin } from './helpers/factory'
+import { listeningPort, mcpClients } from './helpers/mcp'
 import { withTestApp, type TestApp } from './setup'
 
 type MintedToken = { id: string; tokenId: string; secret: string }
@@ -66,7 +64,8 @@ describe('the MCP endpoint', () => {
   const tokens = () => ctx.app.get<Model<PersonalTokenDocument>>(getModelToken(PersonalToken.name))
 
   /** Every client a test connects, closed after it whatever happened. */
-  const open: Client[] = []
+  const clients = mcpClients(() => port)
+  const client = clients.connect
 
   async function mint(name: string, expiresIn?: string): Promise<MintedToken> {
     const res = await http()
@@ -79,16 +78,6 @@ describe('the MCP endpoint', () => {
 
   const bearerFor = (token: MintedToken) => bearerOf(token.tokenId, token.secret)
 
-  async function client(bearer: string): Promise<Client> {
-    const c = new Client({ name: 'test', version: '0' })
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${bearer}` } },
-    })
-    await c.connect(transport)
-    open.push(c)
-    return c
-  }
-
   /** One JSON-RPC message posted as a client would, with `bearer` if given. */
   function post(body: object, bearer?: string) {
     const req = http().post('/mcp').set('Accept', ACCEPT).set('Content-Type', 'application/json')
@@ -97,14 +86,12 @@ describe('the MCP endpoint', () => {
 
   beforeAll(async () => {
     ctx = await withTestApp({ env: { SERVE_MCP: 'on' } })
-    // The harness already listens, on a port of its own; the SDK client needs
-    // a URL rather than a server object, so it is read back off the listener.
-    port = (ctx.app.getHttpServer().address() as AddressInfo).port
+    port = listeningPort(ctx.app)
     cookie = (await registerAndLogin(ctx.app)).cookie
   })
   afterEach(async () => {
     jest.restoreAllMocks()
-    await Promise.all(open.splice(0).map((c) => c.close().catch(() => undefined)))
+    await clients.closeAll()
   })
   afterAll(async () => {
     await ctx?.close()
@@ -210,7 +197,10 @@ describe('the MCP endpoint', () => {
       // `list_environments` rather than promising it a name it might guess.
       expect(c.getInstructions()).toMatch(/list_environments/)
       expect(c.getInstructions()).not.toMatch(/every project has/i)
-      expect((await c.listTools()).tools).toEqual([])
+      // The two tools the instructions send a model to first exist, so the
+      // advice it is given on connecting can be followed.
+      const names = (await c.listTools()).tools.map((tool) => tool.name)
+      expect(names).toEqual(expect.arrayContaining(['list_projects', 'list_environments']))
     })
 
     it('issues no session id', async () => {

@@ -42,7 +42,7 @@ import {
 } from './work-queue.service'
 
 const MAX_LIMIT = 500
-const DEFAULT_LIMIT = 100
+export const DEFAULT_LIMIT = 100
 
 /**
  * How many versions one page may carry.
@@ -51,8 +51,8 @@ const DEFAULT_LIMIT = 100
  * `bodies=1` over a hundred versions of a long page is already a large
  * response, and the panel that reads this shows a dozen at a time.
  */
-const MAX_VERSIONS = 100
-const DEFAULT_VERSIONS = 50
+export const MAX_VERSIONS = 100
+export const DEFAULT_VERSIONS = 50
 
 const listQuerySchema = z.object({
   prefix: z.string().optional(),
