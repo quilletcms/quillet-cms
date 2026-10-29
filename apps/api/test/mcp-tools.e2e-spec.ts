@@ -3,7 +3,15 @@ import { Logger } from '@nestjs/common'
 import request from 'supertest'
 import { bearerOf } from '../src/auth/guards/personal-token.guard'
 import { DocumentsQueryService } from '../src/documents/documents-query.service'
-import { assets, createProject, docs, registerAndLogin } from './helpers/factory'
+import {
+  assets,
+  basicAuth,
+  createKey,
+  createProject,
+  delivery,
+  docs,
+  registerAndLogin,
+} from './helpers/factory'
 import { listeningPort, mcpClients } from './helpers/mcp'
 import { withTestApp, type TestApp } from './setup'
 
@@ -38,11 +46,11 @@ const ARTICLE = {
 }
 
 /**
- * The read tools (design §6.3): thin over the services the HTTP routes call,
+ * The tools (design §6.3): thin over the services the HTTP routes call,
  * authorised by the same `authoriseActor`, and answering in tool results —
  * never transport errors — with the API's own sentences.
  */
-describe('the MCP read tools', () => {
+describe('the MCP tools', () => {
   let ctx: TestApp
   let port: number
   const http = () => request(ctx.app.getHttpServer())
@@ -50,6 +58,7 @@ describe('the MCP read tools', () => {
 
   let assetId: string
   let folderId: string
+  let ownerCookie: string[]
   let readOnly: MintedToken
   let full: MintedToken
   let stranger: MintedToken
@@ -83,6 +92,7 @@ describe('the MCP read tools', () => {
     port = listeningPort(ctx.app)
 
     const owner = await registerAndLogin(ctx.app)
+    ownerCookie = owner.cookie
     await createProject(ctx.app, owner.cookie, { slug: 'acme', name: 'Acme' })
     const api = docs(ctx.app, owner.cookie, 'acme', 'prod')
     await api.put('_schemas/article', 'en-US', { type: 'json', content: ARTICLE }).expect(200)
@@ -353,6 +363,244 @@ describe('the MCP read tools', () => {
       expect((await c.listTools()).tools.map((tool) => tool.name)).not.toContain('list_projects')
       const result = await call(c, 'list_projects')
       expect(result.isError).toBe(true)
+    })
+  })
+
+  /**
+   * The write and publish tools (§6.3), in a project of their own so nothing
+   * they save or publish can move what the read tests above count.
+   */
+  describe('writing and publishing', () => {
+    const inBeta = { project: 'beta', environment: 'prod' }
+    let writer: MintedToken
+    let viewerWriter: MintedToken
+    let deliveryAuth: string
+
+    /** The document as the owner's own HTTP read sees it: the stored state. */
+    const stored = (key: string) => docs(ctx.app, ownerCookie, 'beta', 'prod').get(key, 'en-US')
+
+    beforeAll(async () => {
+      await createProject(ctx.app, ownerCookie, { slug: 'beta', name: 'Beta' })
+      writer = await mint(ownerCookie, {
+        name: 'writer',
+        app: 'Writer',
+        scopes: ['content:read', 'content:write'],
+      })
+      // A viewer of `beta` whose token carries `content:write`: the scope was
+      // approved, and the role still cannot do it.
+      const viewer = await registerAndLogin(ctx.app)
+      await http()
+        .post('/api/v1/projects/beta/members')
+        .set('Cookie', ownerCookie)
+        .send({ email: viewer.user.email, role: 'viewer' })
+        .expect(201)
+      viewerWriter = await mint(viewer.cookie, {
+        name: 'viewer writer',
+        app: 'Viewer',
+        scopes: ['content:read', 'content:write'],
+      })
+      const key = await createKey(ctx.app, ownerCookie, 'beta', {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      deliveryAuth = basicAuth(key.keyId, key.secret)
+    })
+
+    it('offers the write and publish tools only to tokens that hold the scopes', async () => {
+      const written = (await (await client(writer)).listTools()).tools.map((tool) => tool.name)
+      expect(written).toEqual(expect.arrayContaining(['put_document', 'delete_document']))
+      for (const name of ['publish_documents', 'unpublish_documents', 'get_publish_impact']) {
+        expect(written).not.toContain(name)
+      }
+
+      const { tools } = await (await client(full)).listTools()
+      const hints = new Map(tools.map((tool) => [tool.name, tool.annotations]))
+      // Declared both ways where it matters: MCP reads an absent
+      // `destructiveHint` on a tool that is not read-only as `true`.
+      expect(hints.get('put_document')).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      })
+      expect(hints.get('delete_document')).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      })
+      expect(hints.get('publish_documents')).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+      })
+      expect(hints.get('unpublish_documents')).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      })
+      expect(hints.get('get_publish_impact')).toMatchObject({ readOnlyHint: true })
+    })
+
+    it('creates, refuses to create twice, updates, and deletes', async () => {
+      const c = await client(full)
+      const page = { ...inBeta, key: 'mcp/page', type: 'json' }
+
+      const created = payload<{ key: string; version: number; tags: string[] }>(
+        await call(c, 'put_document', {
+          ...page,
+          mode: 'create',
+          content: { title: 'One' },
+          // The route's own normalisation: lowercased and deduplicated.
+          tags: ['News', 'news'],
+        }),
+      )
+      expect(created).toMatchObject({ key: 'mcp/page', version: 1, tags: ['news'] })
+
+      expect(
+        await call(c, 'put_document', { ...page, mode: 'create', content: { title: 'Two' } }),
+      ).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'A document with this key already exists.' }],
+      })
+      // The refused create wrote nothing.
+      expect((await stored('mcp/page').expect(200)).body).toMatchObject({
+        version: 1,
+        content: { title: 'One' },
+      })
+
+      expect(
+        await call(c, 'put_document', {
+          ...page,
+          key: 'mcp/missing',
+          mode: 'update',
+          content: {},
+        }),
+      ).toEqual({ isError: true, content: [{ type: 'text', text: 'No such document.' }] })
+      await stored('mcp/missing').expect(404)
+
+      const updated = payload<{ version: number }>(
+        await call(c, 'put_document', { ...page, mode: 'update', content: { title: 'Two' } }),
+      )
+      expect(updated.version).toBe(2)
+
+      // A field the route refuses is refused here in the route's words.
+      const long = await call(c, 'put_document', { ...page, content: {}, title: 'x'.repeat(201) })
+      expect(long.isError).toBe(true)
+      expect(long.content[0]!.text).toBe(
+        'Could not save the document.\ntitle: Use at most 200 characters.',
+      )
+
+      payload(await call(c, 'delete_document', { ...inBeta, key: 'mcp/page' }))
+      expect(await call(c, 'get_document', { ...inBeta, key: 'mcp/page' })).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'No such document.' }],
+      })
+    })
+
+    it('publishes and reports the result per document', async () => {
+      const c = await client(full)
+      payload(
+        await call(c, 'put_document', {
+          ...inBeta,
+          key: 'mcp/live',
+          type: 'json',
+          content: { title: 'Live' },
+        }),
+      )
+      await delivery(ctx.app, 'beta', 'prod', deliveryAuth).content('mcp/live').expect(404)
+
+      const impact = payload<{ key: string; status: string; version: number }>(
+        await call(c, 'get_publish_impact', { ...inBeta, key: 'mcp/live' }),
+      )
+      expect(impact).toMatchObject({ key: 'mcp/live', status: 'published', version: 1 })
+
+      const published = payload<{ results: { key: string; status: string }[] }>(
+        await call(c, 'publish_documents', { ...inBeta, documents: [{ key: 'mcp/live' }] }),
+      )
+      expect(published.results).toEqual([
+        expect.objectContaining({ key: 'mcp/live', locale: 'en-US', status: 'published' }),
+      ])
+      await delivery(ctx.app, 'beta', 'prod', deliveryAuth).content('mcp/live').expect(200)
+
+      const unpublished = payload<{ results: { status: string }[] }>(
+        await call(c, 'unpublish_documents', { ...inBeta, documents: [{ key: 'mcp/live' }] }),
+      )
+      expect(unpublished.results).toEqual([expect.objectContaining({ status: 'unpublished' })])
+      await delivery(ctx.app, 'beta', 'prod', deliveryAuth).content('mcp/live').expect(404)
+    })
+
+    it('refuses a publish of more documents than the route takes', async () => {
+      const documents = Array.from({ length: 201 }, (_, n) => ({ key: `mcp/many-${n}` }))
+      const result = await call(await client(full), 'publish_documents', { ...inBeta, documents })
+      expect(result.isError).toBe(true)
+      expect(result.content[0]!.text).toContain('Publish at most 200 documents at a time.')
+    })
+
+    it('names what still points at a document it will not delete', async () => {
+      const api = docs(ctx.app, ownerCookie, 'beta', 'prod')
+      await api
+        .put('_schemas/hero', 'en-US', { type: 'json', content: { type: 'object' } })
+        .expect(200)
+      await api
+        .put('_schemas/page', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+          },
+        })
+        .expect(200)
+      await api.put('mcp/hero', 'en-US', { type: 'json', content: {}, schema: 'hero' }).expect(200)
+      await api
+        .put('mcp/home', 'en-US', {
+          type: 'json',
+          content: { hero: { $ref: 'mcp/hero' } },
+          schema: 'page',
+        })
+        .expect(200)
+
+      const result = await call(await client(full), 'delete_document', {
+        ...inBeta,
+        key: 'mcp/hero',
+      })
+      expect(result).toEqual({
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text:
+              'This document is referenced by other documents; remove those references first.\n' +
+              'Used by: mcp/home (en-US)',
+          },
+        ],
+      })
+      await stored('mcp/hero').expect(200)
+    })
+
+    it('refuses a write with a read-only token even when the tool is called by name', async () => {
+      const result = await call(await client(readOnly), 'put_document', {
+        ...inBeta,
+        key: 'mcp/sneaky',
+        type: 'json',
+        content: { title: 'Sneaky' },
+      })
+      expect(result.isError).toBe(true)
+      expect(result.content[0]!.text).toMatch(/scope|not found|Unknown tool/i)
+      await stored('mcp/sneaky').expect(404)
+    })
+
+    it('keeps a viewer’s write-scoped token from writing', async () => {
+      const c = await client(viewerWriter)
+      expect((await c.listTools()).tools.map((tool) => tool.name)).toContain('put_document')
+      expect(
+        await call(c, 'put_document', {
+          ...inBeta,
+          key: 'mcp/viewer',
+          type: 'json',
+          content: {},
+        }),
+      ).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'This needs the content:write scope.' }],
+      })
+      await stored('mcp/viewer').expect(404)
     })
   })
 

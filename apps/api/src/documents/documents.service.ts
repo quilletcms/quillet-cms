@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -131,6 +131,23 @@ import {
   type KeyBinding,
 } from './views'
 
+/**
+ * What a save may assume about the key it writes to (design §6.3).
+ *
+ * `upsert` is what a `PUT` has always done and still does — no route takes
+ * this — and is what an absent `mode` means. `create` and `update` are for a
+ * caller that cannot see the editor's state and has to say which of the two
+ * it meant: an assistant told to write a new page must not quietly overwrite
+ * one somebody already has at that key, and one told to edit a page must not
+ * quietly create it under a mistyped key.
+ */
+export const WRITE_MODES = ['create', 'update', 'upsert'] as const
+
+export type WriteMode = (typeof WRITE_MODES)[number]
+
+/** What a `create` is told when the key already holds a live document. */
+export const DOCUMENT_EXISTS = 'A document with this key already exists.'
+
 /** What a `PUT` asks for, once the controller has parsed the body. */
 export type UpsertInput = {
   key: string
@@ -155,6 +172,8 @@ export type UpsertInput = {
    * to decide, on its own, what an unreadable header means.
    */
   ifMatch?: string
+  /** Whether the key must be free, must be taken, or either. Absent is `upsert`. */
+  mode?: WriteMode
 }
 
 /**
@@ -365,6 +384,21 @@ export const BAD_IF_MATCH =
 function assertIfMatchReadable(header: string | undefined): void {
   if (header === undefined || ifMatchHash(header) !== null) return
   throw new FieldValidationException({ [FORM_FIELD]: BAD_IF_MATCH }, COULD_NOT_SAVE)
+}
+
+/**
+ * Refuses a write whose `mode` the key's current state contradicts.
+ *
+ * A deleted row counts as absent both ways, as it does to every reader: a
+ * `create` revives it — which is what a write to a deleted key has always
+ * done — and an `update` is told what a `GET` of it would be told.
+ */
+function assertModeAllows(mode: WriteMode, document: DocumentDocument | null): void {
+  const present = document !== null && document.deletedAt === null
+  if (mode === 'create' && present) {
+    throw new ConflictException({ error: 'conflict', message: DOCUMENT_EXISTS })
+  }
+  if (mode === 'update' && !present) throw new NotFoundException(NO_SUCH_DOCUMENT)
 }
 
 export type { LocaleBases } from './bases'
@@ -711,6 +745,19 @@ export class DocumentsService {
     const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
 
     let document = await this.documents.findOne(filter).session(session).exec()
+
+    // The caller's assumption about the key, against the row this write is
+    // about to append to — and first, because a create aimed at a key that is
+    // taken is refused for that, not for whichever of the body's checks below
+    // it would also have failed.
+    //
+    // Race-safe for the reason the write itself is: two creates of a new key
+    // both read nothing here, both insert, and the unique
+    // `(projectId, envId, key, locale)` index refuses the second — a lost race,
+    // which `upsert` retries, and the retry reads the winner's row and is
+    // refused here. Two creates reviving one deleted row both write that row,
+    // which is a `WriteConflict`, retried the same way.
+    assertModeAllows(input.mode ?? 'upsert', document)
 
     // Before the hash: changing a document's type is not something we do, so
     // there is nothing else to check.

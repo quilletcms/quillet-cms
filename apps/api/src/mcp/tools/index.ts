@@ -4,6 +4,9 @@ import { AssetsService } from '../../assets/assets.service'
 import { AssetFoldersService } from '../../assets/folders/asset-folders.service'
 import type { Actor } from '../../auth/actor'
 import { DocumentsQueryService } from '../../documents/documents-query.service'
+import { DocumentsService } from '../../documents/documents.service'
+import { PublishImpactService } from '../../documents/publish-impact.service'
+import { PublishingService } from '../../documents/publishing.service'
 import { TranslationsService } from '../../documents/translations.service'
 import { WorkQueueService } from '../../documents/work-queue.service'
 import { EnvironmentsService } from '../../environments/environments.service'
@@ -12,7 +15,9 @@ import { SchemaValidationService } from '../../schemas/schema-validation.service
 import { SchemasService } from '../../schemas/schemas.service'
 import { registerAssetTools } from './assets.tools'
 import { registerDocumentReadTools } from './documents-read.tools'
+import { registerDocumentWriteTools } from './documents-write.tools'
 import { registerProjectTools } from './projects.tools'
+import { registerPublishingTools } from './publishing.tools'
 import { registerSchemaTools } from './schemas.tools'
 import { ToolContextResolver } from './tool-context'
 
@@ -35,6 +40,9 @@ export class ToolServices {
     readonly queries: DocumentsQueryService,
     readonly translations: TranslationsService,
     readonly workQueue: WorkQueueService,
+    readonly documents: DocumentsService,
+    readonly publishing: PublishingService,
+    readonly impacts: PublishImpactService,
     readonly assets: AssetsService,
     readonly assetFolders: AssetFoldersService,
   ) {}
@@ -51,5 +59,7 @@ export function registerTools(server: McpServer, actor: Actor, services: ToolSer
   registerProjectTools(server, actor, services)
   registerSchemaTools(server, actor, services)
   registerDocumentReadTools(server, actor, services)
+  registerDocumentWriteTools(server, actor, services)
+  registerPublishingTools(server, actor, services)
   registerAssetTools(server, actor, services)
 }

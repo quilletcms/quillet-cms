@@ -101,6 +101,8 @@ import { WorkQueueService } from './work-queue.service'
     // `documents.workQueue`, which call what those two routes call.
     TranslationsService,
     WorkQueueService,
+    // For `get_publish_impact`, which mirrors `publishing.impact`.
+    PublishImpactService,
     MongooseModule,
   ],
 })

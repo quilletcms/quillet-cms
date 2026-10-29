@@ -29,8 +29,12 @@ import type { PublishImpactView } from './views'
  * transaction holds its locks — and a release of more than two hundred pages is
  * a migration rather than an edit, which belongs in several calls the caller can
  * watch fail one at a time.
+ *
+ * Exported with the two schemas below for the MCP tools that mirror these
+ * routes, so a batch an assistant sends is held to the same bound, in the same
+ * words, and cannot drift from it.
  */
-const MAX_DOCUMENTS = 200
+export const MAX_DOCUMENTS = 200
 
 /** What a `version` that is not one this API ever handed out is told. */
 const BAD_VERSION = 'Name a version this API gave you.'
@@ -49,7 +53,7 @@ const batch = <Entry extends z.ZodType>(entry: Entry) =>
       .max(MAX_DOCUMENTS, `Publish at most ${MAX_DOCUMENTS} documents at a time.`),
   })
 
-const publishSchema = batch(
+export const publishSchema = batch(
   targetSchema.extend({
     // The version the caller reviewed, not a choice of what to publish: a draft
     // that has moved past it is a 409 rather than a publish of content nobody
@@ -61,7 +65,7 @@ const publishSchema = batch(
 // Its own schema rather than the publish's: there is no version to hold a
 // pointer at when the pointer is being cleared, so the field does not exist
 // here and a body carrying one is not quietly honoured.
-const unpublishSchema = batch(targetSchema)
+export const unpublishSchema = batch(targetSchema)
 
 /** What a publish or an unpublish answers: one entry per document asked for. */
 export type PublishResponse = { results: PublishResult[] }

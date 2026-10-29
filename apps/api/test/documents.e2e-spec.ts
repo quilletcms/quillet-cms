@@ -3,13 +3,18 @@ import { getConnectionToken } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
 import { request as httpRequest, type Server } from 'node:http'
 import request from 'supertest'
+import type { ContentContext } from '../src/documents/context'
 import {
   BAD_IF_MATCH,
+  DOCUMENT_EXISTS,
+  DocumentsService,
   HEAD_MOVED,
   MAX_ATTEMPTS,
   SAVE_RACE_LOST,
+  type WriteMode,
 } from '../src/documents/documents.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
+import { ProjectsService } from '../src/projects/projects.service'
 import {
   basicAuth,
   createKey,
@@ -1222,6 +1227,74 @@ describe('documents', () => {
       } finally {
         sessions.mockRestore()
       }
+    })
+  })
+
+  /**
+   * `mode` on a save (design §6.3): what `put_document` asks for, through the
+   * service, because no HTTP route takes it — a `PUT` is an upsert, as it
+   * always was.
+   */
+  describe('a save’s mode', () => {
+    let api: DocumentsClient
+    let ctx: ContentContext
+    let documents: DocumentsService
+
+    beforeAll(async () => {
+      // Not `fixture()`: the context needs the owner's id, which it drops.
+      const owner = await registerAndLogin(app)
+      const project = await createProject(app, owner.cookie, {
+        defaultLocale: 'en-US',
+        locales: ['en-US'],
+      })
+      api = docs(app, owner.cookie, project.slug, 'prod')
+      const stored = await app.get(ProjectsService).bySlug(project.slug)
+      ctx = {
+        project: stored!,
+        environment: await app.get(EnvironmentsService).byKey(project.id, 'prod'),
+        actor: { kind: 'user', userId: owner.user.id, via: 'session' },
+        role: 'owner',
+      }
+      documents = app.get(DocumentsService)
+    })
+
+    const save = (key: string, mode: WriteMode | undefined, content: unknown) =>
+      documents.upsert(ctx, { key, locale: 'en-US', type: 'json', content, mode })
+
+    it('creates only what is not there, updates only what is, and upserts either way', async () => {
+      expect((await save('mode/page', 'create', { n: 1 })).version).toBe(1)
+      await expect(save('mode/page', 'create', { n: 2 })).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'conflict', message: DOCUMENT_EXISTS },
+      })
+      await expect(save('mode/missing', 'update', { n: 1 })).rejects.toMatchObject({
+        status: 404,
+        message: 'No such document.',
+      })
+      await api.get('mode/missing', 'en-US').expect(404)
+      expect((await save('mode/page', 'update', { n: 2 })).version).toBe(2)
+      // Left out, a save is the upsert it has always been, both ways.
+      expect((await save('mode/page', undefined, { n: 3 })).version).toBe(3)
+      expect((await save('mode/other', 'upsert', { n: 1 })).version).toBe(1)
+
+      // A deleted document is not there: a create revives it, an update is
+      // told it does not exist.
+      await api.del('mode/page', 'en-US').expect(204)
+      await expect(save('mode/page', 'update', { n: 4 })).rejects.toMatchObject({ status: 404 })
+      expect((await save('mode/page', 'create', { n: 4 })).version).toBe(4)
+    })
+
+    it('lets exactly one of two simultaneous creates through', async () => {
+      const outcomes = await Promise.allSettled([
+        save('mode/race', 'create', { n: 1 }),
+        save('mode/race', 'create', { n: 2 }),
+      ])
+      expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected'])
+      const refused = outcomes.find((outcome) => outcome.status === 'rejected')
+      expect(refused).toMatchObject({ reason: { status: 409 } })
+
+      const versions = await api.versions('mode/race', 'en-US').expect(200)
+      expect(versions.body.items).toHaveLength(1)
     })
   })
 

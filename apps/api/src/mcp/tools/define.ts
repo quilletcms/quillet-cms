@@ -133,19 +133,47 @@ function refusalOf(err: unknown): string {
 }
 
 /**
- * An `HttpException`'s message, with its `fields` under it when it has any —
- * `content.title: Expected a string.` — one per line.
+ * An `HttpException`'s message, with what the body says beyond it under it,
+ * one per line: its `fields` — `content.title: Expected a string.` — and its
+ * `usedBy`, the documents an `in_use` refusal names — `Used by: pages/home
+ * (en-US)`.
+ *
+ * `usedBy` because an `in_use` sentence says "remove those references first"
+ * and the references are the only part of the answer a model can act on; the
+ * HTTP body carries them for the same reason, and flattening them away would
+ * leave the model a sentence pointing at nothing. A file's referrers also
+ * carry their environment, which is said after the locale: `in prod`.
  */
 function sentenceOf(err: HttpException): string {
   const body = err.getResponse()
   if (typeof body === 'string') return body
-  const { message, fields } = body as { message?: unknown; fields?: unknown }
+  const { message, fields, usedBy } = body as {
+    message?: unknown
+    fields?: unknown
+    usedBy?: unknown
+  }
   const sentence = typeof message === 'string' ? message : err.message
-  if (typeof fields !== 'object' || fields === null) return sentence
-  const lines = Object.entries(fields as Record<string, unknown>).map(
+  const lines = [...fieldLines(fields), ...usedByLines(usedBy)]
+  return lines.length > 0 ? `${sentence}\n${lines.join('\n')}` : sentence
+}
+
+function fieldLines(fields: unknown): string[] {
+  if (typeof fields !== 'object' || fields === null) return []
+  return Object.entries(fields as Record<string, unknown>).map(
     ([field, text]) => `${field}: ${String(text)}`,
   )
-  return lines.length > 0 ? `${sentence}\n${lines.join('\n')}` : sentence
+}
+
+function usedByLines(usedBy: unknown): string[] {
+  if (!Array.isArray(usedBy)) return []
+  return usedBy.flatMap((referrer: unknown) => {
+    if (typeof referrer !== 'object' || referrer === null) return []
+    const { env, key, locale } = referrer as { env?: unknown; key?: unknown; locale?: unknown }
+    if (typeof key !== 'string') return []
+    const inLocale = typeof locale === 'string' ? ` (${locale})` : ''
+    const inEnv = typeof env === 'string' ? ` in ${env}` : ''
+    return [`Used by: ${key}${inLocale}${inEnv}`]
+  })
 }
 
 function report(err: unknown): void {
