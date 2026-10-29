@@ -8,7 +8,7 @@ import {
 } from '@nestjs/serve-static'
 import type { Express, NextFunction, Request, Response } from 'express'
 import type { ServerResponse } from 'node:http'
-import { join, sep } from 'node:path'
+import { extname, join, sep } from 'node:path'
 import { ConfigService } from '../config/config.module'
 import { hasDashboardBuild } from './dashboard.config'
 
@@ -184,6 +184,27 @@ class HttpOnlyExpressLoader extends ExpressLoader {
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 
 /**
+ * What every page of the dashboard says about being framed: never, by anyone.
+ *
+ * The approval page an MCP client opens (design §5.3) has one button that
+ * hands a credential to an app, which is exactly the page a clickjacker puts
+ * in an invisible frame under a decoy — and it is a deep link served by the
+ * same fallback as every other route, so the refusal goes on the shell as a
+ * whole rather than on one route. Nothing frames the dashboard, so nothing
+ * is lost by it.
+ *
+ * Both headers, because they cover different browsers: `frame-ancestors` is
+ * the standard and wins where it is understood, `X-Frame-Options` is what an
+ * older one still reads. The policy is that one directive and nothing more —
+ * a `default-src` here would be a decision about scripts and styles that this
+ * rule has no business making.
+ */
+const FRAME_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "frame-ancestors 'none'",
+} as const
+
+/**
  * Serves the built dashboard from this process, at `/`.
  *
  * One origin for the app and the API it calls (spec §12.1) is what lets the
@@ -238,6 +259,14 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
                 // deploy reaches a returning browser only once its cache
                 // decides to expire. `no-cache` still allows a 304.
                 res.setHeader('Cache-Control', path.startsWith(assets) ? IMMUTABLE : 'no-cache')
+                // Pages only. The loader calls this for the SPA fallback too,
+                // with the path of `index.html`, so a deep link gets the same
+                // refusal as `/` without a second hook — and a script or an
+                // image is not something a browser frames.
+                if (extname(path) === '.html') {
+                  for (const [name, value] of Object.entries(FRAME_HEADERS))
+                    res.setHeader(name, value)
+                }
               },
             },
           },

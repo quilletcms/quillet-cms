@@ -161,10 +161,47 @@ describe('dashboard static serving', () => {
         '/p/acme/docs/landing/hero',
         '/p/acme/settings/keys',
         '/projects/new',
+        '/oauth/authorize',
         '/login',
         '/register',
       ]) {
         await http().get(path).expect(200).expect('content-type', /html/)
+      }
+    })
+
+    /**
+     * The approval page an MCP client opens (design §5.3) is a page whose one
+     * button hands a credential away, which is the page a clickjacker frames.
+     * Nothing frames the dashboard, so the refusal goes on every HTML response
+     * it gets — `index.html` itself, and the fallback that answers a deep link
+     * such as the authorize URL, query and all.
+     */
+    it('refuses to be framed, at the root and on a deep link to the approval page', async () => {
+      for (const path of [
+        '/',
+        '/index.html',
+        '/oauth/authorize?client_id=qc_1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&state=xyz',
+        '/p/acme/docs/landing/hero.md',
+      ]) {
+        await http()
+          .get(path)
+          .expect(200)
+          .expect('content-type', /html/)
+          .expect('x-frame-options', 'DENY')
+          .expect('content-security-policy', "frame-ancestors 'none'")
+      }
+    })
+
+    /**
+     * Only the pages: a hashed script or the robots file is not something a
+     * browser frames, and the policy's other directives are not this rule's to
+     * decide — `frame-ancestors` is the whole of it.
+     */
+    it('leaves files that are not pages without the frame headers', async () => {
+      for (const path of ['/assets/app-abc123.js', '/robots.txt']) {
+        const res = await http().get(path).expect(200)
+        expect(res.headers['x-frame-options']).toBeUndefined()
+        expect(res.headers['content-security-policy']).toBeUndefined()
       }
     })
 
