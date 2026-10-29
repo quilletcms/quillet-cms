@@ -4,6 +4,7 @@ import { SwaggerModule } from '@nestjs/swagger'
 import { AppModule } from './app.module'
 import { configureApp } from './app.setup'
 import { installSignalHandlers } from './app/lifecycle'
+import { servedRoles } from './app/roles'
 import { JsonLogger } from './common/logging/logger'
 import { hasDashboardBuild } from './dashboard/dashboard.config'
 import { parseConfig } from './config/config.schema'
@@ -32,8 +33,11 @@ async function bootstrap() {
   // built from; this is the same document rendered for whoever is working on it,
   // and a browsable index of every route is not something a public deployment
   // needs to serve. Mounted here rather than in `configureApp` so no test ever
-  // asserts against a surface production does not have.
-  if (process.env.NODE_ENV !== 'production') {
+  // asserts against a surface production does not have. Nor on an instance that
+  // does not serve the API (§8): Swagger registers on Express directly, ahead
+  // of `RoleGateMiddleware`, and would be the one page under `/api` still
+  // answering there.
+  if (process.env.NODE_ENV !== 'production' && config.serve.api) {
     SwaggerModule.setup(DOCS_PATH, app, buildOpenApiDocument(app))
   }
 
@@ -50,11 +54,16 @@ async function bootstrap() {
   // The one line an ordinary start prints. Nest's own boot lines say a hundred
   // things about the framework and nothing about this deployment, so they are
   // written at `debug`; this says what someone actually needs to know — where
-  // the API is, where an asset's bytes go, and whether there is a dashboard to
-  // serve at `/` or only the API.
+  // the instance is, where an asset's bytes go, and which of the API, the
+  // dashboard and MCP it answers (§8). A dashboard switched on over a missing
+  // build is left out: `DashboardModule` has already said why — and when that
+  // was the only role switched on, the line says `nothing` rather than trailing
+  // off, because an instance that boots and answers only its probes is exactly
+  // the one this line has to make obvious.
+  const roles = servedRoles(config, hasDashboardBuild(config.dashboardDist))
   logger.log(
     `Listening on ${config.baseUrl} — assets on ${config.assets.backend}, ` +
-      `${hasDashboardBuild(config.dashboardDist) ? 'serving the dashboard' : 'API only, no dashboard build'}`,
+      `serving ${roles.join(', ') || 'nothing'}`,
     'Quillet',
   )
 }

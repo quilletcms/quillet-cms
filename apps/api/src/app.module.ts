@@ -3,6 +3,7 @@ import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { AboutController } from './about/about.controller'
 import { ShutdownService } from './app/lifecycle'
+import { RoleGateMiddleware } from './app/role-gate.middleware'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
@@ -87,6 +88,20 @@ export class AppModule implements NestModule {
     // it, and a body the parser refuses is logged and answered under the id of
     // the request that sent it.
     consumer.apply(RequestIdMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
+    // Second, so a refusal is still logged under the request's id, and ahead of
+    // both body parsers: an instance whose `SERVE_API` is off reads no body for
+    // a surface it does not serve. `/api` and `/d` are spelled out beside their
+    // wildcards so the bare prefixes are refused in the same sentence rather
+    // than left to whatever else happens to answer them. The probes are under
+    // neither, which is what keeps them answering under every switch.
+    consumer
+      .apply(RoleGateMiddleware)
+      .forRoutes(
+        { path: 'api/{*path}', method: RequestMethod.ALL },
+        { path: 'api', method: RequestMethod.ALL },
+        { path: 'd/{*path}', method: RequestMethod.ALL },
+        { path: 'd', method: RequestMethod.ALL },
+      )
     // Before the general parser and on one route only: `body-parser` marks a
     // request it has read and every later parser skips a marked one, so this
     // is what gives `POST /import` its own `IMPORT_MAX_BYTES` ceiling while

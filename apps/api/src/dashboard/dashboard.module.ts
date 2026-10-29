@@ -205,10 +205,13 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
       extraProviders: [{ provide: AbstractLoader, useClass: HttpOnlyExpressLoader }],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const dist = config.get().dashboardDist
+        const { dashboardDist: dist, serve } = config.get()
         // An empty array is the "serve nothing" answer: the loader iterates it,
-        // so no middleware and no fallback route are added at all.
-        if (!hasDashboardBuild(dist)) return []
+        // so no middleware and no fallback route are added at all. Both reasons
+        // end here — `SERVE_DASHBOARD=off` (§8) and no build to serve — and
+        // under either a page is a 404 like any other unknown path, even with
+        // a build sitting in `dist`.
+        if (!serve.dashboard || !hasDashboardBuild(dist)) return []
 
         const assets = join(dist, 'assets') + sep
         return [
@@ -242,16 +245,24 @@ export class DashboardModule implements OnModuleInit {
   constructor(private readonly config: ConfigService) {}
 
   /**
-   * Says once, at boot, that this process is serving no dashboard.
+   * Says once, at boot, that this process is serving no dashboard, and why.
    *
    * Not a warning: an API-only deployment is legitimate. But "the dashboard is
    * a 404" and "the front-end build did not run" look identical from outside,
    * and this line — with the directory that was looked in — is what separates
-   * them without a shell in the container.
+   * them without a shell in the container. The switch is named when it is the
+   * reason, so an operator who turned it off is not sent looking for a build.
+   *
+   * No longer "serving the API only": with the role switches (§8) that is not
+   * this module's to say, and the boot line in `main.ts` names what is served.
    */
   onModuleInit() {
-    const dist = this.config.get().dashboardDist
+    const { dashboardDist: dist, serve } = this.config.get()
+    if (!serve.dashboard) {
+      this.logger.log('dashboard.disabled: SERVE_DASHBOARD is off')
+      return
+    }
     if (hasDashboardBuild(dist)) return
-    this.logger.log(`dashboard.disabled: no dashboard build at ${dist}, serving the API only`)
+    this.logger.log(`dashboard.disabled: no dashboard build at ${dist}`)
   }
 }
