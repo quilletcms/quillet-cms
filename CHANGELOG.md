@@ -7,6 +7,10 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-10-29
+
+Connected apps for AI assistants, and a password you can change or set from the Account page.
+
 ### Added
 
 - **Connected apps**, at `/account/connected-apps` on the Account page: the AI assistants —
