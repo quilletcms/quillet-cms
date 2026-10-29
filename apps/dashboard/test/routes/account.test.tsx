@@ -412,7 +412,7 @@ describe('the account sections', () => {
       .getAllByRole('link')
       .map((link) => link.textContent)
 
-  it('are Tokens and Password, in a panel titled Account beside the page', async () => {
+  it('are Tokens, Connected apps and Password, in a panel titled Account beside the page', async () => {
     await renderRoute('/account/tokens')
     const nav = await sections()
     expect(panel()).toContainElement(nav)
@@ -420,10 +420,14 @@ describe('the account sections', () => {
     expect(panel().firstElementChild).toHaveTextContent(/^Account$/)
     // Beside the page, not inside it.
     expect(screen.getByRole('main')).not.toContainElement(panel())
-    expect(names(nav)).toEqual(['Tokens', 'Password'])
+    expect(names(nav)).toEqual(['Tokens', 'Connected apps', 'Password'])
     expect(within(nav).getByRole('link', { name: 'Tokens' })).toHaveAttribute(
       'href',
       '/account/tokens',
+    )
+    expect(within(nav).getByRole('link', { name: 'Connected apps' })).toHaveAttribute(
+      'href',
+      '/account/connected-apps',
     )
     expect(within(nav).getByRole('link', { name: 'Password' })).toHaveAttribute(
       'href',
