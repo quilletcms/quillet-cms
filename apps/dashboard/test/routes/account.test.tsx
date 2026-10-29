@@ -273,11 +273,23 @@ describe('/account/password › changing the password', () => {
     expect(state.password).toBe(PASSWORD)
   })
 
-  it('tells an account with no password so, above the form', async () => {
-    const sentence = 'This account signs in with GitHub or Google and has no password to change.'
+  it('asks for the current password before asking the server', async () => {
+    await renderRoute('/account/password')
+    const { current, next, confirm, submit } = await fields()
+
+    await userEvent.type(next, NEXT)
+    await userEvent.type(confirm, NEXT)
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(current).toHaveAccessibleDescription('Enter your current password.'))
+    expect(state.password).toBe(PASSWORD)
+  })
+
+  it('shows what the server refused above the form', async () => {
+    const sentence = 'The password store is unreachable.'
     server.use(
       http.post('/api/v1/auth/password', () =>
-        HttpResponse.json({ error: 'forbidden', message: sentence }, { status: 403 }),
+        HttpResponse.json({ error: 'internal', message: sentence }, { status: 500 }),
       ),
     )
     await renderRoute('/account/password')
@@ -289,6 +301,70 @@ describe('/account/password › changing the password', () => {
     await userEvent.click(submit)
 
     expect(await screen.findByTestId('form-banner')).toHaveTextContent(sentence)
+  })
+})
+
+/**
+ * An account a GitHub or Google sign-in created has no password (`hasPassword`
+ * is false on `auth/me`), so the row offers to set one — with no current
+ * password to ask for — and from then on is the row that changes it.
+ */
+describe('/account/password › setting a first password', () => {
+  const NEXT = 'a different long passphrase'
+
+  async function fields() {
+    const row = await screen.findByRole('region', { name: 'Set a password' })
+    return {
+      row,
+      next: within(row).getByLabelText('New password'),
+      confirm: within(row).getByLabelText('Confirm new password'),
+      submit: within(row).getByRole('button', { name: 'Set password' }),
+    }
+  }
+
+  it('offers to set one, says why, and asks for no current password', async () => {
+    state.hasPassword = false
+    await renderRoute('/account/password')
+    const { row } = await fields()
+    expect(within(row).getByText(/signs in with GitHub or Google/)).toBeInTheDocument()
+    expect(within(row).getByText(/sign in with your email and password/)).toBeInTheDocument()
+    expect(within(row).queryByLabelText('Current password')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Password' })).toBeNull()
+  })
+
+  it('sets it, says so, and becomes the row that changes it without a reload', async () => {
+    state.hasPassword = false
+    await renderRoute('/account/password')
+    const { row, next, confirm, submit } = await fields()
+
+    await userEvent.type(next, NEXT)
+    await userEvent.type(confirm, NEXT)
+    await userEvent.click(submit)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Your password has been set.')
+    expect(state.password).toBe(NEXT)
+    expect(state.hasPassword).toBe(true)
+    // The session now says the account has a password, so the row asks for
+    // the current one from here on — under the status that says it was set.
+    const changing = await screen.findByRole('region', { name: 'Password' })
+    expect(within(changing).getByLabelText('Current password')).toBeInTheDocument()
+    expect(within(changing).getByRole('button', { name: 'Change password' })).toBeInTheDocument()
+    expect(row).not.toBeInTheDocument()
+  })
+
+  it('catches a short password and a mismatch without asking the server', async () => {
+    state.hasPassword = false
+    await renderRoute('/account/password')
+    const { next, confirm, submit } = await fields()
+
+    await userEvent.type(next, 'short')
+    await userEvent.type(confirm, 'shorter')
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(next).toHaveAccessibleDescription(/Use at least 12 characters\./))
+    expect(confirm).toHaveAccessibleDescription('The two passwords do not match.')
+    expect(state.hasPassword).toBe(false)
+    expect(state.password).toBe(PASSWORD)
   })
 })
 

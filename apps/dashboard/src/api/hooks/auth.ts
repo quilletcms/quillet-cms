@@ -100,17 +100,25 @@ type ChangePasswordBody =
   operations['auth.changePassword']['requestBody']['content']['application/json']
 
 /**
- * Replaces the signed-in person's password, given the current one.
+ * Replaces the signed-in person's password, given the current one — or sets
+ * a first one, with no current password, for an account a GitHub or Google
+ * sign-in created.
  *
- * Nothing in the cache changes because of it: `me` says who is signed in, not
- * how, and the session that made the change stays signed in. A 422 names the
- * field it is about, which the form places; a 403 — an account that signs in
- * with a provider and has no password — is the banner's.
+ * The session that made the change stays signed in. `me` is asked again
+ * afterwards because it says whether the account has a password, and setting
+ * a first one changes that answer: the Account page reads it to offer
+ * changing rather than setting from then on. Not awaited, so the form hears
+ * of the success as soon as the API has answered rather than after the
+ * refetch. A 422 names the field it is about, which the form places.
  */
 export function useChangePassword() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: ChangePasswordBody) => {
       await api.POST('/api/v1/auth/password', { body })
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.me() })
     },
   })
 }

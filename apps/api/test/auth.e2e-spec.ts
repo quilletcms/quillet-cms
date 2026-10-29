@@ -4,7 +4,7 @@ import type { Model } from 'mongoose'
 import request from 'supertest'
 import { User, type UserDocument } from '../src/auth/schemas/user.schema'
 import { JsonLogger } from '../src/common/logging/logger'
-import { NOT_YOUR_PASSWORD, NO_PASSWORD_TO_CHANGE } from '../src/auth/auth.service'
+import { NOT_YOUR_PASSWORD } from '../src/auth/auth.service'
 import { TOKEN_CANNOT_CHANGE_PASSWORD } from '../src/auth/auth.controller'
 import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
@@ -215,6 +215,8 @@ describe('auth', () => {
       email: user.email,
       name: 'Factory',
       via: 'session',
+      // Registered with one, so the Account page offers to change it.
+      hasPassword: true,
     })
 
     // A second call must not collide with the first on the unique email index.
@@ -354,20 +356,75 @@ describe('changing a password', () => {
     expect(Object.keys(res.body.fields)).toEqual(['newPassword'])
   })
 
-  it('tells an account that signs in with a provider that it has no password to change', async () => {
+  it('lets an account that signs in with a provider set a first password, with no current one', async () => {
     const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
     // What a GitHub or Google sign-in leaves behind (design §5.5): a row with
     // no hash at all. The session it is holding is a real one.
     await users().updateOne({ _id: user.id }, { $unset: { passwordHash: 1 } })
+    const before = await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+    expect(before.body.hasPassword).toBe(false)
+
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ newPassword: NEXT })
+      .expect(204)
+
+    // The session is the proof here, as it is for minting a token: from now
+    // on the email and the password are a way in too.
+    await login(user.email, NEXT).expect(200)
+    const after = await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+    expect(after.body.hasPassword).toBe(true)
+  })
+
+  it('ignores a current password an account without one sends anyway', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+    await users().updateOne({ _id: user.id }, { $unset: { passwordHash: 1 } })
+
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: 'whatever was typed here', newPassword: NEXT })
+      .expect(204)
+    await login(user.email, NEXT).expect(200)
+  })
+
+  it('asks for the current password the second time, once there is one', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
+    await users().updateOne({ _id: user.id }, { $unset: { passwordHash: 1 } })
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ newPassword: NEXT })
+      .expect(204)
+
+    const LATER = 'yet another long passphrase'
+    const res = await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ newPassword: LATER })
+      .expect(422)
+    expect(res.body.fields).toEqual({ currentPassword: 'Enter your current password.' })
+    await login(user.email, LATER).expect(401)
+
+    await http()
+      .post('/api/v1/auth/password')
+      .set('Cookie', cookie)
+      .send({ currentPassword: NEXT, newPassword: LATER })
+      .expect(204)
+    await login(user.email, LATER).expect(200)
+  })
+
+  it('still asks an account that has a password for it', async () => {
+    const { cookie, user } = await registerAndLogin(ctx.app, { password: CURRENT })
 
     const res = await http()
       .post('/api/v1/auth/password')
       .set('Cookie', cookie)
-      .send({ currentPassword: CURRENT, newPassword: NEXT })
-      .expect(403)
-    expect(res.body).toEqual({ error: 'forbidden', message: NO_PASSWORD_TO_CHANGE })
-
-    // Still no password: the route did not quietly set a first one.
+      .send({ newPassword: NEXT })
+      .expect(422)
+    expect(res.body.fields).toEqual({ currentPassword: 'Enter your current password.' })
+    await login(user.email, CURRENT).expect(200)
     await login(user.email, NEXT).expect(401)
   })
 

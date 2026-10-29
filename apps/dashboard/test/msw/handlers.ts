@@ -919,7 +919,9 @@ export const handlers: RequestHandler[] = [
     // Always a person on a session: the route answers for an API key too, but
     // there is nowhere in this application to type one — which is also why the
     // token routes can refuse everything that is not a session.
-    return isResponse(me) ? me : HttpResponse.json({ kind: 'user', ...me, via: 'session' })
+    return isResponse(me)
+      ? me
+      : HttpResponse.json({ kind: 'user', ...me, via: 'session', hasPassword: state.hasPassword })
   }),
 
   http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
@@ -978,17 +980,21 @@ export const handlers: RequestHandler[] = [
     if (isResponse(me)) return me
     const body = (await request.json()) as { currentPassword?: string; newPassword?: string }
     const fields: Record<string, string> = {}
-    if (typeof body.currentPassword !== 'string') {
+    // The current password is asked for only once there is one; an account a
+    // provider sign-in created sets its first without, and anything it sends
+    // as a current password is ignored, as the API ignores it.
+    if (state.hasPassword && typeof body.currentPassword !== 'string') {
       fields.currentPassword = 'Enter your current password.'
     }
     if ((body.newPassword ?? '').length < 12) fields.newPassword = 'Use at least 12 characters.'
     if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_CHANGE_PASSWORD)
     // Verified after the shape, as the API does it: a wrong one is a field
     // error under the input, never a 401 for somebody who is signed in.
-    if (body.currentPassword !== state.password) {
+    if (state.hasPassword && body.currentPassword !== state.password) {
       return invalid({ currentPassword: NOT_YOUR_PASSWORD }, COULD_NOT_CHANGE_PASSWORD)
     }
     state.password = body.newPassword ?? state.password
+    state.hasPassword = true
     return new HttpResponse(null, { status: 204 })
   }),
 

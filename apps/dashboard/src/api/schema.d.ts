@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Change your password
-         * @description Verifies the current password and stores the new one, which is held to the same rule as registration. A wrong current password is a 422 on `currentPassword`. Session only: a personal access token or an API key is refused, so a leaked credential cannot make itself permanent. An account that signs in with GitHub or Google and has no password is refused with a 403 that says so. Rate limited per address, like `login`.
+         * @description Verifies the current password and stores the new one, which is held to the same rule as registration. A wrong or missing current password is a 422 on `currentPassword`. An account that signs in with GitHub or Google and has no password yet (`hasPassword` on `auth.me` is false) sets its first one without a current password, and can then sign in with its email as well; a `currentPassword` sent anyway is ignored. Session only: a personal access token or an API key is refused, so a leaked credential cannot make itself permanent. Rate limited per address, like `login`.
          */
         post: operations["auth.changePassword"];
         delete?: never;
@@ -2084,7 +2084,7 @@ export interface components {
             error: "payload_too_large";
             message: string;
         };
-        /** @description A signed-in person, and which credential they arrived with. */
+        /** @description A signed-in person, which credential they arrived with, and whether the account has a password to change. */
         PersonMeView: {
             id: string;
             email: string;
@@ -2093,6 +2093,7 @@ export interface components {
             kind: "user";
             /** @enum {string} */
             via: "session" | "token";
+            hasPassword: boolean;
         };
         /** @description A personal access token, without its secret. */
         PersonalTokenView: {
@@ -3090,13 +3091,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    currentPassword: string;
+                    currentPassword?: string;
                     newPassword: string;
                 };
             };
         };
         responses: {
-            /** @description The password is changed. This session stays signed in. */
+            /** @description The password is changed, or set. This session stays signed in. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -53,9 +53,15 @@ const registerSchema = z.object({
 // cannot drift apart. Not the same password again: a change that changes
 // nothing is almost always a slip in the form, and saying so is cheaper than
 // letting somebody believe they rotated it.
+/**
+ * `currentPassword` is optional in shape only: the service asks for it
+ * whenever the account has a password, and the 422 that answers a missing one
+ * says the same as a wrong one's field. It is absent for good reason only on
+ * an account a provider sign-in created, which has none to give.
+ */
 const changePasswordSchema = z
   .object({
-    currentPassword: z.string('Enter your current password.'),
+    currentPassword: z.string('Enter your current password.').optional(),
     newPassword: passwordRule,
   })
   .refine((body) => body.newPassword !== body.currentPassword, {
@@ -225,14 +231,16 @@ export class AuthController {
     summary: 'Change your password',
     description:
       'Verifies the current password and stores the new one, which is held to the same rule ' +
-      'as registration. A wrong current password is a 422 on `currentPassword`. Session only: ' +
-      'a personal access token or an API key is refused, so a leaked credential cannot make ' +
-      'itself permanent. An account that signs in with GitHub or Google and has no password ' +
-      'is refused with a 403 that says so. Rate limited per address, like `login`.',
+      'as registration. A wrong or missing current password is a 422 on `currentPassword`. ' +
+      'An account that signs in with GitHub or Google and has no password yet (`hasPassword` ' +
+      'on `auth.me` is false) sets its first one without a current password, and can then ' +
+      'sign in with its email as well; a `currentPassword` sent anyway is ignored. Session ' +
+      'only: a personal access token or an API key is refused, so a leaked credential cannot ' +
+      'make itself permanent. Rate limited per address, like `login`.',
     auth: [SESSION_AUTH],
     body: changePasswordSchema,
     status: 204,
-    responseDescription: 'The password is changed. This session stays signed in.',
+    responseDescription: 'The password is changed, or set. This session stays signed in.',
     errors: ['forbidden', 'validation', 'rateLimited', 'unavailable'],
   })
   async changePassword(@Req() req: Request, @Body() body: unknown): Promise<void> {

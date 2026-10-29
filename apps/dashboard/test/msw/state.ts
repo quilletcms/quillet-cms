@@ -118,6 +118,13 @@ export type HandlerState = {
    * that a refused one did not.
    */
   password: string
+  /**
+   * Whether the signed-in account has a password at all — what `auth/me`
+   * reports as `hasPassword`. False is an account a GitHub or Google sign-in
+   * created, which `POST /auth/password` lets set a first one without a
+   * current one, and which then has one.
+   */
+  hasPassword: boolean
   /** What `GET /auth/options` says the sign-in page may offer. */
   authOptions: AuthOptionsView
   /** What `GET /about` says is running. */
@@ -551,6 +558,7 @@ function seed(): HandlerState {
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
     accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
     password: 'correct horse battery',
+    hasPassword: true,
     // The plainest instance there is: password sign-up open, no provider
     // configured — so every provider test has to arrange the thing it is about.
     authOptions: { registration: 'open', github: false, google: false },

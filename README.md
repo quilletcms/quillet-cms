@@ -2502,9 +2502,10 @@ provider sends the browser back to `BASE_URL`, so set
 **Linking.** A person who already has a password account and signs in with a
 provider whose verified email matches is signed in as that account, which is
 then linked; the password keeps working. An account made by a provider has no
-password, and a password attempt against it gets the same 401 as any wrong
-password. Each of the four provider routes carries its own per-address budget,
-like `login` and `register`.
+password until it sets one under **Password** on the Account page, and until
+then a password attempt against it gets the same 401 as any wrong password.
+Each of the four provider routes carries its own per-address budget, like
+`login` and `register`.
 
 ## Personal access tokens
 

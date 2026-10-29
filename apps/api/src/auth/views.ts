@@ -20,6 +20,12 @@ export type PersonMeView = {
   name: string
   /** Which credential this request arrived with. */
   via: 'session' | 'token'
+  /**
+   * Whether the account has a password at all. An account a GitHub or Google
+   * sign-in created has none until one is set from the Account page, which
+   * reads this to offer setting one rather than changing it.
+   */
+  hasPassword: boolean
 }
 
 /**

@@ -17,6 +17,7 @@ describe('api', () => {
           email: 'igor@example.com',
           name: 'Igor',
           via: 'session',
+          hasPassword: true,
         }),
       ),
     )
