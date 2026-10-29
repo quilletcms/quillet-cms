@@ -14,6 +14,9 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppAccountIndexRouteImport } from './routes/_app/account/index'
+import { Route as AppAccountPasswordRouteImport } from './routes/_app/account/password'
+import { Route as AppAccountTokensRouteImport } from './routes/_app/account/tokens'
 import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects.new'
 import { Route as AppPProjectIndexRouteImport } from './routes/_app/p.$project/index'
@@ -57,6 +60,21 @@ const AppAccountRoute = AppAccountRouteImport.update({
   id: '/account',
   path: '/account',
   getParentRoute: () => AppRoute,
+} as any)
+const AppAccountIndexRoute = AppAccountIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppAccountRoute,
+} as any)
+const AppAccountPasswordRoute = AppAccountPasswordRouteImport.update({
+  id: '/password',
+  path: '/password',
+  getParentRoute: () => AppAccountRoute,
+} as any)
+const AppAccountTokensRoute = AppAccountTokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => AppAccountRoute,
 } as any)
 const AppPProjectRoute = AppPProjectRouteImport.update({
   id: '/p/$project',
@@ -165,9 +183,12 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/account': typeof AppAccountRoute
+  '/account': typeof AppAccountRouteWithChildren
+  '/account/password': typeof AppAccountPasswordRoute
+  '/account/tokens': typeof AppAccountTokensRoute
   '/p/$project': typeof AppPProjectRouteWithChildren
   '/projects/new': typeof AppProjectsNewRoute
+  '/account/': typeof AppAccountIndexRoute
   '/p/$project/components': typeof AppPProjectComponentsRouteWithChildren
   '/p/$project/content': typeof AppPProjectContentRouteWithChildren
   '/p/$project/media': typeof AppPProjectMediaRoute
@@ -189,9 +210,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
+  '/account/password': typeof AppAccountPasswordRoute
+  '/account/tokens': typeof AppAccountTokensRoute
   '/projects/new': typeof AppProjectsNewRoute
+  '/account': typeof AppAccountIndexRoute
   '/p/$project/media': typeof AppPProjectMediaRoute
   '/p/$project/promote': typeof AppPProjectPromoteRoute
   '/p/$project/schemas': typeof AppPProjectSchemasRoute
@@ -212,10 +235,13 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/_app/account': typeof AppAccountRoute
+  '/_app/account': typeof AppAccountRouteWithChildren
   '/_app/': typeof AppIndexRoute
+  '/_app/account/password': typeof AppAccountPasswordRoute
+  '/_app/account/tokens': typeof AppAccountTokensRoute
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
   '/_app/projects/new': typeof AppProjectsNewRoute
+  '/_app/account/': typeof AppAccountIndexRoute
   '/_app/p/$project/components': typeof AppPProjectComponentsRouteWithChildren
   '/_app/p/$project/content': typeof AppPProjectContentRouteWithChildren
   '/_app/p/$project/media': typeof AppPProjectMediaRoute
@@ -241,8 +267,11 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/account'
+    | '/account/password'
+    | '/account/tokens'
     | '/p/$project'
     | '/projects/new'
+    | '/account/'
     | '/p/$project/components'
     | '/p/$project/content'
     | '/p/$project/media'
@@ -264,9 +293,11 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/register'
-    | '/account'
     | '/'
+    | '/account/password'
+    | '/account/tokens'
     | '/projects/new'
+    | '/account'
     | '/p/$project/media'
     | '/p/$project/promote'
     | '/p/$project/schemas'
@@ -288,8 +319,11 @@ export interface FileRouteTypes {
     | '/register'
     | '/_app/account'
     | '/_app/'
+    | '/_app/account/password'
+    | '/_app/account/tokens'
     | '/_app/p/$project'
     | '/_app/projects/new'
+    | '/_app/account/'
     | '/_app/p/$project/components'
     | '/_app/p/$project/content'
     | '/_app/p/$project/media'
@@ -351,6 +385,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/account'
       preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/account/': {
+      id: '/_app/account/'
+      path: '/'
+      fullPath: '/account/'
+      preLoaderRoute: typeof AppAccountIndexRouteImport
+      parentRoute: typeof AppAccountRoute
+    }
+    '/_app/account/password': {
+      id: '/_app/account/password'
+      path: '/password'
+      fullPath: '/account/password'
+      preLoaderRoute: typeof AppAccountPasswordRouteImport
+      parentRoute: typeof AppAccountRoute
+    }
+    '/_app/account/tokens': {
+      id: '/_app/account/tokens'
+      path: '/tokens'
+      fullPath: '/account/tokens'
+      preLoaderRoute: typeof AppAccountTokensRouteImport
+      parentRoute: typeof AppAccountRoute
     }
     '/_app/p/$project': {
       id: '/_app/p/$project'
@@ -488,6 +543,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppAccountRouteChildren {
+  AppAccountPasswordRoute: typeof AppAccountPasswordRoute
+  AppAccountTokensRoute: typeof AppAccountTokensRoute
+  AppAccountIndexRoute: typeof AppAccountIndexRoute
+}
+
+const AppAccountRouteChildren: AppAccountRouteChildren = {
+  AppAccountPasswordRoute: AppAccountPasswordRoute,
+  AppAccountTokensRoute: AppAccountTokensRoute,
+  AppAccountIndexRoute: AppAccountIndexRoute,
+}
+
+const AppAccountRouteWithChildren = AppAccountRoute._addFileChildren(
+  AppAccountRouteChildren,
+)
+
 interface AppPProjectComponentsRouteChildren {
   AppPProjectComponentsNameRoute: typeof AppPProjectComponentsNameRoute
   AppPProjectComponentsNewRoute: typeof AppPProjectComponentsNewRoute
@@ -562,14 +633,14 @@ const AppPProjectRouteWithChildren = AppPProjectRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
-  AppAccountRoute: typeof AppAccountRoute
+  AppAccountRoute: typeof AppAccountRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
   AppPProjectRoute: typeof AppPProjectRouteWithChildren
   AppProjectsNewRoute: typeof AppProjectsNewRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppAccountRoute: AppAccountRoute,
+  AppAccountRoute: AppAccountRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
   AppPProjectRoute: AppPProjectRouteWithChildren,
   AppProjectsNewRoute: AppProjectsNewRoute,

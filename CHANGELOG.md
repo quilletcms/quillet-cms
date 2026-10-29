@@ -16,6 +16,10 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   that signs in with GitHub or Google and has no password is refused with a sentence saying
   so: a password set from the dashboard would be a way in that the provider's allowlist
   never checks again.
+- The Account page is in sections, listed in a panel beside it the way a project's settings
+  are: **Tokens** at `/account/tokens` and **Password** at `/account/password`, with
+  `/account` landing on Tokens so every existing link still works. In a narrow window the
+  panel folds behind **Show Account**.
 
 ## [1.1.1] - 2026-10-25
 

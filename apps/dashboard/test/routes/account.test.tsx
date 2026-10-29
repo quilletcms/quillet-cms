@@ -7,6 +7,7 @@ import { PASSWORD } from '../msw/handlers'
 import { server } from '../msw/server'
 import { fx, NOW } from '../msw/fixtures'
 import { state } from '../msw/state'
+import { windowWidth } from '../window-width'
 import { copy } from '@/lib/copy'
 
 /**
@@ -20,9 +21,9 @@ function stubClipboard() {
   return writeText
 }
 
-describe('/account', () => {
+describe('/account/tokens', () => {
   it('names the page and who is signed in, under the shared header', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     expect(screen.getByRole('heading', { level: 1, name: copy.account })).toBeInTheDocument()
     expect(screen.getByText(`Signed in as ${fx.user.email}.`)).toBeInTheDocument()
     const header = within(screen.getByRole('banner'))
@@ -32,14 +33,14 @@ describe('/account', () => {
   })
 
   it('signs out from the account menu', async () => {
-    const { router } = await renderRoute('/account')
+    const { router } = await renderRoute('/account/tokens')
     await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
   })
 
   it('lists the tokens, and says what one can do before any is minted', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
 
     const row = await screen.findByRole('row', { name: /laptop/ })
     expect(within(row).getByText(fx.tokenView.tokenId)).toBeInTheDocument()
@@ -57,7 +58,7 @@ describe('/account', () => {
 
   it('shows the empty state when there are none, and mints from it', async () => {
     state.tokens = []
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     expect(await screen.findByRole('heading', { name: 'No tokens yet' })).toBeInTheDocument()
     // The one New token, in the middle of the empty card.
     expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(1)
@@ -83,7 +84,7 @@ describe('/account', () => {
   // window's, and the name cell carries the two that say whether a token is
   // alive, on one muted line.
   it('stacks a token row on a phone', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     const table = await screen.findByRole('table', { name: 'Personal access tokens' })
     const [row] = within(table).getAllByRole('row').slice(1)
     const [name, created, lastUsed, expires, actions] = within(row).getAllByRole('cell')
@@ -104,7 +105,7 @@ describe('/account', () => {
 
   it('mints a token and shows the secret once, with the sentence and a copy button', async () => {
     const writeText = stubClipboard()
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
 
     const dialog = screen.getByRole('dialog')
@@ -123,7 +124,7 @@ describe('/account', () => {
   })
 
   it('will not let the secret go until it has been acknowledged', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
     await userEvent.type(screen.getByLabelText('Name'), 'laptop')
     await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
@@ -146,7 +147,7 @@ describe('/account', () => {
   })
 
   it('will not mint a nameless token, without asking the server', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
     await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
 
@@ -157,7 +158,7 @@ describe('/account', () => {
   })
 
   it('revokes a token after confirming which one, and keeps the row', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     await userEvent.click(await screen.findByRole('button', { name: 'Revoke laptop' }))
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveTextContent('laptop')
@@ -180,7 +181,7 @@ describe('/account', () => {
         ),
       ),
     )
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     await userEvent.click(await screen.findByRole('button', { name: 'Revoke laptop' }))
     await userEvent.click(screen.getByRole('button', { name: 'Revoke token' }))
 
@@ -197,13 +198,13 @@ describe('/account', () => {
         ),
       ),
     )
-    await renderRoute('/account')
+    await renderRoute('/account/tokens')
     expect(await screen.findByRole('alert')).toHaveTextContent('The token store is unreachable.')
     expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
   })
 })
 
-describe('/account › changing the password', () => {
+describe('/account/password › changing the password', () => {
   const NEXT = 'a different long passphrase'
 
   /** The three fields, found inside the row so a token's inputs cannot be mistaken for them. */
@@ -219,7 +220,7 @@ describe('/account › changing the password', () => {
   }
 
   it('changes it, says so, and clears the form', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/password')
     const { row, current, next, confirm, submit } = await fields()
 
     await userEvent.type(current, PASSWORD)
@@ -241,7 +242,7 @@ describe('/account › changing the password', () => {
   })
 
   it('puts a wrong current password under the field it was typed into', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/password')
     const { current, next, confirm, submit } = await fields()
 
     await userEvent.type(current, 'not the one, but long enough')
@@ -259,7 +260,7 @@ describe('/account › changing the password', () => {
   })
 
   it('catches a confirmation that does not match, and a short password, without asking the server', async () => {
-    await renderRoute('/account')
+    await renderRoute('/account/password')
     const { current, next, confirm, submit } = await fields()
 
     await userEvent.type(current, PASSWORD)
@@ -279,7 +280,7 @@ describe('/account › changing the password', () => {
         HttpResponse.json({ error: 'forbidden', message: sentence }, { status: 403 }),
       ),
     )
-    await renderRoute('/account')
+    await renderRoute('/account/password')
     const { current, next, confirm, submit } = await fields()
 
     await userEvent.type(current, PASSWORD)
@@ -318,5 +319,109 @@ describe('finding the Account page', () => {
     await renderRoute('/p/acme/settings/keys')
     // In the page header's explanation, after the sentence saying what a key is.
     expect(await screen.findByText(copy.tokensAreForPeople, { exact: false })).toBeInTheDocument()
+  })
+})
+
+/**
+ * The sections of the Account page, in a panel beside it the way a project's
+ * settings sections are (dashboard redesign §3.3, §5.7): one entry per
+ * section, each at its own address, so more can be added without the page
+ * growing into one long scroll.
+ */
+describe('the account sections', () => {
+  const panel = () => screen.getByRole('complementary', { name: 'Account' })
+  const sections = () => screen.findByRole('navigation', { name: 'Account sections' })
+  const names = (nav: HTMLElement) =>
+    within(nav)
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+
+  it('are Tokens and Password, in a panel titled Account beside the page', async () => {
+    await renderRoute('/account/tokens')
+    const nav = await sections()
+    expect(panel()).toContainElement(nav)
+    // The title row is the first thing in the panel, above the list.
+    expect(panel().firstElementChild).toHaveTextContent(/^Account$/)
+    // Beside the page, not inside it.
+    expect(screen.getByRole('main')).not.toContainElement(panel())
+    expect(names(nav)).toEqual(['Tokens', 'Password'])
+    expect(within(nav).getByRole('link', { name: 'Tokens' })).toHaveAttribute(
+      'href',
+      '/account/tokens',
+    )
+    expect(within(nav).getByRole('link', { name: 'Password' })).toHaveAttribute(
+      'href',
+      '/account/password',
+    )
+  })
+
+  it('start at Tokens from /account, which the account menu still links to', async () => {
+    const { router } = await renderRoute('/account')
+    expect(router.state.location.pathname).toBe('/account/tokens')
+    expect(
+      await screen.findByRole('region', { name: 'Personal access tokens' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Password' })).toBeNull()
+  })
+
+  it('mark the one being looked at, and only that one', async () => {
+    await renderRoute('/account/password')
+    const nav = await sections()
+    const current = within(nav)
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page')
+    expect(current.map((link) => link.textContent)).toEqual(['Password'])
+    expect(screen.getByRole('region', { name: 'Password' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Personal access tokens' })).toBeNull()
+  })
+
+  it('share the page header, which says who is signed in on every one', async () => {
+    await renderRoute('/account/password')
+    expect(screen.getByRole('heading', { level: 1, name: copy.account })).toBeInTheDocument()
+    expect(screen.getByText(`Signed in as ${fx.user.email}.`)).toBeInTheDocument()
+  })
+
+  it('lead from one to the other', async () => {
+    const { router } = await renderRoute('/account/tokens')
+    await userEvent.click(within(await sections()).getByRole('link', { name: 'Password' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account/password'))
+    expect(await screen.findByRole('region', { name: 'Password' })).toBeInTheDocument()
+  })
+
+  // Below 1024 px (dashboard redesign §3.6): the panel folds behind a button
+  // and opens as a sheet, which closes once a section has been chosen.
+  it('fold behind "Show Account" in a narrow window, and close on the way to another section', async () => {
+    windowWidth(800)
+    const { router } = await renderRoute('/account/tokens')
+    const show = await screen.findByRole('button', { name: 'Show Account' })
+    expect(screen.queryByRole('complementary', { name: 'Account' })).toBeNull()
+
+    await userEvent.click(show)
+    const sheet = await screen.findByRole('dialog', { name: 'Account' })
+    const nav = within(sheet).getByRole('navigation', { name: 'Account sections' })
+    await userEvent.click(within(nav).getByRole('link', { name: 'Password' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account/password'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Account' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  // On a phone the list takes no width from the page at all: it is in the
+  // sheet, and the row under the header stacks its explanation over the card
+  // (`SettingsRow`), which is the full width of the page less its gutters.
+  it('leave a phone the whole width for the Password form', async () => {
+    windowWidth(375)
+    await renderRoute('/account/password')
+    await screen.findByRole('button', { name: 'Show Account' })
+    expect(screen.queryByRole('complementary', { name: 'Account' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Account sections' })).toBeNull()
+
+    const row = screen.getByRole('region', { name: 'Password' })
+    expect(row).toHaveClass('grid-cols-1', 'md:grid-cols-[220px_minmax(0,1fr)]')
+    expect(screen.getByRole('main')).toHaveClass('px-4', 'sm:p-8')
+    for (const label of ['Current password', 'New password', 'Confirm new password']) {
+      expect(within(row).getByLabelText(label)).toBeInTheDocument()
+    }
+    expect(within(row).getByRole('button', { name: 'Change password' })).toBeInTheDocument()
   })
 })
