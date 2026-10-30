@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the image and proves it boots and serves all three surfaces against
-# the compose services. Local only: not part of `npm test`.
+# Builds the image and proves it boots and serves every surface — the APIs, the
+# dashboard and, switched on here, the MCP endpoint — against the compose
+# services. Local only: not part of `npm test`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,7 +12,7 @@ cd "$(dirname "$0")/.."
 # step after it silently stopped running for weeks. A count is the one guard
 # that cannot be satisfied by not asserting.
 CHECKS=0
-EXPECTED_CHECKS=12
+EXPECTED_CHECKS=15
 ok() { CHECKS=$((CHECKS + 1)); }
 
 TAG=${TAG:-quillet:local}
@@ -35,7 +36,7 @@ docker run -d --name "$NAME" -p "$PORT:3000" ${SMOKE_NETWORK:+--network "$SMOKE_
   -e SESSION_SECRET=image-smoke-not-a-secret-at-least-32-characters \
   -e WEBHOOK_SECRET_KEY="$(head -c 32 /dev/zero | base64)" \
   -e BASE_URL="http://localhost:$PORT" -e LOG_LEVEL=warn -e AUTH_RATE_LIMIT=1000 \
-  -e ASSET_DISK_ROOT=/tmp/quillet-assets \
+  -e ASSET_DISK_ROOT=/tmp/quillet-assets -e SERVE_MCP=on \
   "$TAG" >/dev/null
 # Always remove the container; show what it logged only when something failed,
 # so a green run says one line and a red one says why.
@@ -96,6 +97,14 @@ ASSET_ID=$(printf '%s' "$ASSET" | sed -n 's/.*"id":"\([a-z2-7]\{26\}\)".*/\1/p')
 [ -n "$ASSET_ID" ] || { echo "upload failed: $ASSET"; exit 1; }; ok
 curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID?w=320&f=webp" | grep -qi '^content-type: image/webp' || { echo "variant not webp"; exit 1; }; ok
 curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "bytes not immutable"; exit 1; }; ok
+# The MCP endpoint, which is off unless switched on and is on in this run. Both
+# discovery documents answer, and `/mcp` without a token is the 401 whose
+# challenge sends a client to the first of them — the step every client takes
+# before it ever reaches the SDK, which is why a bare POST is enough here.
+curl -sf "http://localhost:$PORT/.well-known/oauth-protected-resource/mcp" | grep -q '"resource"' || { echo "protected-resource metadata missing"; exit 1; }; ok
+curl -sf "http://localhost:$PORT/.well-known/oauth-authorization-server" | grep -q '"authorization_endpoint"' || { echo "authorization-server metadata missing"; exit 1; }; ok
+MCP_401=$(curl -si -X POST "http://localhost:$PORT/mcp")
+printf '%s' "$MCP_401" | head -1 | grep -q ' 401' && printf '%s' "$MCP_401" | grep -i '^www-authenticate:' | grep -q 'resource_metadata' || { echo "/mcp did not challenge"; exit 1; }; ok
 # It runs as node, not root.
 [ "$(docker exec "$NAME" id -u)" = "1000" ]; ok
 [ "$CHECKS" -eq "$EXPECTED_CHECKS" ] || {

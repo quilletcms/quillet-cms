@@ -11,6 +11,9 @@ const valid = {
   WEBHOOK_SECRET_KEY: Buffer.alloc(32, 1).toString('base64'),
 }
 
+/** `valid` with a few variables changed, for the cases that only care about those. */
+const parse = (env: Record<string, string>) => parseConfig({ ...valid, ...env })
+
 describe('parseConfig', () => {
   it('accepts a complete environment', () => {
     expect(parseConfig(valid).port).toBe(3000)
@@ -369,5 +372,85 @@ describe('parseConfig', () => {
       /WEBHOOK_ALLOW_HTTP/,
     )
     expect(() => parseConfig({ ...valid, WEBHOOK_TIMEOUT_MS: '0' })).toThrow(/WEBHOOK_TIMEOUT_MS/)
+  })
+
+  it('serves the api and the dashboard by default, and mcp only when asked', () => {
+    expect(parse({}).serve).toEqual({ api: true, dashboard: true, mcp: false })
+    expect(parse({ SERVE_MCP: 'on', SERVE_DASHBOARD: 'off' }).serve).toEqual({
+      api: true,
+      dashboard: false,
+      mcp: true,
+    })
+  })
+
+  it('refuses an instance with nothing to serve', () => {
+    expect(() => parse({ SERVE_API: 'off', SERVE_DASHBOARD: 'off' })).toThrow(
+      /SERVE_API, SERVE_DASHBOARD and SERVE_MCP are all off/,
+    )
+  })
+
+  it('derives the mcp issuer from BASE_URL and reads the resource list', () => {
+    expect(parse({}).mcp).toEqual({
+      issuerUrl: 'http://localhost:3000',
+      resourceUrls: [],
+      rateLimit: 300,
+      rateLimitWindowMs: 60000,
+    })
+    expect(
+      parse({
+        MCP_ISSUER_URL: 'https://cms.example.com',
+        MCP_RESOURCE_URLS: 'https://mcp.example.com/mcp, https://mcp2.example.com/mcp',
+      }).mcp.resourceUrls,
+    ).toEqual(['https://mcp.example.com/mcp', 'https://mcp2.example.com/mcp'])
+  })
+
+  it('refuses a resource url that is not an /mcp endpoint', () => {
+    expect(() => parse({ MCP_RESOURCE_URLS: 'https://mcp.example.com/' })).toThrow(
+      /MCP_RESOURCE_URLS/,
+    )
+  })
+
+  /**
+   * The template carries a value for every variable, so blank has to be a way
+   * back to the default — the rule `ASSET_SIGNING_SECRET` follows.
+   */
+  it('names an explicit issuer, treats a blank one as BASE_URL, and refuses a non-url', () => {
+    expect(parse({ MCP_ISSUER_URL: 'https://cms.example.com' }).mcp.issuerUrl).toBe(
+      'https://cms.example.com',
+    )
+    expect(parse({ MCP_ISSUER_URL: '' }).mcp.issuerUrl).toBe('http://localhost:3000')
+    expect(() => parse({ MCP_ISSUER_URL: 'cms' })).toThrow(/MCP_ISSUER_URL/)
+  })
+
+  /**
+   * The issuer is an origin (RFC 8414 allows a path, but this one is where the
+   * dashboard's `/oauth/authorize` and the API's `/api/v1/oauth/*` live, and
+   * both hang off the root). A path, query or fragment would be appended to as
+   * if it were not there, and the sign-in would go somewhere that is not it.
+   */
+  it('holds the issuer to a bare origin', () => {
+    for (const issuer of [
+      'https://cms.example.com/quillet',
+      'https://cms.example.com/?x=1',
+      'https://cms.example.com/#top',
+      'https://cms.example.com?x=1',
+      'https://user:secret@cms.example.com',
+      'ftp://cms.example.com',
+    ])
+      expect(() => parse({ MCP_ISSUER_URL: issuer })).toThrow(/MCP_ISSUER_URL.*(origin|https?)/s)
+    expect(parse({ MCP_ISSUER_URL: 'https://cms.example.com/' }).mcp.issuerUrl).toBe(
+      'https://cms.example.com/',
+    )
+    expect(parse({ MCP_ISSUER_URL: 'http://localhost:3000' }).mcp.issuerUrl).toBe(
+      'http://localhost:3000',
+    )
+  })
+
+  it('holds every resource url to http(s) and the exact path /mcp', () => {
+    for (const entry of ['https://mcp.example.com/mcp/', 'ftp://mcp.example.com/mcp', 'mcp'])
+      expect(() => parse({ MCP_RESOURCE_URLS: `https://ok.example.com/mcp,${entry}` })).toThrow(
+        /MCP_RESOURCE_URLS/,
+      )
+    expect(parse({ MCP_RESOURCE_URLS: ' , ' }).mcp.resourceUrls).toEqual([])
   })
 })

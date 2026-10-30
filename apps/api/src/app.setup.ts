@@ -36,6 +36,50 @@ const DELIVERY_CORS: cors.CorsOptions = {
 }
 
 /**
+ * The paths an MCP client calls from a browser (design §6.1): the endpoint
+ * itself, both discovery documents, and the three authorization-server routes
+ * that take no cookie.
+ *
+ * Named one by one rather than as `/api/v1/oauth`: the approval routes under
+ * that prefix (`/authorize`) are session routes, and an allowed origin there
+ * would let any page approve an app on behalf of whoever is signed in. The
+ * rest authenticate with nothing the browser attaches by itself — a bearer the
+ * client sets, a PKCE verifier, a client id — so a wildcard gives away nothing,
+ * and browser-hosted clients (MCP Inspector, web IDEs) cannot work without it.
+ */
+const MCP_CORS_PATHS = [
+  '/mcp',
+  '/.well-known',
+  '/api/v1/oauth/register',
+  '/api/v1/oauth/token',
+  '/api/v1/oauth/revoke',
+]
+
+/** What a browser-hosted MCP client needs on those paths. */
+const MCP_CORS: cors.CorsOptions = {
+  origin: '*',
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  // `Mcp-Protocol-Version` and `Mcp-Session-Id` are the transport's own; the
+  // server is stateless and never issues a session id, but a client that sends
+  // one must not have its preflight refused for it.
+  allowedHeaders: [
+    'Authorization',
+    'Content-Type',
+    'Mcp-Protocol-Version',
+    'Mcp-Session-Id',
+    'Accept',
+  ],
+  // `WWW-Authenticate` is how a client finds the sign-in from a 401 (§5.1), and
+  // a cross-origin client cannot read it unless it is exposed. `Retry-After`
+  // likewise: it is what a 429 from the MCP or auth budget says to wait, and a
+  // client that cannot read it can only guess, or retry at once.
+  exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'X-Request-Id', 'Retry-After'],
+  // No cookies, as on delivery: nothing on these paths reads one.
+  credentials: false,
+  maxAge: 600,
+}
+
+/**
  * Everything the running process and the test harness must both apply.
  *
  * It exists so the two can never drift: a middleware added to `main.ts` alone
@@ -72,6 +116,9 @@ export function configureApp(app: INestApplication): void {
   // same-origin, and an allowed origin there would be an invitation for any
   // page on the internet to act as whoever is signed in.
   app.use(DELIVERY_PREFIX, cors(DELIVERY_CORS))
+  // The same argument for the MCP surface and the cookie-less half of the
+  // authorization server, path by path; see `MCP_CORS_PATHS`.
+  app.use(MCP_CORS_PATHS, cors(MCP_CORS))
 
   // A hop count, never `true`: `true` trusts the whole `X-Forwarded-For` chain,
   // so any caller could prepend an address of its choosing and get a fresh rate

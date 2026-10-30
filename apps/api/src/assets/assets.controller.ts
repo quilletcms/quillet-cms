@@ -169,6 +169,7 @@ export class AssetsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'assets.list',
+    connectedApp: true,
     summary: 'List a project’s files',
     description:
       'Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or ' +
@@ -191,6 +192,7 @@ export class AssetsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'assets.get',
+    connectedApp: true,
     summary: 'Read one file’s metadata',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'id'],
@@ -258,6 +260,7 @@ export class AssetsController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'assets.references',
+    connectedApp: true,
     summary: 'List the documents that use a file',
     description:
       'Every live document in every environment whose current version points at the asset, once ' +

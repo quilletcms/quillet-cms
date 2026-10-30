@@ -13,6 +13,7 @@ import {
   singletonNameOf,
   SINGLETONS_PREFIX,
   webhookId,
+  type ApproveBody,
   type AssetPage,
   type AssetReferences,
   type AssetView,
@@ -72,15 +73,19 @@ const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_TOKEN = 'No such token.'
-/** The apps a token can be minted for, as the API's `TOKEN_APPS` lists them. */
-const TOKEN_APPS: NonNullable<PersonalTokenView['app']>[] = [
-  'claude-desktop',
-  'claude-code',
-  'chatgpt',
-  'other',
+/** The scopes a token can be limited to, as the API's `SCOPES` lists them. */
+const TOKEN_SCOPES: NonNullable<PersonalTokenView['scopes']> = [
+  'content:read',
+  'content:write',
+  'content:publish',
+  'assets:private',
 ]
 const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
 const COULD_NOT_CHANGE_PASSWORD = 'Could not change the password.'
+/** The API's heading over a refused authorization request; the fields say what was wrong. */
+const REQUEST_REFUSED = 'This sign-in request cannot be approved.'
+/** The scopes an approval page offers, in the one order the API keeps them in. */
+const USER_SCOPES = ['read', 'write', 'publish'] as const
 const NOT_YOUR_PASSWORD = 'That is not your current password.'
 /** Far enough ahead to read as a live token, and fixed so a test can name it. */
 const EXPIRES = '2026-12-09T00:00:00.000Z'
@@ -1005,6 +1010,38 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  // ── the authorization server's approval page ─────────────────────────────
+  // Session only, as both real routes are. What the request is checked
+  // against — the registered client, the exact redirect URI, PKCE — is the
+  // API's to test; here a test states the outcome with
+  // `state.oauthRequestProblem`, and both routes answer it as the 422 the API
+  // would.
+  http.get('/api/v1/oauth/authorize', ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    if (state.oauthRequestProblem) return invalid(state.oauthRequestProblem, REQUEST_REFUSED)
+    // The scopes to pre-tick are the ones `scope` names that Quillet knows,
+    // and read alone when that leaves nothing — the API's `parseScopeParam`.
+    const asked = (new URL(request.url).searchParams.get('scope') ?? '').split(/\s+/)
+    const scopes = USER_SCOPES.filter((scope) => asked.includes(scope))
+    return HttpResponse.json({
+      ...fx.authorizeRequest,
+      scopes: scopes.length > 0 ? scopes : ['read'],
+    })
+  }),
+
+  http.post('/api/v1/oauth/authorize', async ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    if (state.oauthRequestProblem) return invalid(state.oauthRequestProblem, REQUEST_REFUSED)
+    const body = (await request.json()) as ApproveBody
+    if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
+      return invalid({ scopes: 'Tick at least one scope.' }, REQUEST_REFUSED)
+    }
+    state.oauthApprovals.push(body)
+    return HttpResponse.json({ redirectTo: fx.redirectTo })
+  }),
+
   // ── personal access tokens ────────────────────────────────────────────────
   http.get('/api/v1/auth/tokens', () => {
     const me = session()
@@ -1017,19 +1054,43 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as {
       name?: string
       expiresIn?: string | null
-      app?: PersonalTokenView['app']
+      app?: string | null
+      scopes?: string[] | null
     }
     if (!body.name?.trim()) return invalid({ name: 'Enter a name.' }, COULD_NOT_CREATE_TOKEN)
-    // The closed set the API offers; anything else is refused under the field.
-    if (body.app && !TOKEN_APPS.includes(body.app)) {
-      return invalid({ app: `Choose one of: ${TOKEN_APPS.join(', ')}.` }, COULD_NOT_CREATE_TOKEN)
+    // Free text, as the API takes it, up to the same 64 characters.
+    if (body.app != null && body.app.trim().length > 64) {
+      return invalid({ app: 'Use at most 64 characters.' }, COULD_NOT_CREATE_TOKEN)
+    }
+    // The API's rules for a scope list, refused under the one field as it does:
+    // known scopes only, at least one, each once.
+    const scopes = body.scopes ?? null
+    if (scopes !== null) {
+      const known = (scope: string): scope is (typeof TOKEN_SCOPES)[number] =>
+        (TOKEN_SCOPES as string[]).includes(scope)
+      if (!scopes.every(known)) {
+        return invalid(
+          { scopes: `Choose from: ${TOKEN_SCOPES.join(', ')}.` },
+          COULD_NOT_CREATE_TOKEN,
+        )
+      }
+      if (scopes.length === 0) {
+        return invalid(
+          { scopes: `Choose at least one of: ${TOKEN_SCOPES.join(', ')}.` },
+          COULD_NOT_CREATE_TOKEN,
+        )
+      }
+      if (new Set(scopes).size !== scopes.length) {
+        return invalid({ scopes: 'Name each scope once.' }, COULD_NOT_CREATE_TOKEN)
+      }
     }
 
     const minted: MintedPersonalTokenView = {
       ...fx.mintedToken,
       id: `t${state.tokens.length + 1}`,
       name: body.name,
-      app: body.app ?? null,
+      app: body.app?.trim() ?? null,
+      scopes: scopes as PersonalTokenView['scopes'],
       // The API computes the instant from the choice; the double only has to
       // answer something that is a date when one was asked for, so that the
       // Expires column has both cases to draw.

@@ -178,6 +178,15 @@ WEBHOOK_RATE_LIMIT: {{ .Values.config.webhookRateLimit | quote }}
 WEBHOOK_WORKER: {{ ternary "1" "0" .Values.config.webhookWorker | quote }}
 PROMOTION_RATE_LIMIT: {{ .Values.config.promotionRateLimit | quote }}
 PROMOTION_RATE_LIMIT_WINDOW_MS: {{ .Values.config.promotionRateLimitWindowMs | quote }}
+SERVE_API: {{ ternary "on" "off" .Values.serve.api | quote }}
+SERVE_DASHBOARD: {{ ternary "on" "off" .Values.serve.dashboard | quote }}
+SERVE_MCP: {{ ternary "on" "off" .Values.serve.mcp | quote }}
+{{- if .Values.mcp.issuerUrl }}
+MCP_ISSUER_URL: {{ .Values.mcp.issuerUrl | quote }}
+{{- end }}
+MCP_RESOURCE_URLS: {{ join "," .Values.mcp.resourceUrls | quote }}
+MCP_RATE_LIMIT: {{ .Values.mcp.rateLimit | quote }}
+MCP_RATE_LIMIT_WINDOW_MS: {{ .Values.mcp.rateLimitWindowMs | quote }}
 {{- end }}
 
 {{/*

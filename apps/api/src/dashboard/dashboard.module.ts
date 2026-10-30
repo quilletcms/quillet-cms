@@ -8,12 +8,27 @@ import {
 } from '@nestjs/serve-static'
 import type { Express, NextFunction, Request, Response } from 'express'
 import type { ServerResponse } from 'node:http'
-import { join, sep } from 'node:path'
+import { extname, join, sep } from 'node:path'
 import { ConfigService } from '../config/config.module'
 import { hasDashboardBuild } from './dashboard.config'
 
-/** The prefixes the API owns, as its controllers mount them. */
-const API_PREFIXES = ['/api', '/d']
+/**
+ * The prefixes the API owns, as its controllers mount them.
+ *
+ * `/.well-known` among them since the authorization server (design §5.1): its
+ * documents are API routes, and a miss there — an MCP client falling back to
+ * `openid-configuration` — has to be a JSON 404, not a 200 of HTML that the
+ * client then fails to parse. Nothing the dashboard serves lives under it.
+ *
+ * `/mcp` for the same reason (§6.1). The endpoint itself is a registered route
+ * and wins on its own, but `/mcp/` or `/mcp/sse` — a client configured with a
+ * trailing slash, or one still trying the old SSE transport's path — is a miss
+ * the shell would otherwise answer 200 with a page, which reads to the client
+ * as a server that is up and speaking nonsense rather than as a wrong URL. A
+ * prefix rather than an exact path because the misses are exactly what is
+ * under it, and the dashboard has no route there to lose.
+ */
+const API_PREFIXES = ['/api', '/d', '/.well-known', '/mcp']
 
 /** The paths the API owns exactly. */
 const API_EXACT = ['/healthz', '/readyz']
@@ -68,14 +83,15 @@ function isApiPath(path: string): boolean {
  * The top-level paths the dashboard's router owns.
  *
  * Enumerated from `apps/dashboard/src/routes`: `_app/index.tsx` (`/` itself),
- * `login.tsx`, `register.tsx`, `_app/account.tsx`, `_app/projects.new.tsx` and
- * the whole `_app/p.$project` tree. `_app` is a pathless layout and contributes
- * no segment of its own, so these five names plus the root are the entire
- * public surface. A route added to that tree belongs here too — which is the one
- * maintenance cost of this rule, and the reason the list is named rather than
- * inlined into the pattern below.
+ * `login.tsx`, `register.tsx`, `oauth.authorize.tsx` (the approval page an MCP
+ * client opens, outside the signed-in shell), `_app/account.tsx`,
+ * `_app/projects.new.tsx` and the whole `_app/p.$project` tree. `_app` is a
+ * pathless layout and contributes no segment of its own, so these six names
+ * plus the root are the entire public surface. A route added to that tree
+ * belongs here too — which is the one maintenance cost of this rule, and the
+ * reason the list is named rather than inlined into the pattern below.
  */
-const APP_ROUTES = ['account', 'login', 'register', 'p', 'projects'] as const
+const APP_ROUTES = ['account', 'login', 'oauth', 'register', 'p', 'projects'] as const
 
 /**
  * A final segment carrying no extension — with `%2E` counted as the dot it is.
@@ -177,6 +193,27 @@ class HttpOnlyExpressLoader extends ExpressLoader {
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 
 /**
+ * What every page of the dashboard says about being framed: never, by anyone.
+ *
+ * The approval page an MCP client opens (design §5.3) has one button that
+ * hands a credential to an app, which is exactly the page a clickjacker puts
+ * in an invisible frame under a decoy — and it is a deep link served by the
+ * same fallback as every other route, so the refusal goes on the shell as a
+ * whole rather than on one route. Nothing frames the dashboard, so nothing
+ * is lost by it.
+ *
+ * Both headers, because they cover different browsers: `frame-ancestors` is
+ * the standard and wins where it is understood, `X-Frame-Options` is what an
+ * older one still reads. The policy is that one directive and nothing more —
+ * a `default-src` here would be a decision about scripts and styles that this
+ * rule has no business making.
+ */
+const FRAME_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "frame-ancestors 'none'",
+} as const
+
+/**
  * Serves the built dashboard from this process, at `/`.
  *
  * One origin for the app and the API it calls (spec §12.1) is what lets the
@@ -205,10 +242,13 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
       extraProviders: [{ provide: AbstractLoader, useClass: HttpOnlyExpressLoader }],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const dist = config.get().dashboardDist
+        const { dashboardDist: dist, serve } = config.get()
         // An empty array is the "serve nothing" answer: the loader iterates it,
-        // so no middleware and no fallback route are added at all.
-        if (!hasDashboardBuild(dist)) return []
+        // so no middleware and no fallback route are added at all. Both reasons
+        // end here — `SERVE_DASHBOARD=off` (§8) and no build to serve — and
+        // under either a page is a 404 like any other unknown path, even with
+        // a build sitting in `dist`.
+        if (!serve.dashboard || !hasDashboardBuild(dist)) return []
 
         const assets = join(dist, 'assets') + sep
         return [
@@ -228,6 +268,14 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
                 // deploy reaches a returning browser only once its cache
                 // decides to expire. `no-cache` still allows a 304.
                 res.setHeader('Cache-Control', path.startsWith(assets) ? IMMUTABLE : 'no-cache')
+                // Pages only. The loader calls this for the SPA fallback too,
+                // with the path of `index.html`, so a deep link gets the same
+                // refusal as `/` without a second hook — and a script or an
+                // image is not something a browser frames.
+                if (extname(path) === '.html') {
+                  for (const [name, value] of Object.entries(FRAME_HEADERS))
+                    res.setHeader(name, value)
+                }
               },
             },
           },
@@ -242,16 +290,24 @@ export class DashboardModule implements OnModuleInit {
   constructor(private readonly config: ConfigService) {}
 
   /**
-   * Says once, at boot, that this process is serving no dashboard.
+   * Says once, at boot, that this process is serving no dashboard, and why.
    *
    * Not a warning: an API-only deployment is legitimate. But "the dashboard is
    * a 404" and "the front-end build did not run" look identical from outside,
    * and this line — with the directory that was looked in — is what separates
-   * them without a shell in the container.
+   * them without a shell in the container. The switch is named when it is the
+   * reason, so an operator who turned it off is not sent looking for a build.
+   *
+   * No longer "serving the API only": with the role switches (§8) that is not
+   * this module's to say, and the boot line in `main.ts` names what is served.
    */
   onModuleInit() {
-    const dist = this.config.get().dashboardDist
+    const { dashboardDist: dist, serve } = this.config.get()
+    if (!serve.dashboard) {
+      this.logger.log('dashboard.disabled: SERVE_DASHBOARD is off')
+      return
+    }
     if (hasDashboardBuild(dist)) return
-    this.logger.log(`dashboard.disabled: no dashboard build at ${dist}, serving the API only`)
+    this.logger.log(`dashboard.disabled: no dashboard build at ${dist}`)
   }
 }

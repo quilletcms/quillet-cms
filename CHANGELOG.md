@@ -9,6 +9,47 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ### Added
 
+- **An MCP server inside Quillet.** With `SERVE_MCP=on` an instance answers at `/mcp` on its
+  own origin, and any MCP client that speaks the remote transport — Claude Desktop and
+  claude.ai, ChatGPT, Claude Code, LM Studio, Cursor — connects to it by that URL, with nothing
+  installed beside it. Its tools read projects, environments, schemas, documents, files and
+  the work queue, search drafts, validate, save and delete documents, and publish and
+  unpublish them, each behind the scope it needs; ChatGPT's `search` and `fetch` are there
+  too. Every token has its own budget on `/mcp` (`MCP_RATE_LIMIT`, 300 calls a minute by
+  default), and a cross-origin client can read the `Retry-After` of a 429. A search of drafts
+  gives up after five seconds and says how to narrow it. Connect from **Connected apps** on the Account page, which now shows the URL to
+  paste and, for clients configured with a header instead (Claude Code, LM Studio), mints a
+  scoped token and shows the `claude mcp add` command and the `mcp.json` block that carry it.
+- **The approval page**, at `/oauth/authorize`. An app given the URL opens Quillet in a
+  browser; you sign in as usual and approve it with the scopes **Read**, **Write** and
+  **Publish** — each still bounded by your role in each project — for 30, 90 or 365 days. The
+  approved app appears under Connected apps, where **Revoke** signs it out at its next
+  request. There are no refresh tokens: when a connection expires, the app sends you through
+  the sign-in again. ChatGPT's and claude.ai's connectors need the instance reachable over
+  HTTPS from the internet.
+- **Role switches**: `SERVE_API`, `SERVE_DASHBOARD` and `SERVE_MCP` (`on`/`off`, defaulting
+  to `on`, `on`, `off`) decide which surfaces a process serves, so one installation can run
+  public API-only replicas beside an internal instance with the dashboard and MCP, against
+  the same Mongo and Redis. `MCP_ISSUER_URL` (a bare origin, blank in `.env.example` so it
+  follows `BASE_URL`) and `MCP_RESOURCE_URLS` wire an MCP-only instance to the full one, and the Helm chart gains `serve.*` and `mcp.*` values and a
+  two-release example. The boot line names what the process serves.
+- **The OAuth 2.1 authorization server** MCP clients sign in through:
+  `GET /.well-known/oauth-authorization-server`, dynamic client registration at
+  `POST /api/v1/oauth/register`, `GET`/`POST /api/v1/oauth/authorize` behind the approval
+  page, the authorization-code grant with PKCE `S256` at `POST /api/v1/oauth/token`, and
+  `POST /api/v1/oauth/revoke`; with `/.well-known/oauth-protected-resource[/mcp]` beside
+  `/mcp`. Registration, token and revocation are public and rate limited per address with
+  the sign-in budget. A registered client stays while it is in use — approved, its code
+  exchanged, or a token issued to it presented — and is dropped after 90 days unused. A
+  redirect URI may be `https`, `http` back to loopback, or an app's own scheme with or without
+  a dot (`com.example.app:`, Cursor's `cursor://`), never `ws`, `ftp`, `file`, `javascript`,
+  `data` and the like. An approval's `expiresIn` is `30d`, `90d` or `365d`, never `null`: an
+  app's token always expires.
+- A personal token is accepted as `Authorization: Bearer qt_<id>.qs_<secret>` as well as over
+  HTTP basic.
+- Operations a connected app may call are flagged `x-connected-app` in `openapi.json`; a
+  scoped token anywhere else is refused with `403` "This connection's scopes do not cover
+  that."
 - A revoked API key can be removed from a project by its owner, in Settings › Keys with the
   **Remove** button a revoked row now carries, or with
   `POST /api/v1/projects/{project}/keys/{keyId}/remove`. Revoking stays the first step and
@@ -18,6 +59,24 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   own with a **Copy** and a **Download** button: both halves are needed to authenticate, and
   the moment of minting is when both go into a CI secret or an `.env` file. Each half
   downloads as its own text file, named after the key.
+
+### Changed
+
+- A token's `app` is free text — the OAuth client's name, or what you typed when minting it —
+  rather than one of four app names, and tokens carry `scopes` (`null` when unrestricted) and
+  `clientId` (the approved OAuth client, or `null`). `POST /api/v1/auth/tokens` takes `scopes`.
+- Connected apps no longer offers a fixed list of apps or the `QUILLET_API_URL` /
+  `QUILLET_MANAGEMENT_KEY` set-up 1.2.0 wrote for a server that did not exist yet: it connects
+  by URL, or mints a named, scoped token for a header. Its tokens expire in 30, 90 or 365
+  days; the Tokens page still mints unscoped tokens, with no expiry if you choose, for the CLI
+  and CI.
+- The dashboard refuses to be framed: every HTML response carries `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'`.
+
+### Removed
+
+- The `TOKEN_APPS` enum on the wire: `app` on `POST /api/v1/auth/tokens` and on
+  `PersonalTokenView` is no longer `claude-desktop` | `claude-code` | `chatgpt` | `other`.
 
 ## [1.2.0] - 2026-10-29
 

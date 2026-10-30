@@ -25,6 +25,7 @@ import {
   type ProjectView,
   type PromotionView,
   type StoredAsset,
+  type ApproveBody,
   type UserView,
   type VersionView,
   type WebhookView,
@@ -127,6 +128,16 @@ export type HandlerState = {
   hasPassword: boolean
   /** What `GET /auth/options` says the sign-in page may offer. */
   authOptions: AuthOptionsView
+  /**
+   * What is wrong with the authorization request, field by field, or `null`
+   * for one the API accepts.
+   *
+   * Set, both authorize routes answer it as the API's 422 — the approval page
+   * draws it and goes nowhere, because the redirect URI may be what is wrong.
+   */
+  oauthRequestProblem: Record<string, string> | null
+  /** Every approval posted, in order, so a test can see what was sent and that nothing was. */
+  oauthApprovals: ApproveBody[]
   /** What `GET /about` says is running. */
   about: AboutView
   /**
@@ -562,6 +573,8 @@ function seed(): HandlerState {
     // The plainest instance there is: password sign-up open, no provider
     // configured — so every provider test has to arrange the thing it is about.
     authOptions: { registration: 'open', github: false, google: false },
+    oauthRequestProblem: null,
+    oauthApprovals: [],
     about: structuredClone(fx.about),
     // The map itself, not a copy: `fx.documentView` reads that object, and two
     // of them would let a test arrange a folder default the fixtures never see.

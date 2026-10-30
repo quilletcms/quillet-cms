@@ -3,6 +3,15 @@ import { join } from 'node:path'
 import { CONFIG_VARIABLES } from '../src/config/config.schema'
 import { apiDirectory } from '../src/openapi/workspace'
 
+/**
+ * The variables the template leaves blank deliberately, because blank *is* the
+ * setting: each reads `''` as unset and falls back to something the template
+ * already sets, and a value spelled out would stop following it.
+ *
+ * - `MCP_ISSUER_URL` follows `BASE_URL` — see the test that pins it.
+ */
+const BLANK_ON_PURPOSE = new Set(['MCP_ISSUER_URL'])
+
 /** The committed template, at the repo root next to `docker-compose.yml`. */
 const EXAMPLE = join(apiDirectory(), '..', '..', '.env.example')
 
@@ -62,7 +71,22 @@ describe('.env.example', () => {
   })
 
   it('gives every variable a value, so a copied file boots', () => {
-    expect(listed.filter((entry) => entry.value === '').map((entry) => entry.name)).toEqual([])
+    expect(
+      listed
+        .filter((entry) => entry.value === '' && !BLANK_ON_PURPOSE.has(entry.name))
+        .map((entry) => entry.name),
+    ).toEqual([])
+  })
+
+  /**
+   * The issuer follows `BASE_URL` when blank. A template that spelled it out
+   * would keep `http://localhost:3000` for whoever copies the file and changes
+   * only `BASE_URL`, and every hosted assistant's sign-in would then be sent to
+   * a localhost it cannot reach.
+   */
+  it('ships MCP_ISSUER_URL blank, following BASE_URL', () => {
+    expect(listed.find((entry) => entry.name === 'MCP_ISSUER_URL')?.value).toBe('')
+    expect(commentOn('MCP_ISSUER_URL')).toMatch(/leave (it )?blank to use BASE_URL/i)
   })
 
   /** 6379 and 6380 are taken on the machines this runs on — see the compose file. */

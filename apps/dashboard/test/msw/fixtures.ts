@@ -1,4 +1,4 @@
-import type { components, paths } from '@/api/schema'
+import type { components, operations, paths } from '@/api/schema'
 
 type Schemas = components['schemas']
 
@@ -47,6 +47,9 @@ export type PromoteResult = Schemas['PromoteResult']
 export type PromotionPage = Schemas['PromotionPage']
 export type PromotionSummaryView = Schemas['PromotionSummaryView']
 export type PromotionView = Schemas['PromotionView']
+export type AuthorizeRequestView = Schemas['AuthorizeRequestView']
+export type AuthorizeRedirectView = Schemas['AuthorizeRedirectView']
+export type ApproveBody = operations['oauth.approve']['requestBody']['content']['application/json']
 
 /**
  * What the double keeps per asset: the view, and the bytes it serves.
@@ -601,9 +604,30 @@ export const fx = {
     tokenId: 'qt_laptop',
     name: 'laptop',
     app: null,
+    scopes: null,
+    clientId: null,
     expiresAt: null,
     lastUsedAt: null,
     createdAt: NOW,
+    revokedAt: null,
+  } satisfies PersonalTokenView,
+
+  /**
+   * A token an app was given by signing in through the approval page: named
+   * after the app, limited to the scopes the person left ticked, and carrying
+   * the OAuth client it was issued to — which is how the Connected apps list
+   * tells it from one minted by hand there.
+   */
+  connectedToken: {
+    id: 't9',
+    tokenId: 'qt_claude_mac',
+    name: 'Claude',
+    app: 'Claude',
+    scopes: ['content:read', 'content:write'],
+    clientId: 'qc_1',
+    expiresAt: '2026-12-30T10:00:00.000Z',
+    lastUsedAt: '2026-10-28T09:00:00.000Z',
+    createdAt: '2026-10-01T10:00:00.000Z',
     revokedAt: null,
   } satisfies PersonalTokenView,
 
@@ -613,12 +637,30 @@ export const fx = {
     tokenId: 'qt_freshly',
     name: 'CI',
     app: null,
+    scopes: null,
+    clientId: null,
     expiresAt: null,
     lastUsedAt: null,
     createdAt: NOW,
     revokedAt: null,
     secret: 'qs_token_once',
   } satisfies MintedPersonalTokenView,
+
+  /**
+   * An authorization request the API accepted, as the approval page is shown
+   * it: Claude, sending its codes back to claude.ai, asking to read and write.
+   * The handler answers the `scope` the query names in place of `scopes`, as
+   * the API does; these are what `scope=read write` comes to.
+   */
+  authorizeRequest: {
+    client: { name: 'Claude', redirectHost: 'claude.ai' },
+    scopes: ['read', 'write'],
+    lifetimes: ['30d', '90d', '365d'],
+  } satisfies AuthorizeRequestView,
+
+  /** Where an approval sends the browser: the registered callback, a code and the state. */
+  redirectTo:
+    'https://claude.ai/cb?code=qac_once&state=xyz' satisfies AuthorizeRedirectView['redirectTo'],
 
   member: {
     userId: 'u1',

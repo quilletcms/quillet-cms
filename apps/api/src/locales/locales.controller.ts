@@ -63,6 +63,7 @@ export class LocalesController {
   @Get()
   @ApiRoute({
     id: 'locales.list',
+    connectedApp: true,
     summary: 'List the locales a project may use',
     description:
       'Every locale `POST /projects` and `PATCH /projects/{project}` accept in `locales` ' +

@@ -83,6 +83,7 @@ export class EnvironmentsController {
   @RequireRole('viewer')
   @ApiRoute({
     id: 'environments.list',
+    connectedApp: true,
     summary: 'List a project’s environments',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
@@ -173,6 +174,7 @@ export class EnvironmentsController {
   @RequireRole('viewer')
   @ApiRoute({
     id: 'environments.get',
+    connectedApp: true,
     summary: 'Read an environment',
     description:
       'One environment, with how many live documents and unrevoked keys it holds — ' +

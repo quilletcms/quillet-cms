@@ -85,6 +85,7 @@ export class TypesController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'schemas.types',
+    connectedApp: true,
     summary: 'Generate TypeScript types for every schema',
     description:
       'One `.d.ts` for the whole environment: an interface per schema, named after it ' +

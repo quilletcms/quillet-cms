@@ -367,6 +367,7 @@ export class AuthController {
   @UseGuards(ActorGuard)
   @ApiRoute({
     id: 'auth.me',
+    connectedApp: true,
     summary: 'Who this credential is',
     description:
       'Answers for whichever credential was sent, and `kind` says which. A person — ' +

@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a personal access token
-         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` names the AI assistant the token is for when it is minted as a connected app; left out, it is a token for a terminal.
+         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` is free text naming the app the token is for when it is minted as a connected app; left out, it is a token for a terminal. `scopes` limits the token to those scopes, still within your own role in each project; left out, the token may do everything you may.
          */
         post: operations["auth.createToken"];
         delete?: never;
@@ -302,6 +302,90 @@ export interface paths {
         get: operations["locales.list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check an authorization request
+         * @description Session only: what the dashboard’s approval page calls with the query an MCP client sent it. Validates the client, the redirect URI (matched exactly against registration), PKCE (`S256` only) and the `resource`, and answers what to show: the client’s name — attacker-chosen, so text only — beside the host its codes go to, the scopes to pre-tick, and the lifetimes on offer. A request that fails is a 422 per field and is never redirected.
+         */
+        get: operations["oauth.authorizeRequest"];
+        put?: never;
+        /**
+         * Approve an authorization request
+         * @description Session only. The authorization request’s parameters again, with the `scopes` the person left ticked (at least one) and the lifetime they chose. Re-validates everything `oauth.authorizeRequest` does and answers the registered redirect URI with a one-time `code`, valid for 120 seconds, and the client’s `state`. Nothing is minted until the client redeems the code with its PKCE verifier.
+         */
+        post: operations["oauth.approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an OAuth client
+         * @description RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered; a client that sends no name is named after the host of its first redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app’s own scheme (`com.example.app:`, `cursor:`; never `ws`, `wss`, `ftp`, `file`, `javascript`, `data`, `vbscript`, `blob` or `about`), never carries a fragment, and is written the way a URL parser writes it back (`https://claude.ai` may omit the root slash). A client unused for 90 days is deleted; a token issued to it being used counts as use.
+         */
+        post: operations["oauth.register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a token
+         * @description RFC 7009 token revocation, as a form. Public and rate limited per address. A token that verifies is revoked at once, exactly as from the Connected apps page. The answer is the same `200` for a token that is unknown, already revoked, expired or not a token at all; only a request with no `token` is refused.
+         */
+        post: operations["oauth.revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange an authorization code for a token
+         * @description RFC 6749 authorization-code grant with PKCE, as a form. Public and rate limited per address. The code is single-use, lives 120 seconds and is spent by the first request that presents it, right or wrong; `client_id` and `redirect_uri` must be the ones it was issued for and `code_verifier` must hash to its challenge. The token is a personal token named after the client, with the scopes and lifetime the person approved, sent as `Authorization: Bearer`. No refresh token: when it expires, run the flow again. Refusals are `400` with RFC 6749 `error` and `error_description`.
+         */
+        post: operations["oauth.token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1542,6 +1626,19 @@ export interface components {
             github: boolean;
             google: boolean;
         };
+        /** @description The approved request’s redirect URI, carrying a one-time code. */
+        AuthorizeRedirectView: {
+            redirectTo: string;
+        };
+        /** @description A valid authorization request, as the approval page shows it. */
+        AuthorizeRequestView: {
+            client: {
+                name: string;
+                redirectHost: string;
+            };
+            scopes: ("read" | "write" | "publish")[];
+            lifetimes: ("30d" | "90d" | "365d")[];
+        };
         /** @description A push named a base for some documents and the server has moved past it. Nothing was applied. `conflicts` lists each one with the head it has now; pull, resolve, and push again. */
         BaseMismatch: {
             /** @enum {string} */
@@ -2086,8 +2183,9 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
-            /** @enum {string|null} */
-            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+            app: string | null;
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
+            clientId: string | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -2126,6 +2224,33 @@ export interface components {
             error: "not_revoked";
             message: string;
         };
+        /** @description An OAuth client registered for an MCP assistant. Public: no secret. */
+        OAuthClientView: {
+            client_id: string;
+            client_name: string;
+            redirect_uris: string[];
+            /** @enum {string} */
+            token_endpoint_auth_method: "none";
+            grant_types: "authorization_code"[];
+            response_types: "code"[];
+        };
+        /** @description A refusal from the token or revocation endpoint, in RFC 6749’s own shape, which is what an OAuth client reads. `invalid_request`: the request is malformed — not a form, a field missing or repeated — and nothing was spent, so it can be corrected and sent again. `unsupported_grant_type`: only `authorization_code` exists. `invalid_grant`: the code is unknown, expired or used, or was issued for another client, another redirect URI or another verifier; the code is spent either way, so sign in again. `invalid_client`: the client’s registration is gone. */
+        OAuthError: {
+            /** @enum {string} */
+            error: "invalid_request" | "invalid_grant" | "invalid_client" | "unsupported_grant_type";
+            error_description: string;
+            message: string;
+        };
+        /** @description Nothing: the same answer whether or not the token existed. */
+        OAuthRevokeView: Record<string, never>;
+        /** @description An access token: a personal token with the scopes the person approved. */
+        OAuthTokenView: {
+            access_token: string;
+            /** @enum {string} */
+            token_type: "Bearer";
+            expires_in?: number;
+            scope: string;
+        };
         /** @description The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
         PayloadTooLarge: {
             /** @enum {string} */
@@ -2148,8 +2273,9 @@ export interface components {
             id: string;
             tokenId: string;
             name: string;
-            /** @enum {string|null} */
-            app: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+            app: string | null;
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
+            clientId: string | null;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -3344,8 +3470,8 @@ export interface operations {
                     name: string;
                     /** @enum {string|null} */
                     expiresIn?: "30d" | "90d" | "365d" | null;
-                    /** @enum {string|null} */
-                    app?: "claude-desktop" | "claude-code" | "chatgpt" | "other" | null;
+                    app?: string | null;
+                    scopes?: ("content:read" | "content:write" | "content:publish" | "assets:private")[] | null;
                 };
             };
         };
@@ -3572,6 +3698,352 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "oauth.authorizeRequest": {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri: string;
+                response_type: "code";
+                /** @description Passed back untouched on the redirect. */
+                state?: string;
+                code_challenge: string;
+                code_challenge_method: "S256";
+                /** @description Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read. */
+                scope?: string;
+                /** @description The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`. */
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request is valid; this is what the approval page shows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizeRequestView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "oauth.approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_id: string;
+                    redirect_uri: string;
+                    /** @enum {string} */
+                    response_type: "code";
+                    /** @description Passed back untouched on the redirect. */
+                    state?: string;
+                    code_challenge: string;
+                    /** @enum {string} */
+                    code_challenge_method: "S256";
+                    /** @description Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read. */
+                    scope?: string;
+                    /** @description The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`. */
+                    resource?: string;
+                    scopes: ("read" | "write" | "publish")[];
+                    /**
+                     * @description How long the token lives. An app’s token always expires.
+                     * @enum {string}
+                     */
+                    expiresIn: "30d" | "90d" | "365d";
+                };
+            };
+        };
+        responses: {
+            /** @description Where to send the browser. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizeRedirectView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "oauth.register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description At most 64 characters once control and invisible formatting characters are removed. Optional: without one, or with nothing visible left, the client is named after the host of its first redirect URI. */
+                    client_name?: string | null;
+                    redirect_uris: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The client as registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientView"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "oauth.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The access token, `qt_<id>.qs_<secret>`. */
+                    token: string;
+                    /** @description Ignored. */
+                    token_type_hint?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done, or there was nothing to do. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRevokeView"];
+                };
+            };
+            /** @description Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadTooLarge"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "oauth.token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    grant_type: "authorization_code";
+                    code: string;
+                    /** @description The PKCE verifier, 43–128 characters. */
+                    code_verifier: string;
+                    /** @description Exactly as sent to the authorization endpoint. */
+                    redirect_uri: string;
+                    client_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The access token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthTokenView"];
+                };
+            };
+            /** @description Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadTooLarge"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
                 };
             };
         };

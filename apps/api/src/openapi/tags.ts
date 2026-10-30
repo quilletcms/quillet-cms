@@ -1,15 +1,22 @@
 /**
  * The groups a reader sees the API in.
  *
- * Ordered as somebody meets them: sign in, make a project, invite people, add
- * environments and keys, write content, publish it, push it from a checkout,
- * read it back from the public API. `about` and `health` are last because
- * they are about the installation rather than its content.
+ * Ordered as somebody meets them: sign in, connect an assistant, make a
+ * project, invite people, add environments and keys, write content, publish
+ * it, push it from a checkout, read it back from the public API. `about` and
+ * `health` are last because they are about the installation rather than its
+ * content.
  */
 export const TAGS = [
   {
     name: 'auth',
     description: 'Registering, signing in, and the session cookie the dashboard uses.',
+  },
+  {
+    name: 'oauth',
+    description:
+      'Quillet as an OAuth authorization server for MCP assistants: registering a client, ' +
+      'approving it, and the token it is issued.',
   },
   { name: 'projects', description: 'Projects: their slug, their locales and their settings.' },
   { name: 'locales', description: 'The locales a project may be authored in.' },

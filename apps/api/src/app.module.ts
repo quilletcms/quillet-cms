@@ -3,8 +3,11 @@ import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { AboutController } from './about/about.controller'
 import { ShutdownService } from './app/lifecycle'
+import { RoleGateMiddleware } from './app/role-gate.middleware'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
+import { FormBodyMiddleware } from './auth/oauth-server/form-body.middleware'
+import { OAuthServerModule } from './auth/oauth-server/oauth-server.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { ImportBodyMiddleware, JsonBodyMiddleware } from './common/http/json-body.middleware'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
@@ -18,6 +21,7 @@ import { HealthController } from './health/health.controller'
 import { ImportModule } from './import/import.module'
 import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
+import { McpModule } from './mcp/mcp.module'
 import { PreviewCoreModule } from './preview/preview-core.module'
 import { PreviewModule } from './preview/preview.module'
 import { PromotionModule } from './promotion/promotion.module'
@@ -41,6 +45,12 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     RedisModule,
     KeysModule,
     AuthModule,
+    // The authorization server MCP clients sign in through (§5). After
+    // `AuthModule`, whose guards and token service it builds on.
+    OAuthServerModule,
+    // `/mcp` and its protected-resource metadata (§6), behind `SERVE_MCP`.
+    // After `AuthModule` too, for the token service its guard verifies with.
+    McpModule,
     LocalesModule,
     ProjectsModule,
     DocumentsModule,
@@ -87,6 +97,20 @@ export class AppModule implements NestModule {
     // it, and a body the parser refuses is logged and answered under the id of
     // the request that sent it.
     consumer.apply(RequestIdMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
+    // Second, so a refusal is still logged under the request's id, and ahead of
+    // both body parsers: an instance whose `SERVE_API` is off reads no body for
+    // a surface it does not serve. `/api` and `/d` are spelled out beside their
+    // wildcards so the bare prefixes are refused in the same sentence rather
+    // than left to whatever else happens to answer them. The probes are under
+    // neither, which is what keeps them answering under every switch.
+    consumer
+      .apply(RoleGateMiddleware)
+      .forRoutes(
+        { path: 'api/{*path}', method: RequestMethod.ALL },
+        { path: 'api', method: RequestMethod.ALL },
+        { path: 'd/{*path}', method: RequestMethod.ALL },
+        { path: 'd', method: RequestMethod.ALL },
+      )
     // Before the general parser and on one route only: `body-parser` marks a
     // request it has read and every later parser skips a marked one, so this
     // is what gives `POST /import` its own `IMPORT_MAX_BYTES` ceiling while
@@ -97,6 +121,16 @@ export class AppModule implements NestModule {
       path: 'api/v1/projects/:project/import',
       method: RequestMethod.POST,
     })
+    // The same mechanism for the two routes an OAuth client posts a form to
+    // (RFC 6749 §4.1.3, RFC 7009 §2.1), so a form is read there and nowhere
+    // else — every other route stays JSON, which is half of what keeps a
+    // cross-site form from posting to a session route.
+    consumer
+      .apply(FormBodyMiddleware)
+      .forRoutes(
+        { path: 'api/v1/oauth/token', method: RequestMethod.POST },
+        { path: 'api/v1/oauth/revoke', method: RequestMethod.POST },
+      )
     consumer.apply(JsonBodyMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
   }
 }

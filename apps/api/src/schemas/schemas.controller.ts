@@ -56,6 +56,7 @@ export class SchemasController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'schemas.list',
+    connectedApp: true,
     summary: 'List the schemas of an environment',
     description:
       'One entry per schema document under `_schemas/`, in name order. `version` is ' +
@@ -104,6 +105,7 @@ export class SchemasController {
   @RequireScope('content:read')
   @ApiRoute({
     id: 'schemas.validate',
+    connectedApp: true,
     summary: 'Check every document against a schema',
     description:
       'Reports, never writes. Changing a schema does not retro-check the documents ' +

@@ -1,7 +1,8 @@
-import { applyDecorators } from '@nestjs/common'
+import { applyDecorators, SetMetadata } from '@nestjs/common'
 import {
   ApiBody,
   ApiConsumes,
+  ApiExtension,
   ApiHeader,
   ApiOperation,
   ApiParam,
@@ -40,6 +41,16 @@ export type OperationId = `${Tag}.${string}`
 export function ApiResource(tag: Tag): ClassDecorator {
   return ApiTags(tag)
 }
+
+/**
+ * The metadata key `connectedApp: true` sets, and `ActorGuard` reads.
+ *
+ * Kept beside the route's own description rather than in a list of open routes
+ * somewhere else, because the allow-list *is* the routes: a route added later
+ * is closed to a connected app until it says otherwise here (design §5.5), and
+ * nobody has to remember a second file for that to hold.
+ */
+export const CONNECTED_APP = 'quillet:connected-app'
 
 /** Everything one route says about itself. */
 export type RouteDoc = {
@@ -103,6 +114,19 @@ export type RouteDoc = {
   }[]
   /** The failures this route can answer with, beyond the ones added below. */
   errors?: readonly ErrorName[]
+  /**
+   * Open to a scoped token — a connected app — as well as to everything `auth`
+   * names (design §5.5).
+   *
+   * Only `true` or absent, because absent is the decision that matters: a
+   * scoped token on a route without it is refused by `ActorGuard` with
+   * `SCOPES_DO_NOT_COVER`, whatever its scopes and its person's role. Set it
+   * only on a route the approval page's Read, Write or Publish already
+   * promises, so that what a person approved stays a true sentence. Documented
+   * as `x-connected-app: true`, so a client can tell which routes an app may
+   * reach without calling them.
+   */
+  connectedApp?: true
 }
 
 /**
@@ -140,6 +164,9 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
       }),
     ),
     ...failures(doc).map((failure) => ApiResponse(failure)),
+    ...(doc.connectedApp
+      ? [SetMetadata(CONNECTED_APP, true), ApiExtension('x-connected-app', true)]
+      : []),
   )
 }
 

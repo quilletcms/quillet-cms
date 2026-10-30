@@ -139,6 +139,37 @@ config:
   promotionRateLimit: 100
   promotionRateLimitWindowMs: 60000
 
+# Which surfaces these pods serve, rendered to SERVE_API, SERVE_DASHBOARD and
+# SERVE_MCP. The modules load whatever these say; a surface that is off answers
+# a JSON 404. /healthz and /readyz are served either way, so the probes keep
+# working. At least one must be on, or the pods refuse to boot. A cluster that
+# splits its traffic installs this chart twice against one Mongo and one Redis:
+# a public release with `dashboard: false, mcp: false` and many replicas, and
+# an internal one with everything on — the chart README shows both.
+serve:
+  # The management and delivery APIs, the OAuth sign-in routes and /about.
+  api: true
+  # The dashboard at `/`.
+  dashboard: true
+  # The MCP endpoint at `/mcp`, where AI assistants connect. Off unless the
+  # installation means to offer it.
+  mcp: false
+
+# The MCP endpoint's settings. Only read by pods with `serve.mcp` on, except
+# `resourceUrls`, which the pods that issue tokens read.
+mcp:
+  # The origin `/mcp` sends an assistant to for sign-in and approval. Empty is
+  # `config.baseUrl`, which is right for every release that serves the API
+  # itself; an MCP-only release names the full one here.
+  issuerUrl: ''
+  # The `/mcp` URLs of this installation's other releases, which the sign-in
+  # accepts as the place a token is for. `<config.baseUrl>/mcp` is always
+  # accepted. Each an http(s) URL whose path is exactly `/mcp`.
+  resourceUrls: []
+  # Calls one token may make to `/mcp` per window.
+  rateLimit: 300
+  rateLimitWindowMs: 60000
+
 # Sign in with a provider. Each is off unless enabled, and then needs its client
 # id and its allow-list here and its client secret in `secret` or in
 # `existingSecret`. Register the client with the callback URL

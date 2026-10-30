@@ -10,9 +10,6 @@ type CreateBody = operations['auth.createToken']['requestBody']['content']['appl
 /** How long a new token may live, as the API offers it. */
 export type TokenLifetime = NonNullable<CreateBody['expiresIn']>
 
-/** The apps a token can be minted for — a connected AI assistant — as the API names them. */
-export type TokenApp = NonNullable<PersonalTokenView['app']>
-
 const TOKENS = '/api/v1/auth/tokens'
 const TOKEN = '/api/v1/auth/tokens/{id}'
 const REMOVE_TOKEN = '/api/v1/auth/tokens/{id}/remove'

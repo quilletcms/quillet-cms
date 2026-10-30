@@ -99,6 +99,12 @@ export const qk = {
   keys: (slug: string) => ['keys', slug] as const,
   /** The signed-in person's own tokens: not a project's, so nothing scopes it. */
   tokens: () => ['tokens'] as const,
+  /**
+   * An authorization request an MCP client opened the approval page with, by
+   * every parameter it carries — a different `redirect_uri` or `scope` is a
+   * different request, with a different answer.
+   */
+  authorizeRequest: (params: Record<string, string>) => ['authorize-request', params] as const,
   members: (slug: string) => ['members', slug] as const,
   /** A project's webhook subscriptions: at most twenty, so one key and no filters. */
   webhooks: (slug: string) => ['webhooks', slug] as const,

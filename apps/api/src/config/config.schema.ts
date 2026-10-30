@@ -54,6 +54,23 @@ export const PROMOTION_RATE_LIMIT_DEFAULT = 100
 export const PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000
 
 /**
+ * Calls one token may make to `/mcp` per window (§6.2).
+ *
+ * Three hundred a minute because an assistant is chatty in a way a person at
+ * the dashboard is not: one question can be a search, a dozen reads and a
+ * write, and a session of them is a burst rather than a trickle. Counted per
+ * token, so one runaway assistant spends its own budget and nobody else's.
+ */
+export const MCP_RATE_LIMIT_DEFAULT = 300
+export const MCP_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000
+
+/**
+ * A role switch: `on` or `off`, the spelling `AUTH_GITHUB` and `AUTH_GOOGLE`
+ * use, read once at boot and fixed for the life of the process (§8.1).
+ */
+const role = (fallback: 'on' | 'off') => z.enum(['on', 'off']).default(fallback)
+
+/**
  * What an upload may sniff as, by default (§5.2).
  *
  * An allow-list rather than a deny-list: the types a CMS is for are a short
@@ -128,6 +145,49 @@ const base64Key32 = z
   .string('required: 32 bytes, base64 (openssl rand -base64 32)')
   .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be standard base64 (openssl rand -base64 32)')
   .refine((value) => Buffer.from(value, 'base64').length === 32, 'must decode to exactly 32 bytes')
+
+/**
+ * Whether `text` is an MCP endpoint URL: `http:` or `https:`, with the path
+ * `/mcp` and nothing after it. `/mcp/` is a different resource to a client
+ * that compares strings, so it is refused rather than tidied.
+ */
+/**
+ * Whether `text` is a bare http(s) origin, as the MCP issuer has to be: a
+ * scheme, a host and perhaps a port, and nothing after but the root's slash.
+ *
+ * RFC 8414 allows an issuer with a path, but Quillet's is the instance that
+ * serves `/oauth/authorize` and `/api/v1/oauth/*` from its root, and the
+ * metadata hangs those off the issuer by appending — so `https://cms/quillet`
+ * would publish endpoints that do not exist, and a query or a fragment would
+ * end up in the middle of every one of them. Credentials in the URL are not
+ * an origin either, and would be published to anybody who asks.
+ */
+function isBareOrigin(text: string): boolean {
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return false
+  }
+  return (
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    url.pathname === '/' &&
+    !text.includes('?') &&
+    !text.includes('#') &&
+    !url.username &&
+    !url.password
+  )
+}
+
+function isMcpEndpoint(text: string): boolean {
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return false
+  }
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.pathname === '/mcp'
+}
 
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
@@ -234,6 +294,14 @@ const shape = z.object({
   // is not an error for the directory to be missing: the API then serves no
   // dashboard and says so once at boot.
   DASHBOARD_DIST: z.string().min(1).default(DASHBOARD_DIST_DEFAULT),
+  // Which surfaces this process serves (§8). The modules load whatever these
+  // say — events are in-process, and a publish through an MCP tool on a pod
+  // without the search listener would never reach the index — so a switch is a
+  // gate on the routes, not a different application. `/healthz` and `/readyz`
+  // answer under every combination; all three off is refused below.
+  SERVE_API: role('on'),
+  SERVE_DASHBOARD: role('on'),
+  SERVE_MCP: role('off'),
   // Where an asset's bytes live. `disk` is a mounted volume; `s3` is any
   // S3-compatible bucket. Nothing outside `assets/store/` knows which is running.
   ASSET_BACKEND: z.enum(['disk', 's3']).default('disk'),
@@ -324,6 +392,52 @@ const shape = z.object({
   // `0` keeps this process from running the delivery loop: the e2e suites,
   // which drive delivery by hand, and a future dedicated worker deployment.
   WEBHOOK_WORKER: flag('1'),
+  // The authorization server `/mcp` sends an assistant to for sign-in (§5.1).
+  // Unset is `BASE_URL`, which is right for every instance that serves the API
+  // itself; an MCP-only instance names the full one here. `''` is unset, the
+  // way `ASSET_SIGNING_SECRET` is, so a template can carry a value and a
+  // deployment can still blank it back to the default.
+  // An origin and nothing more, checked by `isBareOrigin`, and said with the
+  // variable's name because the line is all an operator sees of a refused boot.
+  MCP_ISSUER_URL: z
+    .union([z.literal(''), z.url()])
+    .optional()
+    .refine((text) => !text || isBareOrigin(text), {
+      message:
+        'MCP_ISSUER_URL must be a bare http(s) origin, such as https://cms.example.com — no path, query, fragment or credentials',
+    }),
+  // The other `/mcp` endpoints of this installation that the authorization
+  // server accepts as a token's `resource` (§5.1) — the hosts of a split
+  // deployment, beside `${BASE_URL}/mcp`, which is always accepted. Kept as
+  // written, because a `resource` is compared as a string: an entry is held to
+  // being an http(s) URL whose path is exactly `/mcp`, so a typo is refused at
+  // boot rather than discovered as an `invalid_target` on somebody's laptop.
+  MCP_RESOURCE_URLS: z
+    .string()
+    .trim()
+    .default('')
+    .transform((text) =>
+      text
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    )
+    .superRefine((list, ctx) => {
+      for (const entry of list) {
+        if (!isMcpEndpoint(entry))
+          ctx.addIssue({
+            code: 'custom',
+            message: `${entry} is not an http(s) URL ending in /mcp`,
+          })
+      }
+    }),
+  // Counted per token (`actorBudget`), the way promotions are per actor.
+  MCP_RATE_LIMIT: z.coerce.number().int().positive().default(MCP_RATE_LIMIT_DEFAULT),
+  MCP_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(MCP_RATE_LIMIT_WINDOW_MS_DEFAULT),
   // Sixty a minute lets the dashboard drain a 20 000-document report (40 pages)
   // and promote it (40 chunks) in one sitting, and stops a key from turning
   // promote into a write loop (§10).
@@ -369,6 +483,13 @@ const PROVIDER_REQUIRED = {
  * missing variable, so a misconfiguration is fixed in one pass.
  */
 const schema = shape.superRefine((v, ctx) => {
+  // No path: the mistake is the combination, not any one of the three.
+  if (v.SERVE_API === 'off' && v.SERVE_DASHBOARD === 'off' && v.SERVE_MCP === 'off')
+    ctx.addIssue({
+      code: 'custom',
+      path: [],
+      message: 'SERVE_API, SERVE_DASHBOARD and SERVE_MCP are all off: turn at least one on',
+    })
   for (const [toggle, names] of Object.entries(PROVIDER_REQUIRED)) {
     if (v[toggle as keyof typeof PROVIDER_REQUIRED] !== 'on') continue
     for (const name of names) {
@@ -422,9 +543,38 @@ export type AppConfig = {
   shutdownGraceMs: number
   /** Absolute, whatever was written in the environment. */
   dashboardDist: string
+  /** Which surfaces this process serves (§8). Never all `false`. */
+  serve: ServeConfig
+  mcp: McpConfig
   auth: AuthConfig
   assets: AssetConfig
   webhooks: WebhookConfig
+}
+
+/**
+ * The role switches, as booleans (§8.1).
+ *
+ * Gates rather than module lists: every module loads under every combination,
+ * and these decide only which routes answer.
+ */
+export type ServeConfig = {
+  /** `/api/v1/*`, `/d/v1/*`, the OAuth authorization-server routes and `/about`. */
+  api: boolean
+  /** The static dashboard and its fallback, when a build is present. */
+  dashboard: boolean
+  /** `/mcp` and its protected-resource metadata. */
+  mcp: boolean
+}
+
+/** The MCP endpoint's settings (§5.1, §6.2). */
+export type McpConfig = {
+  /** The authorization server `/mcp` names: `MCP_ISSUER_URL`, or `BASE_URL` when unset. */
+  issuerUrl: string
+  /** The other `/mcp` URLs accepted as `resource`, as written. Empty by default. */
+  resourceUrls: string[]
+  /** Calls per token per window. */
+  rateLimit: number
+  rateLimitWindowMs: number
 }
 
 /** The webhook slice's settings, decoded once (§8). */
@@ -526,7 +676,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
   // `safeParse` collects all issues; `parse` would throw on the first one.
   const result = schema.safeParse(env)
   if (!result.success) {
-    const lines = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`)
+    // An issue about a combination has no one variable to name, so it is
+    // written as its own sentence rather than after an empty `: `.
+    const lines = result.error.issues.map((i) =>
+      i.path.length > 0 ? `${i.path.join('.')}: ${i.message}` : i.message,
+    )
     throw new ConfigError(`Invalid configuration:\n${lines.join('\n')}`)
   }
   const v = result.data
@@ -553,6 +707,17 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     importMaxBytes: v.IMPORT_MAX_BYTES,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
     dashboardDist: resolveAgainstApi(v.DASHBOARD_DIST),
+    serve: {
+      api: v.SERVE_API === 'on',
+      dashboard: v.SERVE_DASHBOARD === 'on',
+      mcp: v.SERVE_MCP === 'on',
+    },
+    mcp: {
+      issuerUrl: v.MCP_ISSUER_URL || v.BASE_URL,
+      resourceUrls: v.MCP_RESOURCE_URLS,
+      rateLimit: v.MCP_RATE_LIMIT,
+      rateLimitWindowMs: v.MCP_RATE_LIMIT_WINDOW_MS,
+    },
     auth: {
       registration: v.AUTH_REGISTRATION,
       // Built only under `on`, the way `assets.s3` is under `s3`: the

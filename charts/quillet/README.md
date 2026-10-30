@@ -163,6 +163,13 @@ set `assets.backend: s3`, if you would rather it did not.
 | `config.webhookWorker`                       | `true`                                                                      | `false` keeps these pods out of the delivery loop.                                                                                                                                                                                |
 | `config.promotionRateLimit`                  | `100`                                                                       | Compares, promotions and clones per actor per window — one budget across the three. A 20 000-document report is 40 pages to drain and 40 chunks to promote; the rest is headroom.                                                 |
 | `config.promotionRateLimitWindowMs`          | `60000`                                                                     | Length of that window.                                                                                                                                                                                                            |
+| `serve.api`                                  | `true`                                                                      | `SERVE_API`: the management and delivery APIs, the OAuth sign-in routes and `/about`. Off answers a JSON 404 on `/api` and `/d`.                                                                                                  |
+| `serve.dashboard`                            | `true`                                                                      | `SERVE_DASHBOARD`: the dashboard at `/`.                                                                                                                                                                                          |
+| `serve.mcp`                                  | `false`                                                                     | `SERVE_MCP`: the MCP endpoint at `/mcp` and its protected-resource metadata. At least one of the three must be on.                                                                                                                |
+| `mcp.issuerUrl`                              | `''`                                                                        | `MCP_ISSUER_URL`: where `/mcp` sends an assistant to sign in. Empty is `config.baseUrl`; an MCP-only release names the full one.                                                                                                  |
+| `mcp.resourceUrls`                           | `[]`                                                                        | `MCP_RESOURCE_URLS`, joined with commas: the other releases' `/mcp` URLs a token may be issued for.                                                                                                                               |
+| `mcp.rateLimit`                              | `300`                                                                       | Calls one token may make to `/mcp` per window.                                                                                                                                                                                    |
+| `mcp.rateLimitWindowMs`                      | `60000`                                                                     | Length of that window.                                                                                                                                                                                                            |
 | `assets.backend`                             | `disk`                                                                      | `disk` or `s3`. Files have no environments: one storage.                                                                                                                                                                          |
 | `assets.disk.mountPath`                      | `/data/assets`                                                              | Where the claim is mounted; `ASSET_DISK_ROOT` matches.                                                                                                                                                                            |
 | `assets.disk.existingClaim`                  | `''`                                                                        | A claim you already have. The chart creates one when empty.                                                                                                                                                                       |
@@ -243,6 +250,60 @@ with no assets at all. `quillet.assertAssets` refuses that render outright —
 `disk` with an access mode other than `ReadWriteMany` and either
 `replicaCount > 1` or autoscaling on. Production on DOKS therefore means
 `assets.backend: s3` (Spaces), which is also what lets the app scale out.
+
+**Two deployments: public API, internal everything.** The `serve` switches let
+one installation split its traffic. Install the chart twice, against the same
+Mongo and the same Redis (one `existingSecret` serves both). The public release
+faces the internet with the delivery and management APIs only, and scales:
+
+```yaml
+# public.yaml — helm install quillet-public ./charts/quillet -f public.yaml
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.3.0' }
+replicaCount: 6
+assets:
+  backend: s3
+  s3: { endpoint: https://fra1.digitaloceanspaces.com, bucket: acme-quillet }
+ingress:
+  enabled: true
+  host: cms.example.com
+  tls: { issuer: letsencrypt-prod }
+config: { baseUrl: https://cms.example.com }
+serve: { api: true, dashboard: false, mcp: false }
+existingSecret: quillet-secrets
+```
+
+The internal release carries the dashboard and the MCP endpoint behind an
+internal ingress, and is where people sign in and approve assistants:
+
+```yaml
+# internal.yaml — helm install quillet-internal ./charts/quillet -f internal.yaml
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.3.0' }
+assets:
+  backend: s3
+  s3: { endpoint: https://fra1.digitaloceanspaces.com, bucket: acme-quillet }
+ingress:
+  enabled: true
+  className: nginx-internal
+  host: cms.internal.example.com
+  tls: { issuer: letsencrypt-prod }
+config: { baseUrl: https://cms.internal.example.com }
+serve: { api: true, dashboard: true, mcp: true }
+existingSecret: quillet-secrets
+```
+
+An internal ingress is enough for assistants that run on people's own machines
+— Claude Desktop, Claude Code, LM Studio, Cursor — but not for claude.ai's or
+ChatGPT's connectors: those call from the vendor's cloud, so they need `/mcp`
+reachable over public HTTPS, and with it the registration and token endpoints
+(`/api/v1/oauth/*`) of the release that issues their tokens.
+
+Both share the bucket because files have no environments, and the index
+migration runs in both — it is idempotent. An MCP-only release
+(`serve: { api: false, dashboard: false, mcp: true }`) is a third shape: set its
+`mcp.issuerUrl` to the release that serves the API, and list its `/mcp` URL in
+that release's `mcp.resourceUrls`, so a token issued there is accepted here.
+Both releases read one database, so a token revoked on either is refused by
+both on its next request.
 
 **Statelessness.** Sessions and rate-limit counters live in Redis, so any pod
 serves any request. Nothing is written to the root filesystem — it stays

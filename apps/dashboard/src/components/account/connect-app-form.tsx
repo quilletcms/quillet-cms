@@ -1,52 +1,53 @@
-import { useRef } from 'react'
+import { useId } from 'react'
+import { Controller } from 'react-hook-form'
 import { z } from 'zod'
-import { useCreateToken, type TokenApp } from '@/api/hooks/tokens'
+import { useCreateToken } from '@/api/hooks/tokens'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
+import { FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { APPS, appLabel } from '@/lib/connected-apps'
+import { USER_SCOPES } from '@/lib/connected-apps'
+import { copy } from '@/lib/copy'
 import type { components, operations } from '@/api/schema'
 
 type MintedPersonalTokenView = components['schemas']['MintedPersonalTokenView']
 type CreateBody = operations['auth.createToken']['requestBody']['content']['application/json']
+type UserScope = (typeof USER_SCOPES)[number]['scope']
 
 /**
- * The same lifetimes the Tokens form offers, ninety days first: an assistant
- * that is forgotten should stop mattering on its own.
+ * The lifetimes the approval page offers, in its words, ninety days chosen:
+ * a connection that is forgotten should stop mattering on its own. No
+ * "Never" — that is what the Tokens page is for, and a terminal's token is
+ * not an assistant's.
  */
-const LIFETIMES: { value: NonNullable<CreateBody['expiresIn']> | ''; label: string }[] = [
-  { value: '90d', label: '90 days' },
-  { value: '30d', label: '30 days' },
-  { value: '365d', label: 'A year' },
-  { value: '', label: 'Never' },
-]
+const LIFETIMES = ['30d', '90d', '365d'] as const
 
-const APP_IDS = APPS.map((app) => app.id) as [TokenApp, ...TokenApp[]]
+const SCOPE_NAMES = USER_SCOPES.map((each) => each.scope) as [UserScope, ...UserScope[]]
 
 const schema = z
   .object({
-    app: z.enum(APP_IDS),
     name: z
       .string()
       .trim()
       .min(1, 'Name the app, so it can be recognised in this list later.')
       .max(64, 'Use at most 64 characters.'),
-    expiresIn: z.enum(['30d', '90d', '365d', '']),
+    scopes: z.array(z.enum(SCOPE_NAMES)).min(1, 'Tick at least one scope.'),
+    expiresIn: z.enum(LIFETIMES),
   })
   .transform((values): CreateBody => ({
     name: values.name,
-    app: values.app,
-    expiresIn: values.expiresIn === '' ? null : values.expiresIn,
+    // The app is whatever the person called it: the list has no other name
+    // for a client it never met, and `app` being set at all is what keeps
+    // this token off the Tokens page.
+    app: values.name,
+    scopes: values.scopes,
+    expiresIn: values.expiresIn,
   }))
-
-/** The name the form proposes for an app: its label, or nothing for Other. */
-function proposedName(app: TokenApp): string {
-  return app === 'other' ? '' : appLabel(app)
-}
 
 interface ConnectAppFormProps {
   /** Handed the response, secret and all — the only place it will ever exist. */
@@ -54,84 +55,103 @@ interface ConnectAppFormProps {
 }
 
 /**
- * Which app, what to call the connection, and how long it lives.
+ * A token for a client that is configured with a header rather than signing
+ * in — Claude Code, LM Studio — named, scoped and given a lifetime, as the
+ * approval page would have asked of an app that connected by URL.
  *
- * The name follows the app — choosing ChatGPT names the token "ChatGPT" —
- * until the person edits it, after which it is theirs: a second Claude at
- * work is "Claude at work", and switching the app underneath it must not
- * throw that away. "Other" proposes nothing, because the only name worth
- * having for an app this list does not know is the one the person types.
+ * Read is ticked from the start: the least a token can be allowed to do is
+ * the answer somebody gets by not thinking about it.
  */
 export function ConnectAppForm({ onMinted }: ConnectAppFormProps) {
   const create = useCreateToken()
+  const scopesId = useId()
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: {
-      app: 'claude-desktop' as const,
-      name: proposedName('claude-desktop'),
-      expiresIn: '90d' as const,
+      name: '',
+      scopes: ['content:read'],
+      expiresIn: '90d',
     },
     mutate: (body) => create.mutateAsync(body),
     onSuccess: onMinted,
   })
-  // What the form last proposed, so an untouched name can be told from an
-  // edited one without watching every keystroke.
-  const proposed = useRef(proposedName('claude-desktop'))
-
-  function onAppChange(app: TokenApp) {
-    const current = form.getValues('name')
-    if (current === proposed.current) {
-      proposed.current = proposedName(app)
-      form.setValue('name', proposed.current)
-    }
-  }
 
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
       <Field
         control={form.control}
-        name="app"
-        label="App"
-        help="Which assistant this token is for."
-      >
-        {(field) => (
-          <NativeSelect
-            {...field}
-            value={field.value}
-            onChange={(event) => {
-              field.onChange(event)
-              onAppChange(event.target.value as TokenApp)
-            }}
-          >
-            {APPS.map((app) => (
-              <option key={app.id} value={app.id}>
-                {app.label}
-              </option>
-            ))}
-          </NativeSelect>
-        )}
-      </Field>
-
-      <Field
-        control={form.control}
         name="name"
         label="Name"
-        help="How it is listed here — Claude at work, ChatGPT on the laptop."
+        help="How it is listed here — LM Studio, Claude Code on the laptop."
       >
         {(field) => <Input autoComplete="off" {...field} />}
       </Field>
+
+      <Controller
+        control={form.control}
+        name="scopes"
+        render={({ field, fieldState }) => (
+          // The wiring `FieldLayout` gives a control, on the group itself, as
+          // the new-key form does: "at least one" is about the set and not
+          // about any one box, so the fieldset is what the message describes.
+          <FieldSet
+            aria-describedby={fieldState.error?.message ? `${scopesId}-error` : undefined}
+            aria-invalid={fieldState.error?.message ? true : undefined}
+          >
+            <FieldLegend variant="label">Scopes</FieldLegend>
+            <div className="flex flex-col gap-3">
+              {USER_SCOPES.map(({ scope, label, description }) => {
+                const boxId = `${scopesId}-${scope}`
+                return (
+                  // The label is the scope's name and the sentence is the box's
+                  // description, as on the approval page: a name that swallowed
+                  // the sentence would read as a paragraph where a choice is.
+                  <div key={scope} className="flex items-start gap-2 text-sm">
+                    <Checkbox
+                      id={boxId}
+                      className="mt-0.5"
+                      checked={field.value.includes(scope)}
+                      aria-describedby={`${boxId}-help`}
+                      onCheckedChange={(checked) => {
+                        const held = new Set(field.value)
+                        if (checked === true) held.add(scope)
+                        else held.delete(scope)
+                        // Rebuilt in `USER_SCOPES` order, so what is posted
+                        // never depends on the order the boxes were ticked in.
+                        field.onChange(SCOPE_NAMES.filter((one) => held.has(one)))
+                      }}
+                      onBlur={field.onBlur}
+                    />
+                    <div>
+                      <label htmlFor={boxId} className="font-medium">
+                        {label}
+                      </label>
+                      <p id={`${boxId}-help`} className="text-muted-foreground">
+                        {description}
+                      </p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            {fieldState.error?.message ? (
+              <FieldError id={`${scopesId}-error`} errors={[fieldState.error]} />
+            ) : null}
+          </FieldSet>
+        )}
+      />
 
       <Field
         control={form.control}
         name="expiresIn"
         label="Expires"
-        help="The app is you, in every project, for as long as the token lives."
+        help="The app acts as you, within these scopes, until the token expires."
       >
         {(field) => (
-          <NativeSelect {...field} value={String(field.value ?? '')}>
+          <NativeSelect {...field}>
             {LIFETIMES.map((lifetime) => (
-              <option key={lifetime.label} value={lifetime.value}>
-                {lifetime.label}
+              <option key={lifetime} value={lifetime}>
+                {copy.approveApp.lifetimes[lifetime]}
               </option>
             ))}
           </NativeSelect>
@@ -145,7 +165,7 @@ export function ConnectAppForm({ onMinted }: ConnectAppFormProps) {
           </Button>
         </DialogClose>
         <Button type="submit" disabled={pending}>
-          Connect
+          Mint token
         </Button>
       </DialogFooter>
     </ApiForm>

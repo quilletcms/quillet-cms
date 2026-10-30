@@ -10,8 +10,8 @@ import type { Role } from '../projects/roles'
  * Roles stay the model for people and scopes for machines, and the two are
  * reconciled in two places that answer opposite questions: `SCOPE_MIN_ROLE`
  * below says which role satisfies a scope, for a person on a `@RequireScope`
- * route; `ProjectRoleGuard.authoriseKey` says which scope satisfies a role, for
- * a key on a `@RequireRole` one. Neither is the inverse of the other, which is
+ * route; `authoriseActor` says which scope satisfies a role, for a key — or a
+ * person's scoped token — on a `@RequireRole` one. Neither is the inverse of the other, which is
  * why both exist.
  */
 export const SCOPES = [

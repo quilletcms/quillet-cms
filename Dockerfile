@@ -37,9 +37,11 @@ RUN npm run build -w apps/dashboard \
 FROM deps AS prod-deps
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --omit=dev -w apps/api --include-workspace-root=false
-# npm hoists everything to the root, so `apps/api/node_modules` does not exist
-# in this tree. Create it empty rather than making the runtime COPY conditional
-# — if a future dependency conflict forces a nested install, it is carried.
+# npm hoists to the root what it can and nests in `apps/api/node_modules` what
+# conflicts with another workspace's version — today `file-type` and the MCP
+# SDK (`@modelcontextprotocol/sdk`), which the API pins apart from the copy the
+# root's tooling pulls in. Both directories are carried. The `mkdir` keeps the
+# runtime COPY unconditional should a later lockfile hoist everything again.
 RUN mkdir -p apps/api/node_modules
 
 # ── runtime ──────────────────────────────────────────────────────────────────
