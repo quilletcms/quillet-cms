@@ -1,11 +1,17 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
 import request from 'supertest'
 import { servedRoles } from '../src/app/roles'
+import { bearerOf } from '../src/auth/guards/personal-token.guard'
+import { PersonalTokensService } from '../src/auth/personal-tokens/personal-tokens.service'
+import { User, type UserDocument } from '../src/auth/schemas/user.schema'
 import { ServeGuard } from '../src/app/serve.guard'
 import { ConfigService } from '../src/config/config.module'
 import { parseConfig } from '../src/config/config.schema'
+import { listeningPort, mcpClients } from './helpers/mcp'
 import { withTestApp, type TestApp } from './setup'
 
 /**
@@ -72,6 +78,30 @@ describe('role switches', () => {
       expect(post.body).toEqual(API_NOT_SERVED_BODY)
       expect((await http().get('/api').expect(404)).body).toEqual(API_NOT_SERVED_BODY)
       expect((await http().get('/d').expect(404)).body).toEqual(API_NOT_SERVED_BODY)
+    })
+
+    /**
+     * What this shape is *for*: the MCP-only half of a split deployment, which
+     * answers an assistant's calls with a token the full instance issued.
+     * Nothing here can mint one — the API is off — so the person and the token
+     * are written straight to the shared database, as the full instance would
+     * have written them.
+     */
+    it('serves an authenticated MCP client', async () => {
+      const users = harness!.app.get<Model<UserDocument>>(getModelToken(User.name))
+      const user = await users.create({ email: 'mcp-only@example.test', name: 'MCP only' })
+      const { token, secret } = await harness!.app
+        .get(PersonalTokensService)
+        .mint(user._id.toString(), 'split deployment', '30d')
+
+      const clients = mcpClients(() => listeningPort(harness!.app))
+      try {
+        const client = await clients.connect(bearerOf(token.tokenId, secret))
+        const { tools } = await client.listTools()
+        expect(tools.map((tool) => tool.name)).toContain('list_projects')
+      } finally {
+        await clients.closeAll()
+      }
     })
   })
 
