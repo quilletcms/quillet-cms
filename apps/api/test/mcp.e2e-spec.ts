@@ -300,6 +300,12 @@ describe('the MCP endpoint', () => {
       const allowed = res.headers['access-control-allow-headers'].toLowerCase()
       expect(allowed).toContain('authorization')
       expect(allowed).toContain('mcp-protocol-version')
+
+      // What a cross-origin client may read off the answer itself: the
+      // challenge that sends it to sign in, and how long a 429 asks it to wait.
+      const refused = await post(LIST_TOOLS).set('Origin', 'https://inspector.example').expect(401)
+      const exposed = refused.headers['access-control-expose-headers'].toLowerCase().split(',')
+      expect(exposed).toEqual(expect.arrayContaining(['www-authenticate', 'retry-after']))
     })
   })
 })

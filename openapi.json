@@ -1473,14 +1473,13 @@
                     }
                   },
                   "expiresIn": {
-                    "nullable": true,
-                    "description": "`null` is a token that does not expire.",
                     "type": "string",
                     "enum": [
                       "30d",
                       "90d",
                       "365d"
-                    ]
+                    ],
+                    "description": "How long the token lives. An app’s token always expires."
                   }
                 },
                 "required": [

@@ -160,6 +160,11 @@ const authorizeParamsSchema = z.object({
 /**
  * The approval: the request again, re-validated in full, with what the person
  * decided — the scopes they left ticked, at least one, and the lifetime.
+ *
+ * The lifetime is one of the offered three and never `null`: a token minted by
+ * hand may be made not to expire, deliberately, but one handed to somebody
+ * else's app always does, so the approval page offers no "never" and the API
+ * takes none.
  */
 const approveSchema = authorizeParamsSchema.extend({
   scopes: z
@@ -170,8 +175,7 @@ const approveSchema = authorizeParamsSchema.extend({
     .min(1, 'Tick at least one scope.'),
   expiresIn: z
     .enum(TOKEN_LIFETIME_CHOICES, `Choose one of: ${TOKEN_LIFETIME_CHOICES.join(', ')}.`)
-    .nullable()
-    .meta({ description: '`null` is a token that does not expire.' }),
+    .meta({ description: 'How long the token lives. An app’s token always expires.' }),
 })
 
 /** The token request (RFC 6749 §4.1.3), as the document describes it. */

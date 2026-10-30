@@ -70,8 +70,10 @@ const MCP_CORS: cors.CorsOptions = {
     'Accept',
   ],
   // `WWW-Authenticate` is how a client finds the sign-in from a 401 (§5.1), and
-  // a cross-origin client cannot read it unless it is exposed.
-  exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'X-Request-Id'],
+  // a cross-origin client cannot read it unless it is exposed. `Retry-After`
+  // likewise: it is what a 429 from the MCP or auth budget says to wait, and a
+  // client that cannot read it can only guess, or retry at once.
+  exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'X-Request-Id', 'Retry-After'],
   // No cookies, as on delivery: nothing on these paths reads one.
   credentials: false,
   maxAge: 600,

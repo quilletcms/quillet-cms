@@ -58,7 +58,7 @@ export type AuthorizeParams = {
 /** What an approval adds to the request: the scopes left ticked and the lifetime chosen. */
 export type ApproveParams = AuthorizeParams & {
   scopes: UserScope[]
-  expiresIn: TokenLifetime | null
+  expiresIn: TokenLifetime
 }
 
 /**

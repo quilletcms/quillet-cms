@@ -3766,10 +3766,10 @@ export interface operations {
                     resource?: string;
                     scopes: ("read" | "write" | "publish")[];
                     /**
-                     * @description `null` is a token that does not expire.
-                     * @enum {string|null}
+                     * @description How long the token lives. An app’s token always expires.
+                     * @enum {string}
                      */
-                    expiresIn: "30d" | "90d" | "365d" | null;
+                    expiresIn: "30d" | "90d" | "365d";
                 };
             };
         };

@@ -258,7 +258,7 @@ describe('oauth clients and discovery', () => {
     const metadata = await http().get(METADATA).set('Origin', ORIGIN).expect(200)
     expect(metadata.headers['access-control-allow-origin']).toBe('*')
     expect(metadata.headers['access-control-expose-headers']).toBe(
-      'WWW-Authenticate,Mcp-Session-Id,X-Request-Id',
+      'WWW-Authenticate,Mcp-Session-Id,X-Request-Id,Retry-After',
     )
   })
 
@@ -772,11 +772,14 @@ describe('oauth authorization code flow', () => {
       { ...params, scopes: [], expiresIn: '90d' },
       { ...params, scopes: ['admin'], expiresIn: '90d' },
       { ...params, scopes: ['read'], expiresIn: '7d' },
+      // An assistant's token always expires: the approval page offers no
+      // "never", and the API does not take one it was not offered.
+      { ...params, scopes: ['read'], expiresIn: null },
     ]) {
       const res = await approve(cookie, body).expect(422)
       expect(res.headers.location).toBeUndefined()
       expect(res.body.fields).toEqual(
-        body.expiresIn === '7d'
+        body.expiresIn === '7d' || body.expiresIn === null
           ? { expiresIn: expect.any(String) }
           : { scopes: expect.any(String) },
       )
