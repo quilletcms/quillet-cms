@@ -437,9 +437,7 @@ describe('parseConfig', () => {
       'https://user:secret@cms.example.com',
       'ftp://cms.example.com',
     ])
-      expect(() => parse({ MCP_ISSUER_URL: issuer })).toThrow(
-        /MCP_ISSUER_URL.*(origin|https?)/s,
-      )
+      expect(() => parse({ MCP_ISSUER_URL: issuer })).toThrow(/MCP_ISSUER_URL.*(origin|https?)/s)
     expect(parse({ MCP_ISSUER_URL: 'https://cms.example.com/' }).mcp.issuerUrl).toBe(
       'https://cms.example.com/',
     )
