@@ -6,8 +6,9 @@ import type { HydratedDocument } from 'mongoose'
  *
  * Registration is public and free (design §5.2) — any caller can make as many
  * clients as the auth rate limit lets it — so rows must not accumulate. A
- * client in use is `touch`ed at every approval and moves its own expiry on; one
- * nobody approves is gone a season later, and its next sign-in simply
+ * client in use moves its own expiry on — at every approval, every code
+ * exchange, and every minute in which a token issued to it is presented — and
+ * one nobody uses is gone a season later, and its next sign-in simply
  * registers again, which is what an MCP client does anyway on a `client_id` it
  * is told is unknown.
  */
@@ -52,8 +53,9 @@ export class OAuthClient {
   createdAt!: Date
 
   /**
-   * The last approval for this client, at a minute's resolution — and what the
-   * TTL index counts from. Set to `createdAt` at registration rather than left
+   * The last time this client was used — approved, its code exchanged, or a
+   * token issued to it presented — at a minute's resolution, and what the TTL
+   * index counts from. Set to `createdAt` at registration rather than left
    * null, because a row the TTL monitor cannot read a date from is a row it
    * never deletes.
    */

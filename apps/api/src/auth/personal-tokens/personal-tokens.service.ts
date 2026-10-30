@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { SecretHasher, newSecret } from '../../common/secret-hasher'
 import { REDIS } from '../../db/redis.module'
 import type { Scope } from '../../keys/scopes'
+import { OAuthClient, type OAuthClientDocument } from '../oauth-server/oauth-client.schema'
 import { User, type UserDocument } from '../schemas/user.schema'
 import { PersonalToken, type PersonalTokenDocument } from './schemas/personal-token.schema'
 
@@ -90,6 +91,7 @@ export class PersonalTokensService {
   constructor(
     @InjectModel(PersonalToken.name) private readonly tokens: Model<PersonalTokenDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
+    @InjectModel(OAuthClient.name) private readonly clients: Model<OAuthClientDocument>,
     private readonly secrets: SecretHasher,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
@@ -267,6 +269,16 @@ export class PersonalTokensService {
    * rejection. "Recent enough" is the later of what the row says and what this
    * process has already sent, because the write is not awaited and the next
    * request's `findOne` can easily overtake it.
+   *
+   * A token an OAuth approval issued also moves its client's `lastUsedAt` on,
+   * in the same minute and on the same terms. The client's registration
+   * expires after 90 days unused (`OAUTH_CLIENT_TTL_SECONDS`), and an
+   * assistant that signed in once and has been calling ever since is a client
+   * in use: if only approvals counted, a 90-day token would outlive nothing
+   * but its own client, and the sign-in after it expired would be refused as
+   * an app nobody registered. Keyed by `clientId` rather than read first, so
+   * it costs one write and no round trip, and a client already gone matches
+   * nothing.
    */
   private recordUse(token: PersonalTokenDocument): void {
     const now = Date.now()
@@ -280,5 +292,14 @@ export class PersonalTokensService {
       .updateOne({ _id: token._id }, { $set: { lastUsedAt: stamp } })
       .exec()
       .catch(() => {})
+    if (token.clientId) {
+      void this.clients
+        .updateOne(
+          { clientId: token.clientId, lastUsedAt: { $lt: stamp } },
+          { $set: { lastUsedAt: stamp } },
+        )
+        .exec()
+        .catch(() => {})
+    }
   }
 }

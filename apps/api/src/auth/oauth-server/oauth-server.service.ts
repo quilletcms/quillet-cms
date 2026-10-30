@@ -187,7 +187,9 @@ export class OAuthServerService {
    *
    * The token's name and app are the client's name as it stands now, its
    * scopes and lifetime what the person approved; nothing the client sends
-   * here can change either.
+   * here can change either. The client is `touch`ed here too: a redeemed code
+   * is the client in use, and from now on it is kept alive by the token's own
+   * use (`PersonalTokensService.recordUse`).
    */
   async exchange(body: unknown, isForm: boolean): Promise<OAuthTokenView> {
     if (!isForm) throw new OAuthError('invalid_request', NOT_A_FORM)
@@ -223,6 +225,7 @@ export class OAuthServerService {
       scopes: grant.scopes,
       clientId: client.clientId,
     })
+    this.clients.touch(client)
     return {
       access_token: bearerOf(token.tokenId, secret),
       token_type: 'Bearer',

@@ -648,6 +648,65 @@ describe('oauth authorization code flow', () => {
     expect(refused.body.error).toBe('invalid_client')
   })
 
+  /**
+   * A client's registration lives as long as it is in use (§5.2), and "in use"
+   * is the token working, not only the approval that issued it: otherwise a
+   * client dies with its first 90-day token and the sign-in that follows the
+   * expiry is refused as an unknown client.
+   */
+  describe('keeping a client alive', () => {
+    const clients = () =>
+      harness!.app.get<Model<OAuthClientDocument>>(getModelToken(OAuthClient.name))
+    const aged = () => new Date(Date.now() - 30 * 86_400_000)
+
+    /** The row's `lastUsedAt` once it has moved past `since`, or `null` if it never does. */
+    async function advancedPast(clientId: string, since: Date): Promise<Date | null> {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const row = await clients().findOne({ clientId }).exec()
+        if (row && row.lastUsedAt.getTime() > since.getTime()) return row.lastUsedAt
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      return null
+    }
+
+    /** Ages the row, and this process's note of it, as `touch` reads both. */
+    async function age(clientId: string, at: Date) {
+      await clients()
+        .updateOne({ clientId }, { $set: { lastUsedAt: at } })
+        .exec()
+      const service = harness!.app.get(OAuthClientsService) as unknown as {
+        noted: Map<string, number>
+      }
+      service.noted.set(clientId, at.getTime())
+    }
+
+    it('moves the expiry on when a token issued to it is used', async () => {
+      const kept = await registerClient('Kept', ['https://claude.ai/cb'])
+      const code = await codeFor(['read'], { client_id: kept })
+      const issued = await exchange({ code, client_id: kept }).expect(200)
+      const since = aged()
+      await age(kept, since)
+
+      await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${issued.body.access_token}`)
+        .expect(200)
+
+      expect(await advancedPast(kept, since)).not.toBeNull()
+    })
+
+    it('moves the expiry on at the token exchange', async () => {
+      const kept = await registerClient('Exchanged', ['https://claude.ai/cb'])
+      const code = await codeFor(['read'], { client_id: kept })
+      const since = aged()
+      await age(kept, since)
+
+      await exchange({ code, client_id: kept }).expect(200)
+
+      expect(await advancedPast(kept, since)).not.toBeNull()
+    })
+  })
+
   /** Hashed at rest and gone in two minutes (§10). */
   it('lets a code die after 120 seconds', async () => {
     const code = await codeFor()

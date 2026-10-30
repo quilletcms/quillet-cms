@@ -16,6 +16,7 @@ import { GitHubProvider } from './oauth/github.provider'
 import { GoogleProvider } from './oauth/google.provider'
 import { OAuthSignInService } from './oauth/oauth-sign-in.service'
 import { GITHUB_PROVIDER, GOOGLE_PROVIDER } from './oauth/provider'
+import { OAuthClient, OAuthClientSchema } from './oauth-server/oauth-client.schema'
 import { PersonalTokensController } from './personal-tokens/personal-tokens.controller'
 import { PersonalTokensService } from './personal-tokens/personal-tokens.service'
 import {
@@ -33,6 +34,11 @@ import { SessionStore } from './session.store'
       // A personal access token belongs to a person rather than to a project,
       // so it lives here beside the people rather than with the API keys.
       { name: PersonalToken.name, schema: PersonalTokenSchema },
+      // Written, never read, and only by `PersonalTokensService.recordUse`: a
+      // token an approval issued keeps its OAuth client's registration alive.
+      // `OAuthServerModule` owns the collection and imports this module, so
+      // the model is registered here too rather than imported back.
+      { name: OAuthClient.name, schema: OAuthClientSchema },
       // Read only, and only by `KeyIdentityService`, so that `auth/me` can name
       // a key's project and environment rather than answer with their ids.
       // Registered here as `AssetsModule` registers the document models it
