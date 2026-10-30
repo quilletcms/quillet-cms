@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { escapeRegExp } from '../assets/inputs'
 import { FieldValidationException } from '../common/errors/field-error'
+import { isTimeLimitExceeded } from '../db/time-limit'
 import { linkRefsOf } from '../schemas/links'
 import { defaultLocaleBindings } from './bases'
 import { collectReferences } from '../schemas/references'
@@ -86,7 +87,21 @@ export const DEFAULT_SEARCH_RESULTS = 20
 /** The cap §6.5 sets: a search is for finding a document, not for reading an environment. */
 export const MAX_SEARCH_RESULTS = 50
 
+/**
+ * How long Mongo may spend on one search before giving it up, in milliseconds.
+ *
+ * The match is an unanchored regex no index serves, so `MAX_SEARCH_RESULTS`
+ * caps what is *returned* but not what is *read*: a query that matches
+ * nothing scans every document in the environment. An assistant may call this
+ * many times a minute, so the scan is bounded in time as well — five seconds,
+ * far beyond what a search of any environment Quillet is meant for takes, and
+ * short enough that a pathological one cannot hold a connection from the pool.
+ */
+const SEARCH_MAX_TIME_MS = 5_000
+
 const COULD_NOT_SEARCH = 'Could not search the documents.'
+const SEARCH_TOO_SLOW =
+  'The search took too long. Narrow it with a prefix, a type or a locale, and try again.'
 const COULD_NOT_LIST = 'Could not list the documents.'
 const COULD_NOT_READ = 'Could not read the document.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
@@ -429,7 +444,8 @@ export class DocumentsQueryService {
    * locale is a filter, checked so a typo answers, and no locale is every
    * locale. The prefix is the one condition an index can use (the key range
    * inside `projectId, envId, key`); the match itself is an unanchored regex,
-   * which no index serves, so the cap keeps what it costs to read to one page.
+   * which no index serves, so the cap keeps what it returns to one page and
+   * `SEARCH_MAX_TIME_MS` keeps what it may read to a few seconds.
    * Folder `_index` rows are left out, as a listing leaves them out.
    */
   async search(ctx: ContentContext, query: SearchQuery): Promise<DocumentView[]> {
@@ -480,8 +496,20 @@ export class DocumentsQueryService {
       // and an ObjectId still says which row was made later.
       .sort({ updatedAt: -1, _id: -1 })
       .limit(limit)
+      .maxTimeMS(SEARCH_MAX_TIME_MS)
       .lean()
       .exec()
+      .catch((err: unknown) => {
+        // A 503, as the other "not now" answers are: nothing about the request
+        // was wrong, and what to change is said in the sentence a model reads.
+        if (isTimeLimitExceeded(err)) {
+          throw new HttpException(
+            { error: 'unavailable', message: SEARCH_TOO_SLOW },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          )
+        }
+        throw err
+      })
     return this.viewsOf(ctx, rows)
   }
 

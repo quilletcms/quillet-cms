@@ -1,4 +1,5 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { mongo, Query } from 'mongoose'
 import request from 'supertest'
 import { bearerOf } from '../src/auth/guards/personal-token.guard'
 import { createProject, docs, registerAndLogin, type DocumentsClient } from './helpers/factory'
@@ -96,6 +97,7 @@ describe('searching documents', () => {
     })
   })
   afterEach(async () => {
+    jest.restoreAllMocks()
     await clients.closeAll()
   })
   afterAll(async () => {
@@ -155,5 +157,35 @@ describe('searching documents', () => {
       content: [{ type: 'text', text: 'No such project.' }],
     })
     expect(missing).toEqual(strangers)
+  })
+
+  /**
+   * The match is an unanchored regex no index serves, so the scan is bounded
+   * in time as well as in rows: Mongo gives up after `maxTimeMS`, and the
+   * answer says what to do about it rather than `Something went wrong.`
+   */
+  it('bounds a search in time and says how to narrow one that runs out', async () => {
+    const exec = Query.prototype.exec
+    const limits: unknown[] = []
+    jest.spyOn(Query.prototype, 'exec').mockImplementation(function (
+      this: Query<unknown, unknown>,
+    ) {
+      const limit = this.getOptions().maxTimeMS
+      if (limit === undefined) return exec.call(this)
+      limits.push(limit)
+      return Promise.reject(
+        new mongo.MongoServerError({
+          message: 'operation exceeded time limit',
+          code: 50,
+          codeName: 'MaxTimeMSExpired',
+        }),
+      )
+    })
+
+    const result = await search({ query: 'pric' })
+    expect(limits).toEqual([expect.any(Number)])
+    expect(limits[0]).toBeGreaterThan(0)
+    expect(result.isError).toBe(true)
+    expect(result.content[0]!.text).toMatch(/took too long.*prefix, a type or a locale/)
   })
 })
