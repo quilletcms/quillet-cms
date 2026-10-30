@@ -244,9 +244,11 @@ export class OAuthServerController {
       'than `client_name` and `redirect_uris` is ignored, and the answer says what was ' +
       'registered; a client that sends no name is named after the host of its first ' +
       'redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` ' +
-      'or `[::1]`, or an app scheme written as reverse DNS, never carries a fragment, and is ' +
-      'written the way a URL parser writes it back (`https://claude.ai` may omit the root slash). ' +
-      'A client unused for 90 days is deleted.',
+      'or `[::1]`, or an app’s own scheme (`com.example.app:`, `cursor:`; never `ws`, `wss`, ' +
+      '`ftp`, `file`, `javascript`, `data`, `vbscript`, `blob` or `about`), never carries a ' +
+      'fragment, and is written the way a URL parser writes it back (`https://claude.ai` may ' +
+      'omit the root slash). A client unused for 90 days is deleted; a token issued to it ' +
+      'being used counts as use.',
     auth: [],
     body: registerSchema,
     status: 201,

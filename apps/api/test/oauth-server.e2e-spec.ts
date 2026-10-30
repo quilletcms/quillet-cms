@@ -112,6 +112,20 @@ describe('oauth clients and discovery', () => {
     expect(res.body).not.toHaveProperty('client_uri')
   })
 
+  /** Cursor's registration, as it sends it: its own scheme, its site, and a loopback port. */
+  it('registers cursor with its own undotted scheme', async () => {
+    const redirect_uris = [
+      'cursor://anysphere.cursor-mcp/oauth/callback',
+      'https://www.cursor.com/agents/mcp/oauth/callback',
+      'http://localhost:8787/callback',
+    ]
+    const res = await http()
+      .post(REGISTER)
+      .send({ client_name: 'Cursor', redirect_uris })
+      .expect(201)
+    expect(res.body).toMatchObject({ client_name: 'Cursor', redirect_uris })
+  })
+
   it('refuses a plain-http redirect uri under redirect_uris', async () => {
     const res = await http()
       .post(REGISTER)

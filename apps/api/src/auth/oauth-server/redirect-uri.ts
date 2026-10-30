@@ -10,11 +10,25 @@
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /**
- * Schemes that are never a place to deliver a code to, named so the refusal
- * can say so. None of them contains a dot, so the reverse-DNS rule below would
- * refuse them too — this is for the sentence, not the safety.
+ * Schemes that are never a place to deliver a code to.
+ *
+ * A private-use scheme is accepted otherwise, so this list *is* the safety
+ * now, not only the sentence: the ones a browser runs or renders itself
+ * (`javascript:`, `data:`, `vbscript:`, `blob:`, `about:`) and the web's other
+ * special schemes (`ws:`, `wss:`, `ftp:`, `file:`), none of which is an app
+ * listening for a code. `http:` and `https:` have their own rules above it.
  */
-const DANGEROUS_SCHEMES = new Set(['javascript:', 'data:', 'file:', 'vbscript:', 'blob:'])
+const DANGEROUS_SCHEMES = new Set([
+  'javascript:',
+  'data:',
+  'file:',
+  'vbscript:',
+  'blob:',
+  'about:',
+  'ws:',
+  'wss:',
+  'ftp:',
+])
 
 /**
  * Whitespace and control characters (C0, DEL and C1), anywhere in the string.
@@ -35,10 +49,12 @@ const CONTROL_OR_SPACE = /[\p{Cc}\s]/u
  * the one value in the flow an attacker most wants to choose. Allowed is what
  * every known MCP client needs and no more: `https` with a host (claude.ai and
  * ChatGPT call back to their own domains), plain `http` only to loopback on any
- * port (Claude Code and LM Studio listen locally), and a private-use scheme
- * written as reverse DNS with at least one dot (`com.example.app:/callback`,
- * RFC 8252 §7.1). Never a fragment: RFC 6749 §3.1.2 forbids one, and a code
- * appended after a `#` would never reach a server at all.
+ * port (Claude Code and LM Studio listen locally), and an app's private-use
+ * scheme (RFC 8252 §7.1) — `com.example.app:/callback`, and `cursor://…` too.
+ * The RFC recommends reverse DNS for these, but Cursor registers a scheme with
+ * no dot, so any scheme the parser accepts will do that is not one of the web's
+ * own or on the list above. Never a fragment: RFC 6749 §3.1.2 forbids one, and
+ * a code appended after a `#` would never reach a server at all.
  *
  * A sentence rather than a code, because it is shown to whoever is setting up
  * the client — under `redirect_uris` in the 422 — and has to say what to change.
@@ -70,9 +86,6 @@ function schemeProblem(url: URL): string | null {
   }
   if (DANGEROUS_SCHEMES.has(url.protocol)) {
     return `The ${url.protocol} scheme cannot be a redirect URI.`
-  }
-  if (!url.protocol.slice(0, -1).includes('.')) {
-    return 'An app’s own scheme has to be written as reverse DNS, such as com.example.app:/callback.'
   }
   return null
 }

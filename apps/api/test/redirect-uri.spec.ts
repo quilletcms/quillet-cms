@@ -7,7 +7,8 @@ import { redirectHostOf, redirectUriProblem } from '../src/auth/oauth-server/red
  * one value in the flow an attacker most wants to choose. What is allowed is
  * what every known client needs and nothing more: https anywhere, plain http
  * only back to the machine the client runs on (RFC 8252 loopback), and an app's
- * own reverse-DNS scheme.
+ * own private-use scheme — any one that is not a web or otherwise special
+ * scheme, dotted or not, because Cursor registers `cursor://`.
  */
 describe('redirectUriProblem', () => {
   it.each([
@@ -18,6 +19,10 @@ describe('redirectUriProblem', () => {
     'http://localhost/cb',
     'com.example.app:/oauth',
     'com.example.app://callback',
+    // RFC 8252 §7.1 asks for reverse DNS, but it is a recommendation clients
+    // do not all follow: Cursor's own scheme has no dot.
+    'myapp:/callback',
+    'cursor://anysphere.cursor-mcp/oauth/callback',
     // The one spelling that is not the parser's own: a bare origin, which the
     // parser writes with the root path's slash.
     'https://claude.ai',
@@ -32,7 +37,18 @@ describe('redirectUriProblem', () => {
     'not a url',
     'data:text/html,x',
     'file:///etc/passwd',
-    'myapp:/callback',
+    'vbscript:msgbox(1)',
+    'blob:https://claude.ai/0b6c',
+    'about:blank',
+    // Special schemes that are not http: the browser handles them itself, and
+    // none is a place an app is listening for a code.
+    'ws://localhost:8080/cb',
+    'wss://claude.ai/cb',
+    'ftp://claude.ai/cb',
+    // A private-use scheme is held to the same rules as any other: no
+    // fragment, and the parser's own spelling (a scheme is lower case).
+    'cursor://anysphere.cursor-mcp/oauth/callback#x',
+    'Cursor://anysphere.cursor-mcp/oauth/callback',
     'http://localhost.evil.example/cb',
     'http://127.0.0.2/cb',
     '',
@@ -73,5 +89,7 @@ describe('redirectHostOf', () => {
     ['http://[::1]:8080/cb', '[::1]'],
     ['com.example.app:/oauth', 'com.example.app'],
     ['com.evil.app://claude.ai/cb', 'com.evil.app'],
+    ['cursor://anysphere.cursor-mcp/oauth/callback', 'cursor'],
+    ['myapp://claude.ai/cb', 'myapp'],
   ])('shows %s as %s', (uri, host) => expect(redirectHostOf(uri)).toBe(host))
 })
