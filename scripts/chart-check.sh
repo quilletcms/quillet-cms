@@ -88,4 +88,18 @@ mustfail --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --
 # Webhook booleans reach the ConfigMap as the "1"/"0" the app reads.
 OUT=$(render --set existingSecret=s --set config.webhookWorker=false --set config.webhookAllowPrivateNetworks=true)
 has 'WEBHOOK_WORKER: "0"' "$OUT"; has 'WEBHOOK_ALLOW_PRIVATE_NETWORKS: "1"' "$OUT"
+
+# Roles: the API and the dashboard on and MCP off by default, the issuer left
+# to BASE_URL, no other resource URLs, the default per-token budget.
+OUT=$(render --set existingSecret=s)
+has 'SERVE_API: "on"' "$OUT"; has 'SERVE_DASHBOARD: "on"' "$OUT"; has 'SERVE_MCP: "off"' "$OUT"
+lacks 'MCP_ISSUER_URL' "$OUT"; has 'MCP_RESOURCE_URLS: ""' "$OUT"
+has 'MCP_RATE_LIMIT: "300"' "$OUT"; has 'MCP_RATE_LIMIT_WINDOW_MS: "60000"' "$OUT"
+# An MCP-only release of a split deployment: the issuer named, the resource
+# list joined with commas the way the app splits it.
+OUT=$(render --set existingSecret=s --set serve.api=false --set serve.dashboard=false --set serve.mcp=true --set mcp.issuerUrl=https://cms.example.com --set 'mcp.resourceUrls={https://mcp-a.example.com/mcp,https://mcp-b.example.com/mcp}' --set mcp.rateLimit=50)
+has 'SERVE_API: "off"' "$OUT"; has 'SERVE_DASHBOARD: "off"' "$OUT"; has 'SERVE_MCP: "on"' "$OUT"
+has 'MCP_ISSUER_URL: "https://cms.example.com"' "$OUT"
+has 'MCP_RESOURCE_URLS: "https://mcp-a.example.com/mcp,https://mcp-b.example.com/mcp"' "$OUT"
+has 'MCP_RATE_LIMIT: "50"' "$OUT"
 echo "chart check: ok"

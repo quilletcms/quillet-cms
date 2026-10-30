@@ -2524,9 +2524,12 @@ curl -s -u "$QUILLET_TOKEN_ID:$QUILLET_TOKEN_SECRET" \
   -H 'content-type: application/json' -d '{"key":"qa","name":"QA"}'
 ```
 
-The secret is shown once, at creation, and stored only as an argon2 hash. A
-token carries no scopes and no project binding — it is the whole of what its
-owner may do — so an expiry is offered and 90 days is the default. It cannot
+The same pair also works as one bearer, `Authorization: Bearer <tokenId>.<secret>`
+— the shape an MCP client sends. The secret is shown once, at creation, and
+stored only as an argon2 hash. A token from this page carries no scopes and no
+project binding — it is the whole of what its owner may do — so an expiry is
+offered and 90 days is the default. (A connected app's token is the scoped kind;
+see the next section.) It cannot
 mint or revoke tokens, including its own successor: that is a session-only act,
 so the credential itself cannot be quietly replaced by whoever holds it.
 `GET /api/v1/auth/me` answers for whichever credential was sent and says which:
@@ -2549,66 +2552,119 @@ not do yourself.
 
 ## Connected apps: Claude, ChatGPT and other MCP clients
 
-An AI assistant reaches Quillet the way the CLI does: through an **MCP server**
-that signs in with a personal access token, as you, in every project you are a
-member of. **Connected apps** on the dashboard's **Account** page
-(`/account/connected-apps`) is where those tokens are minted and cut off,
-listed apart from the terminal's tokens so the question "which assistant can
-still act as me?" has a page of its own.
+Quillet is an **MCP server** itself. An instance with `SERVE_MCP=on` answers at
+`/mcp` on its own origin — `https://cms.example.com/mcp` — and any MCP client
+that speaks the remote transport connects to it by that URL: Claude Desktop and
+claude.ai, ChatGPT, Claude Code, LM Studio, Cursor and the rest. Nothing is
+installed beside it and nothing runs on your machine. The endpoint is off by
+default; [Which surfaces an instance serves](#which-surfaces-an-instance-serves)
+says how to turn it on, and **Connected apps** on the dashboard's **Account**
+page (`/account/connected-apps`) is where every app that can act as you is
+listed and cut off.
 
-**Connecting an app.** Press **Connect an app**, choose Claude Desktop, Claude
-Code, ChatGPT or Other, keep or change the name the form proposes, and choose an
-expiry (90 days by default). The dialog shows the secret once and, under it,
-the set-up to paste for that app. It is the same two settings for every app —
-the ones the Quillet CLI reads, so a token works with either:
+**Connecting by URL.** Press **Connect an app**: the dialog shows the URL with a
+copy button. Paste it into the app — in Claude Desktop or claude.ai, Settings ›
+Connectors › Add custom connector; in ChatGPT, Settings › Connectors › Create;
+in any other client, wherever it adds a remote server. The app registers itself
+with Quillet, then opens Quillet in a browser. You sign in the way you always do
+— password, GitHub or Google — and land on the **approval page**, which names
+the app and the host it will be sent back to, says which account it will act as,
+and asks what it may do:
+
+- **Read** — see projects, schemas, documents and files.
+- **Write** — create, change and delete documents.
+- **Publish** — publish and unpublish documents.
+
+and for how long: 30, 90 or 365 days, 90 chosen. The boxes start ticked as the
+app asked; an app that asks for nothing Quillet knows starts at Read alone, so
+approving without looking grants the least. **Approve** sends the browser back
+to the app with a one-time code, which it trades — with the PKCE verifier only
+it holds — for a token of its own; **Deny** sends it back with `access_denied`. Each scope is still bounded by your role in each
+project — a viewer's connection cannot write however it was approved — and no
+scope reaches an owner's work: settings, members, keys, environments, webhooks
+and tokens stay with you. There are **no refresh tokens**: when the connection
+expires the app's next call is a 401 and it sends you through the sign-in again.
+
+ChatGPT's connectors and claude.ai's custom connectors are run by their
+providers, not by your machine, so they need the instance **reachable over
+HTTPS from the internet**. An instance on `localhost` or behind a VPN connects
+only from clients running beside it — Claude Desktop, Claude Code, LM Studio.
+
+**Connecting by header.** Some clients take a header instead of opening a
+browser. Under **Or mint a token for a header-configured client**, name the
+app, tick its scopes and choose its lifetime (the same three, with no "Never" —
+that is the Tokens page's, for a terminal), and the dialog shows the bearer once
+— `qt_<id>.qs_<secret>`, the token id and the secret joined by a dot — with the
+two set-ups that quote it. Claude Code:
 
 ```bash
-QUILLET_API_URL=https://cms.example.com          # where this Quillet is served
-QUILLET_MANAGEMENT_KEY=qt_…:qs_…                 # the token id and secret, joined by a colon
+claude mcp add --transport http quillet https://cms.example.com/mcp \
+  --header "Authorization: Bearer qt_….qs_…"
 ```
 
-Where they go depends on the app:
+(`claude mcp add --transport http quillet https://cms.example.com/mcp` without
+the header takes the sign-in path instead.) LM Studio, and most clients that
+keep their servers in an `mcp.json`:
 
-- **Claude Desktop** keeps its servers in `claude_desktop_config.json`, opened
-  from Settings › Developer › Edit Config: add Quillet's MCP server under
-  `mcpServers` with the two variables in its `env`, and restart Claude Desktop.
-- **Claude Code** registers a server from the terminal, each variable as a
-  flag; the last argument is the command that starts the server:
+```json
+{
+  "mcpServers": {
+    "quillet": {
+      "url": "https://cms.example.com/mcp",
+      "headers": { "Authorization": "Bearer qt_….qs_…" }
+    }
+  }
+}
+```
 
-  ```bash
-  claude mcp add quillet \
-    --env QUILLET_API_URL=https://cms.example.com \
-    --env QUILLET_MANAGEMENT_KEY=qt_…:qs_… \
-    -- <quillet-mcp-server>
-  ```
+**What an app can do there.** The tools follow the scopes: with **Read**,
+`list_projects`, `list_environments`, `list_content_types`, `get_schema`,
+`validate_document`, `list_documents`, `search_documents` (drafts included,
+matching keys, titles and preview labels), `get_document`, `get_document_versions`,
+`get_references`, `get_work_queue`, `list_assets`, `get_asset` and
+`list_folders`, plus ChatGPT's own `search` and `fetch`; **Write** adds
+`put_document` and `delete_document`; **Publish** adds `publish_documents`,
+`unpublish_documents` and `get_publish_impact`. An app is only ever shown the
+tools its connection carries. Nothing there registers accounts, signs in with
+a password, manages tokens, keys or members, creates projects or environments,
+or touches webhooks or imports — those stay on the dashboard, the API and, for
+CI, the [Quillet CLI](https://github.com/quilletcms/quillet-cli) with a token
+from the Tokens page. Each token has its own budget on `/mcp`
+(`MCP_RATE_LIMIT`, 300 calls a minute), answered with a 429 and `Retry-After`.
 
-- **ChatGPT** connects to an MCP server over HTTPS only: run the server
-  somewhere ChatGPT can reach, with the two variables in its environment, then
-  in ChatGPT open Settings › Connectors › Create and paste that address.
-- **Other** is any MCP client that can start a server with those two variables.
+A connected app's token is held to the same list on the HTTP API: it may call
+only the routes flagged `x-connected-app` in `openapi.json` — the reads, the
+document writes and publishing — and everything else answers `403` with
+`This connection's scopes do not cover that.` A route it may call but a scope it
+lacks answers `This needs the content:write scope.` (or whichever is missing).
 
-**Quillet's MCP server is not published yet.** The page mints the credential
-it will sign in with, in the shape it will take; until it ships, the same
-credential signs the [Quillet CLI](https://github.com/quilletcms/quillet-cli)
-in, which an assistant can drive from a shell. Like the CLI, the server will
-only ever hold a token: it will not register accounts, sign in with a password,
-manage keys or members, or create projects.
+**On the wire**, `/mcp` is the stateless streamable-HTTP transport: `POST` only
+(`GET` and `DELETE` answer `405`), JSON-RPC in the body, and the client must
+send `Accept: application/json, text/event-stream` — without it the MCP SDK
+answers `406`, which is the first thing to check when a hand-written `curl`
+fails. The bearer is checked before any of that, so a request with no token is
+always a `401` carrying
+`WWW-Authenticate: Bearer resource_metadata="https://cms.example.com/.well-known/oauth-protected-resource/mcp"`,
+which is how a client discovers where to sign in.
 
 **Signing an app out.** **Revoke** its connection — the confirmation names it —
 and the very next request the app makes is a 401, with no session to wait out;
-the API checks `revokedAt` on every request, and `apps/api/test/auth-tokens.e2e-spec.ts`
-holds it to that. The connection stays listed with a **Revoked** badge, as a
-record of what could act as you, until **Remove** takes it off the list; a
-token that still works cannot be removed (`409 not_revoked`), so revoking is
-always the first step. As with any token, revoking reaches nothing the app
-already did: look over the project's keys and members afterwards, as the
-previous section says.
+the API reads `revokedAt` on every request, and `apps/api/test/auth-tokens.e2e-spec.ts`
+holds it to that. An app can also disconnect itself through
+`POST /api/v1/oauth/revoke`. The connection stays listed with a **Revoked**
+badge, as a record of what could act as you, until **Remove** takes it off the
+list; a token that still works cannot be removed (`409 not_revoked`), so
+revoking is always the first step. As with any token, revoking reaches nothing
+the app already did: what it wrote or published while it was live stays, and a
+document's versions are where to look.
 
-On the wire, a connected app is an ordinary personal access token whose `app`
-is set: `POST /api/v1/auth/tokens` takes `app` beside `name` and `expiresIn`,
-`PersonalTokenView` carries it (`null` for a terminal's token), and
-`POST /api/v1/auth/tokens/{id}/remove` is the second step. All three are
-session only, as every token route is.
+**A known limitation.** If you are not signed in when an app opens the approval
+page, the page sends you to sign in first and brings the request back. An app
+whose OAuth `state` looks like a JSON value — `1e3`, `true`, a number of
+sixteen digits or more — can find it re-spelled by that round trip, and the app
+then refuses the answer as it should. It fails closed, and no client we know of
+uses such a state (they use random base64url, hex or UUIDs); signing in to
+Quillet before connecting avoids it.
 
 ## Configuration
 
@@ -2694,6 +2750,26 @@ no default, and the only one whose absence stops the process.
 | `WEBHOOK_TIMEOUT_MS`             | `10000` | How long one delivery attempt waits for the whole response.                                                                                    |
 | `WEBHOOK_RATE_LIMIT`             | `60`    | Deliveries per minute per webhook; the rest wait for the next minute.                                                                          |
 | `WEBHOOK_WORKER`                 | `1`     | `0` keeps this process from running the delivery loop.                                                                                         |
+
+Which surfaces a process serves, and the MCP endpoint's settings, have a group
+of their own. The switches take `on` or `off`, as `AUTH_GITHUB` does, and at
+least one must be `on` or the process refuses to start;
+[Which surfaces an instance serves](#which-surfaces-an-instance-serves) says
+what each combination is for.
+
+| Variable                   | Default    | What it does                                                                                                                                                                                                                                        |
+| -------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVE_API`                | `on`       | The management and delivery APIs (`/api/v1/*`, `/d/v1/*`), the OAuth authorization-server routes and their `.well-known` document, and `/api/v1/about`. Off, `/api` and `/d` answer the API's JSON 404.                                             |
+| `SERVE_DASHBOARD`          | `on`       | The dashboard at `/` and its SPA fallback, when a build is present at `DASHBOARD_DIST`.                                                                                                                                                             |
+| `SERVE_MCP`                | `off`      | The MCP endpoint at `/mcp` and its protected-resource `.well-known` documents. Off, both answer 404.                                                                                                                                                |
+| `MCP_ISSUER_URL`           | `BASE_URL` | The origin `/mcp` sends an app to for sign-in and approval. Set it on an MCP-only instance, to the instance that serves the API and the dashboard. Empty is unset.                                                                                  |
+| `MCP_RESOURCE_URLS`        | —          | Comma-separated `/mcp` URLs of this installation's other hosts, which the sign-in accepts as the place a token is for. `<BASE_URL>/mcp` is always accepted. Each must be an http(s) URL whose path is exactly `/mcp`; anything else stops the boot. |
+| `MCP_RATE_LIMIT`           | `300`      | Calls one token may make to `/mcp` per window. Over it is a 429 with `Retry-After`.                                                                                                                                                                 |
+| `MCP_RATE_LIMIT_WINDOW_MS` | `60000`    | Length of that window.                                                                                                                                                                                                                              |
+
+The OAuth registration, token and revocation endpoints share `AUTH_RATE_LIMIT`
+per address with sign-in. The authorization code's 120 seconds and the token check's
+60-second cache are constants, not settings.
 
 Turbo runs tasks in strict environment mode, so anything the API reads also has
 to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
@@ -2891,11 +2967,54 @@ Consumers refuse a signature timestamp more than five minutes off, so the pods
 need NTP-correct time, which every cluster has — said here so nobody debugs a
 401 for an hour.
 
+### Which surfaces an instance serves
+
+One image serves three surfaces — the APIs, the dashboard and the MCP endpoint —
+and `SERVE_API`, `SERVE_DASHBOARD` and `SERVE_MCP` decide which of them a given
+process answers for. They are fixed for the life of the process, and the boot
+line names what it serves: `Listening on … — serving api, dashboard, mcp`. The
+modules load whatever the switches say, so a publish through an MCP tool reaches
+the same listeners — webhooks, the search index — as one from the dashboard; a
+surface that is off is a gate, answered with the API's JSON 404, never an HTML
+page or a hang. `/healthz` and `/readyz` are served whatever the switches say,
+so the Docker `HEALTHCHECK` and the chart's probes keep working.
+`WEBHOOK_WORKER` is the fourth role switch and keeps its `0`/`1` values.
+
+- **API and dashboard, no MCP** — the default, and what every installation
+  before the MCP work ran.
+- **All on** — the single instance with MCP added: one origin for the API, the
+  dashboard, the approval page and `/mcp`. Set `SERVE_MCP=on` and nothing else.
+- **API only** (`SERVE_DASHBOARD=off`, `SERVE_MCP=off`) — public replicas behind
+  the delivery and management routes, with no dashboard bytes, no `/mcp` and
+  nothing an employee tool needs. The OAuth routes are part of the API, but an
+  app is only sent to them by an instance whose `/mcp` names this one as its
+  issuer.
+- **MCP only** (`SERVE_API=off`, `SERVE_DASHBOARD=off`, `SERVE_MCP=on`) — an
+  endpoint for assistants alone. It verifies tokens against the shared database
+  and runs its tools in process, and it names `MCP_ISSUER_URL` — which must be
+  set, to the full instance — as where to sign in, because the approval page
+  and the token endpoint live there. List this instance's `/mcp` URL in the full
+  instance's `MCP_RESOURCE_URLS`, so a token issued there is accepted here.
+- **Dashboard only** (`SERVE_API=off`, `SERVE_MCP=off`) — static files whose
+  API calls go to `/api/v1` on their own origin, so it works only behind a proxy
+  that routes `/api` and `/d` to an instance that serves them. Allowed, and
+  rarely what you want.
+
+**Two deployments: public API, internal everything.** The pattern the switches
+exist for is one installation split in two, both pointed at the same Mongo and
+the same Redis, and the same bucket for files. A public deployment, scaled out,
+faces the internet with `SERVE_DASHBOARD=off` and `SERVE_MCP=off`. An internal
+one, behind an internal ingress, runs everything — the dashboard, the approval
+page and `/mcp` — for the people who edit. Sessions, tokens and rate-limit
+counters live in the shared stores, so a token issued by either is good on
+both, and a revocation on either is refused by both at the next request. The
+chart's README spells the two releases out.
+
 ### The Docker image
 
-`docker build -t quillet:local .` produces one image carrying all three
-surfaces: the management API, the delivery API, and the dashboard the API
-serves at `/`. It builds from source on `node:26-alpine` — one `npm ci` for the
+`docker build -t quillet:local .` produces one image carrying every surface:
+the management API, the delivery API, the dashboard the API serves at `/`, and
+the MCP endpoint at `/mcp` once `SERVE_MCP=on`. It builds from source on `node:26-alpine` — one `npm ci` for the
 workspace, then Vite's build and Nest's — and the runtime stage keeps only the
 production dependencies, runs as the unprivileged `node` user, and listens on
 port 3000. Its `HEALTHCHECK` polls `/healthz`. Pass `--build-arg REVISION=$(git
@@ -2932,12 +3051,15 @@ dashboard and its SPA fallback, the migration, and a register, publish and
 delivery read round trip, which is also what proves argon2's musl build loads
 under this libc — and `sharp`'s, because the smoke uploads a PNG and asks for a
 WebP variant of it. It also posts a webhook URL at a private address and asserts
-the 422, so the egress guard is proved in the image and not only in the suites.
+the 422, so the egress guard is proved in the image and not only in the suites,
+and runs with `SERVE_MCP=on` to fetch both `.well-known` documents and see `/mcp`
+answer an unauthenticated `POST` with the `401` and its `WWW-Authenticate`
+challenge.
 Local only, and deliberately not part of `npm test`: it wants Docker and the
 compose services rather than a test harness.
 
 It **counts its own assertions** and refuses to report success unless all
-twelve ran. `set -e` catches a check that fails; nothing caught the script
+fifteen ran. `set -e` catches a check that fails; nothing caught the script
 reaching its final line having skipped them, which is how it stayed silently
 broken for weeks after a locale rule change stopped project creation and every
 step below it. A count is the one guard a script cannot satisfy by asserting
@@ -2985,8 +3107,9 @@ and the upgrade notes.
 
 `./scripts/chart-check.sh` is the proof: it lints the chart and renders it in
 the shapes that matter — minimal values, inline secrets with autoscaling, a
-render that must fail for want of a secret, the evaluation install — and asserts
-each of those contracts. It never contacts a cluster, so it is safe to run
+render that must fail for want of a secret, the evaluation install, and the role
+switches both at their defaults and as an MCP-only release — and asserts each of
+those contracts. It never contacts a cluster, so it is safe to run
 anywhere, and it is local only for the same reason the image smoke is: it wants
 `helm` and the network to fetch the subcharts.
 
@@ -3205,13 +3328,68 @@ change in behaviour — they were true before and undocumented.
 - `POST /api/v1/auth/logout` accepts a token or a key and answers `204` without
   doing anything: there is no session behind either to end.
 
+### What changed for clients in the MCP work
+
+**Additive, and safe to ignore until you want them.**
+
+- A personal token is also accepted as `Authorization: Bearer qt_<id>.qs_<secret>`
+  — the token id and the secret joined by a dot, split at the first one — beside
+  HTTP basic, which is unchanged. The bearer is what OAuth issues and what
+  `/mcp` takes; the management API accepts either.
+- `POST /api/v1/auth/tokens` takes an optional `scopes`, a non-empty list of
+  the scopes a key takes (`content:read`, `content:write`, `content:publish`,
+  `assets:private`), each once — the dashboard and the approval page offer the
+  first three; absent or `null` is today's unrestricted token. `PersonalTokenView` carries `scopes`
+  (`null` for an unrestricted token) and `clientId` (the OAuth client that was
+  approved, `null` for a token minted on the dashboard).
+- `x-connected-app: true` marks, in `openapi.json`, the operations a scoped
+  token may call: `auth.me`, `locales.list`, `projects.get`, the environment,
+  document, schema, asset and folder reads, `documents.put` and
+  `documents.delete`, and `publishing.publish`, `publishing.unpublish` and
+  `publishing.impact`. A scoped token on any other operation is a `403` with
+  `This connection's scopes do not cover that.`, whatever its scopes; on a
+  flagged one it still needs the scope the route needs, within its person's
+  role. Session and unscoped-token callers see no difference.
+- The OAuth 2.1 authorization server, for MCP clients:
+  `GET /.well-known/oauth-authorization-server` (RFC 8414); `POST
+/api/v1/oauth/register` (`oauth.register`, RFC 7591, public clients only, a
+  `201` with `OAuthClientView`); `GET` and `POST /api/v1/oauth/authorize`
+  (`oauth.authorizeRequest`, `oauth.approve`, session only — what the
+  dashboard's approval page at `/oauth/authorize` calls); `POST
+/api/v1/oauth/token` (`oauth.token`, authorization code with PKCE `S256`, form
+  encoded, no refresh token); and `POST /api/v1/oauth/revoke` (`oauth.revoke`,
+  RFC 7009). The three public ones take CORS from any origin and are rate
+  limited per address with the sign-in budget; their refusals are RFC 6749's
+  `400` with `error` and `error_description`, except registration's, which are
+  this API's `422` per field. Served with `SERVE_API`.
+- `GET /.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-protected-resource/mcp` (RFC 9728) name `/mcp` as the
+  resource and `MCP_ISSUER_URL` as its authorization server. Served with
+  `SERVE_MCP`.
+- `POST /mcp` is the MCP endpoint: streamable HTTP, stateless, a bearer token
+  on every call. Without a valid one it answers `401` with
+  `WWW-Authenticate: Bearer resource_metadata="…"`; over its budget, `429` with
+  `Retry-After`; `GET` and `DELETE` are `405`. The `.well-known` documents and
+  `/mcp` are outside `openapi.json`, which describes `/api/v1` and `/d/v1`.
+
+**Answered differently, where it used to pass.**
+
+- `app` on `POST /api/v1/auth/tokens` is free text of 1 to 64 characters (the
+  OAuth client's name, or what the person typed), no longer one of
+  `claude-desktop`, `claude-code`, `chatgpt` or `other`: the `TOKEN_APPS` enum is
+  gone from the contract. Rows written by 1.2.0 keep their old values, which
+  are now just names.
+- Every dashboard HTML response carries `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'`: nothing may frame the
+  dashboard, the approval page included.
+
 ### What changed for clients in the connected-apps work
 
-- `POST /api/v1/auth/tokens` takes an optional `app`:
-  `"claude-desktop" | "claude-code" | "chatgpt" | "other" | null`, and
-  `PersonalTokenView` (and so `MintedPersonalTokenView`) carries `app`, `null`
-  for every token minted before the field existed or without one. An unknown
-  value is a `422` under `app`.
+- `POST /api/v1/auth/tokens` takes an optional `app`, and `PersonalTokenView`
+  (and so `MintedPersonalTokenView`) carries it, `null` for every token minted
+  before the field existed or without one. 1.2.0 shipped it as a closed list of
+  four app names; it is free text since the MCP work — see
+  [What changed for clients in the MCP work](#what-changed-for-clients-in-the-mcp-work).
 - `POST /api/v1/auth/tokens/{id}/remove` (`auth.removeToken`) is new and session
   only. It deletes the row of a token that has already been revoked and answers
   `204`; a token that still works is a `409` with `error: "not_revoked"`, and
