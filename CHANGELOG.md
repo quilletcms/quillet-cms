@@ -50,6 +50,15 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 - Operations a connected app may call are flagged `x-connected-app` in `openapi.json`; a
   scoped token anywhere else is refused with `403` "This connection's scopes do not cover
   that."
+- A revoked API key can be removed from a project by its owner, in Settings › Keys with the
+  **Remove** button a revoked row now carries, or with
+  `POST /api/v1/projects/{project}/keys/{keyId}/remove`. Revoking stays the first step and
+  keeps the row as a record; removing is the second, and a key that still works is refused
+  with a 409 `not_revoked`.
+- A freshly minted key shows its **Key ID** beside its **Secret**, each in a field of its
+  own with a **Copy** and a **Download** button: both halves are needed to authenticate, and
+  the moment of minting is when both go into a CI secret or an `.env` file. Each half
+  downloads as its own text file, named after the key.
 
 ### Changed
 

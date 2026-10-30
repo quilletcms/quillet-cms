@@ -28,6 +28,7 @@ export type Scope = KeyView['scopes'][number]
 
 const KEYS = '/api/v1/projects/{project}/keys'
 const KEY = '/api/v1/projects/{project}/keys/{keyId}'
+const REMOVE_KEY = '/api/v1/projects/{project}/keys/{keyId}/remove'
 
 /**
  * A project's API keys, without their secrets — the API has none to give.
@@ -82,6 +83,25 @@ export function useRevokeKey(slug: string) {
   return useMutation({
     mutationFn: async (keyId: string) => {
       await api.DELETE(KEY, { params: { path: { project: slug, keyId } } })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
+  })
+}
+
+/**
+ * Removes a key that has already been revoked, so it leaves the listing for
+ * good.
+ *
+ * The second step of two, and the API holds the order: a live key is refused
+ * with `not_revoked`, which the dashboard never provokes because the button is
+ * only drawn on a revoked row. The listing is refetched rather than edited by
+ * hand, so what the table shows is what the API still has.
+ */
+export function useRemoveKey(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (keyId: string) => {
+      await api.POST(REMOVE_KEY, { params: { path: { project: slug, keyId } } })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
   })

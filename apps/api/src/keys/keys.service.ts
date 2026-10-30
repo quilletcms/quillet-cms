@@ -169,6 +169,24 @@ export class KeysService {
    * because the interesting fact is when the key stopped working, not when
    * somebody last clicked the button.
    */
+  /**
+   * Removes a revoked key's row for good. `'missing'` means the project has no
+   * such key; `'live'` means it has one that has not been revoked, which is
+   * refused: revoking is what stops a key, and a key that has stopped is the
+   * only kind whose record an owner may decide they no longer need.
+   *
+   * The delete is conditioned on `revokedAt` being set, not merely on the
+   * row being read as revoked a moment earlier, so nothing between the two
+   * can remove a key that was somehow made live again.
+   */
+  async remove(projectId: string, keyId: string): Promise<'removed' | 'missing' | 'live'> {
+    const key = await this.keys.findOne({ projectId: new Types.ObjectId(projectId), keyId }).exec()
+    if (!key) return 'missing'
+    if (!key.revokedAt) return 'live'
+    const result = await this.keys.deleteOne({ _id: key._id, revokedAt: { $ne: null } }).exec()
+    return result.deletedCount === 1 ? 'removed' : 'live'
+  }
+
   async revoke(projectId: string, keyId: string): Promise<boolean> {
     const key = await this.keys.findOne({ projectId: new Types.ObjectId(projectId), keyId }).exec()
     if (!key) return false

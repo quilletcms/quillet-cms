@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { errorMessage } from '@/api/errors'
-import { useKeys, useRevokeKey } from '@/api/hooks/keys'
+import { useKeys, useRemoveKey, useRevokeKey } from '@/api/hooks/keys'
 import type { Role } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageHeader } from '@/components/page-header'
@@ -202,8 +202,22 @@ function KeyRow({
   environments: EnvironmentView[]
 }) {
   const revoke = useRevokeKey(slug)
+  const remove = useRemoveKey(slug)
   const [failure, setFailure] = useState<string | null>(null)
   const revoked = apiKey.revokedAt !== null
+
+  /** Runs one of the two mutations, keeping its message where the button is. */
+  const attempt = async (run: () => Promise<unknown>) => {
+    setFailure(null)
+    try {
+      await run()
+    } catch (err) {
+      // Rethrown so the dialog stays open: the message belongs where the
+      // button that failed is, not on a page hidden behind it.
+      setFailure(errorMessage(err))
+      throw err
+    }
+  }
 
   const lastUsed = apiKey.lastUsedAt ? (
     <time dateTime={apiKey.lastUsedAt} title={apiKey.lastUsedAt}>
@@ -241,16 +255,36 @@ function KeyRow({
           {relativeTime(apiKey.createdAt)}
         </time>
       </td>
-      <td className="w-12 px-4 py-3 text-right">
+      <td className="whitespace-nowrap px-4 py-3 text-right">
         {revoked ? (
-          // The destructive *variant* is a tinted background — `--destructive`
-          // on `--destructive/10` measures **3.97:1** in Chrome, settled,
-          // under the 4.5:1 twelve-pixel text owes anybody. The same red on
-          // this panel's own ground is 4.77:1, which is the pairing the
-          // instances sheet already switched to for exactly this reason.
-          <Badge variant="outline" className="border-destructive/40 text-destructive">
-            Revoked
-          </Badge>
+          <span className="inline-flex items-center gap-2">
+            {/* The destructive *variant* is a tinted background — `--destructive`
+                on `--destructive/10` measures **3.97:1** in Chrome, settled,
+                under the 4.5:1 twelve-pixel text owes anybody. The same red on
+                this panel's own ground is 4.77:1, which is the pairing the
+                instances sheet already switched to for exactly this reason. */}
+            <Badge variant="outline" className="border-destructive/40 text-destructive">
+              Revoked
+            </Badge>
+            {/* The second step, offered only once the first has been taken: a
+                revoked key is kept as evidence, and this is how an owner says
+                the evidence has served its purpose. Muted rather than red,
+                because nothing stops working — the key already answers 401. */}
+            <ConfirmDialog
+              trigger={
+                <Button variant="ghost" size="sm" aria-label={`Remove ${apiKey.name}`}>
+                  Remove
+                </Button>
+              }
+              title="Remove this API key?"
+              target={`${apiKey.name} · ${apiKey.keyId}`}
+              description={`It was revoked ${relativeTime(apiKey.revokedAt!)} and has not worked since; it is only kept here as a record of what could reach this project. Removing it takes it off this list for good.`}
+              confirmLabel="Remove key"
+              error={failure}
+              onConfirm={() => attempt(() => remove.mutateAsync(apiKey.keyId))}
+              destructive
+            />
+          </span>
         ) : (
           <ConfirmDialog
             trigger={
@@ -271,17 +305,7 @@ function KeyRow({
             description="Anything still authenticating with it starts getting 401s immediately. This cannot be undone — mint a new key instead."
             confirmLabel="Revoke key"
             error={failure}
-            onConfirm={async () => {
-              setFailure(null)
-              try {
-                await revoke.mutateAsync(apiKey.keyId)
-              } catch (err) {
-                // Rethrown so the dialog stays open: the message belongs where
-                // the button that failed is, not on a page hidden behind it.
-                setFailure(errorMessage(err))
-                throw err
-              }
-            }}
+            onConfirm={() => attempt(() => revoke.mutateAsync(apiKey.keyId))}
             destructive
           />
         )}
