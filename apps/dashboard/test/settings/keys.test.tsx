@@ -92,6 +92,30 @@ describe('/settings/keys', () => {
     await waitFor(() => expect(screen.getByText('Revoked')).toBeInTheDocument())
   })
 
+  it('removes a revoked key after confirming its name, and offers nothing of the kind on a live one', async () => {
+    state.keys = [
+      { ...fx.keyView, id: 'k1', keyId: 'qk_live', name: 'CI' },
+      { ...fx.keyView, id: 'k2', keyId: 'qk_old', name: 'Old site', revokedAt: NOW },
+    ]
+    await renderRoute('/p/acme/settings/keys')
+    const live = await screen.findByRole('row', { name: /CI/ })
+    // A live key is revoked, never removed: the row stays as evidence first.
+    expect(within(live).queryByRole('button', { name: /Remove/ })).toBeNull()
+    expect(within(live).getByRole('button', { name: 'Revoke CI' })).toBeInTheDocument()
+
+    const old = screen.getByRole('row', { name: /Old site/ })
+    expect(within(old).queryByRole('button', { name: /Revoke/ })).toBeNull()
+    await userEvent.click(within(old).getByRole('button', { name: 'Remove Old site' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('Old site')
+    expect(dialog).toHaveTextContent('qk_old')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove key' }))
+
+    await waitFor(() => expect(screen.queryByRole('row', { name: /Old site/ })).toBeNull())
+    expect(screen.getByRole('row', { name: /CI/ })).toBeInTheDocument()
+    expect(state.keys.map((key) => key.keyId)).toEqual(['qk_live'])
+  })
+
   it('mints a cli key with the scopes that were ticked, and no environment', async () => {
     await renderRoute('/p/acme/settings/keys')
     await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
@@ -209,9 +233,74 @@ describe('/settings/keys', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await screen.findByDisplayValue('qs_once')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Copy secret' }))
     expect(writeText).toHaveBeenCalledWith('qs_once')
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Copied secret' })).toBeInTheDocument()
+  })
+
+  it('shows the key id beside the secret, with a copy of its own', async () => {
+    // Both halves are needed to authenticate, and the id is the one a person
+    // is likeliest to forget they need: it is public, so it is in the table
+    // afterwards, but the moment of minting is when both go into a CI secret.
+    const writeText = stubClipboard()
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Website')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+
+    const dialog = screen.getByRole('dialog')
+    const keyId = within(dialog).getByLabelText('Key ID')
+    expect(keyId).toHaveValue(state.keys.at(-1)!.keyId)
+    expect(keyId).toHaveAttribute('readonly')
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Copy key ID' }))
+    expect(writeText).toHaveBeenCalledWith(state.keys.at(-1)!.keyId)
+    expect(await screen.findByRole('button', { name: 'Copied key ID' })).toBeInTheDocument()
+    // The secret's own button has not changed its mind about anything.
+    expect(screen.getByRole('button', { name: 'Copy secret' })).toBeInTheDocument()
+  })
+
+  it('downloads the key id and the secret as two separate files', async () => {
+    const blobs: Blob[] = []
+    const originals = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push(blob)
+      return `blob:half-${blobs.length}`
+    })
+    URL.revokeObjectURL = vi.fn()
+    const clicked: { href: string; download: string }[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.getAttribute('href') ?? '', download: this.download })
+    })
+    try {
+      await renderRoute('/p/acme/settings/keys')
+      await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+      await userEvent.type(screen.getByLabelText('Name'), 'Website Prod')
+      await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+      await screen.findByDisplayValue('qs_once')
+      const dialog = screen.getByRole('dialog')
+
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Download key ID' }))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Download secret' }))
+
+      // One file per half, named for the key and for which half it holds, and
+      // holding nothing but that half.
+      expect(clicked).toEqual([
+        { href: 'blob:half-1', download: 'quillet-key-website-prod-id.txt' },
+        { href: 'blob:half-2', download: 'quillet-key-website-prod-secret.txt' },
+      ])
+      expect(await blobs[0].text()).toBe(`${state.keys.at(-1)!.keyId}\n`)
+      expect(await blobs[1].text()).toBe('qs_once\n')
+      expect(document.querySelector('a[download]')).toBeNull()
+      await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:half-2'))
+    } finally {
+      URL.createObjectURL = originals.create
+      URL.revokeObjectURL = originals.revoke
+      vi.restoreAllMocks()
+    }
   })
 })
 

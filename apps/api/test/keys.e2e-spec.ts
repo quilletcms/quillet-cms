@@ -633,6 +633,57 @@ describe('api key authorisation', () => {
         .expect(404)
     })
 
+    it('removes a key only once it has been revoked', async () => {
+      const key = await createKey(ctx.app, cookie, 'quillet', { name: 'Gone for good' })
+      const remove = `/api/v1/projects/quillet/keys/${key.keyId}/remove`
+      const listed = async () =>
+        (
+          (await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie)).body as {
+            keyId: string
+          }[]
+        ).some((row) => row.keyId === key.keyId)
+
+      // Live: refused, and the row is untouched. The key is still evidence
+      // until somebody has decided it should stop working.
+      const live = await http().post(remove).set('Cookie', cookie).expect(409)
+      expect(live.body).toEqual({
+        error: 'not_revoked',
+        message: 'Revoke the key before removing it.',
+      })
+      expect(await listed()).toBe(true)
+
+      await http()
+        .delete(`/api/v1/projects/quillet/keys/${key.keyId}`)
+        .set('Cookie', cookie)
+        .expect(204)
+      await http().post(remove).set('Cookie', cookie).expect(204)
+      expect(await listed()).toBe(false)
+
+      // Gone means gone: a second removal is a key nobody has, exactly as an
+      // id that never existed is, and so is another project's key.
+      await http().post(remove).set('Cookie', cookie).expect(404)
+      await http()
+        .post(`/api/v1/projects/quillet/keys/${elsewhere.keyId}/remove`)
+        .set('Cookie', cookie)
+        .expect(404)
+    })
+
+    it('lets only an owner remove a key', async () => {
+      const key = await createKey(ctx.app, cookie, 'quillet', { name: 'Not yours' })
+      await http()
+        .delete(`/api/v1/projects/quillet/keys/${key.keyId}`)
+        .set('Cookie', cookie)
+        .expect(204)
+      await http()
+        .post(`/api/v1/projects/quillet/keys/${key.keyId}/remove`)
+        .set('Cookie', editorCookie)
+        .expect(403)
+      await http()
+        .post(`/api/v1/projects/quillet/keys/${key.keyId}/remove`)
+        .set('Authorization', asKey(write))
+        .expect(403)
+    })
+
     it('refuses input it cannot honour, field by field', async () => {
       const post = (body: unknown) =>
         http().post('/api/v1/projects/quillet/keys').set('Cookie', cookie).send(body)

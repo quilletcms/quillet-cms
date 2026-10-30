@@ -8223,6 +8223,100 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/keys/{keyId}/remove": {
+      "post": {
+        "description": "Owners only. Deletes the row of a key that has already been revoked, so it leaves the list for good; a key that still works is refused with `not_revoked` — revoke it first. Nothing else changes: the key was already answering 401.",
+        "operationId": "keys.remove",
+        "parameters": [
+          {
+            "name": "keyId",
+            "required": true,
+            "in": "path",
+            "description": "The API key’s public `keyId` — the half of the credential that is safe to store and to name in a URL, not the database `id`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^qk_",
+              "example": "qk_9f2cA1b3D4e5F6g7"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The key is gone from the project."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The credential has not been revoked. Revoke it first, then remove it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotRevoked"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a revoked API key",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/members": {
       "get": {
         "description": "Editors and above, and people only. They collaborate with the team, so they may see it; a viewer has no reason to enumerate it, and an API key — which satisfies `editor` by holding `content:write` — must not be a way to read everybody’s email address.",
