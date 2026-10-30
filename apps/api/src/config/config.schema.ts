@@ -151,6 +151,34 @@ const base64Key32 = z
  * `/mcp` and nothing after it. `/mcp/` is a different resource to a client
  * that compares strings, so it is refused rather than tidied.
  */
+/**
+ * Whether `text` is a bare http(s) origin, as the MCP issuer has to be: a
+ * scheme, a host and perhaps a port, and nothing after but the root's slash.
+ *
+ * RFC 8414 allows an issuer with a path, but Quillet's is the instance that
+ * serves `/oauth/authorize` and `/api/v1/oauth/*` from its root, and the
+ * metadata hangs those off the issuer by appending — so `https://cms/quillet`
+ * would publish endpoints that do not exist, and a query or a fragment would
+ * end up in the middle of every one of them. Credentials in the URL are not
+ * an origin either, and would be published to anybody who asks.
+ */
+function isBareOrigin(text: string): boolean {
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return false
+  }
+  return (
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    url.pathname === '/' &&
+    !text.includes('?') &&
+    !text.includes('#') &&
+    !url.username &&
+    !url.password
+  )
+}
+
 function isMcpEndpoint(text: string): boolean {
   let url: URL
   try {
@@ -369,7 +397,15 @@ const shape = z.object({
   // itself; an MCP-only instance names the full one here. `''` is unset, the
   // way `ASSET_SIGNING_SECRET` is, so a template can carry a value and a
   // deployment can still blank it back to the default.
-  MCP_ISSUER_URL: z.union([z.literal(''), z.url()]).optional(),
+  // An origin and nothing more, checked by `isBareOrigin`, and said with the
+  // variable's name because the line is all an operator sees of a refused boot.
+  MCP_ISSUER_URL: z
+    .union([z.literal(''), z.url()])
+    .optional()
+    .refine((text) => !text || isBareOrigin(text), {
+      message:
+        'MCP_ISSUER_URL must be a bare http(s) origin, such as https://cms.example.com — no path, query, fragment or credentials',
+    }),
   // The other `/mcp` endpoints of this installation that the authorization
   // server accepts as a token's `resource` (§5.1) — the hosts of a split
   // deployment, beside `${BASE_URL}/mcp`, which is always accepted. Kept as

@@ -422,6 +422,32 @@ describe('parseConfig', () => {
     expect(() => parse({ MCP_ISSUER_URL: 'cms' })).toThrow(/MCP_ISSUER_URL/)
   })
 
+  /**
+   * The issuer is an origin (RFC 8414 allows a path, but this one is where the
+   * dashboard's `/oauth/authorize` and the API's `/api/v1/oauth/*` live, and
+   * both hang off the root). A path, query or fragment would be appended to as
+   * if it were not there, and the sign-in would go somewhere that is not it.
+   */
+  it('holds the issuer to a bare origin', () => {
+    for (const issuer of [
+      'https://cms.example.com/quillet',
+      'https://cms.example.com/?x=1',
+      'https://cms.example.com/#top',
+      'https://cms.example.com?x=1',
+      'https://user:secret@cms.example.com',
+      'ftp://cms.example.com',
+    ])
+      expect(() => parse({ MCP_ISSUER_URL: issuer })).toThrow(
+        /MCP_ISSUER_URL.*(origin|https?)/s,
+      )
+    expect(parse({ MCP_ISSUER_URL: 'https://cms.example.com/' }).mcp.issuerUrl).toBe(
+      'https://cms.example.com/',
+    )
+    expect(parse({ MCP_ISSUER_URL: 'http://localhost:3000' }).mcp.issuerUrl).toBe(
+      'http://localhost:3000',
+    )
+  })
+
   it('holds every resource url to http(s) and the exact path /mcp', () => {
     for (const entry of ['https://mcp.example.com/mcp/', 'ftp://mcp.example.com/mcp', 'mcp'])
       expect(() => parse({ MCP_RESOURCE_URLS: `https://ok.example.com/mcp,${entry}` })).toThrow(
