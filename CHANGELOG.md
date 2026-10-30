@@ -16,7 +16,8 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   the work queue, search drafts, validate, save and delete documents, and publish and
   unpublish them, each behind the scope it needs; ChatGPT's `search` and `fetch` are there
   too. Every token has its own budget on `/mcp` (`MCP_RATE_LIMIT`, 300 calls a minute by
-  default). Connect from **Connected apps** on the Account page, which now shows the URL to
+  default), and a cross-origin client can read the `Retry-After` of a 429. A search of drafts
+  gives up after five seconds and says how to narrow it. Connect from **Connected apps** on the Account page, which now shows the URL to
   paste and, for clients configured with a header instead (Claude Code, LM Studio), mints a
   scoped token and shows the `claude mcp add` command and the `mcp.json` block that carry it.
 - **The approval page**, at `/oauth/authorize`. An app given the URL opens Quillet in a
@@ -29,8 +30,8 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 - **Role switches**: `SERVE_API`, `SERVE_DASHBOARD` and `SERVE_MCP` (`on`/`off`, defaulting
   to `on`, `on`, `off`) decide which surfaces a process serves, so one installation can run
   public API-only replicas beside an internal instance with the dashboard and MCP, against
-  the same Mongo and Redis. `MCP_ISSUER_URL` and `MCP_RESOURCE_URLS` wire an MCP-only
-  instance to the full one, and the Helm chart gains `serve.*` and `mcp.*` values and a
+  the same Mongo and Redis. `MCP_ISSUER_URL` (a bare origin, blank in `.env.example` so it
+  follows `BASE_URL`) and `MCP_RESOURCE_URLS` wire an MCP-only instance to the full one, and the Helm chart gains `serve.*` and `mcp.*` values and a
   two-release example. The boot line names what the process serves.
 - **The OAuth 2.1 authorization server** MCP clients sign in through:
   `GET /.well-known/oauth-authorization-server`, dynamic client registration at
@@ -38,7 +39,12 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   page, the authorization-code grant with PKCE `S256` at `POST /api/v1/oauth/token`, and
   `POST /api/v1/oauth/revoke`; with `/.well-known/oauth-protected-resource[/mcp]` beside
   `/mcp`. Registration, token and revocation are public and rate limited per address with
-  the sign-in budget.
+  the sign-in budget. A registered client stays while it is in use — approved, its code
+  exchanged, or a token issued to it presented — and is dropped after 90 days unused. A
+  redirect URI may be `https`, `http` back to loopback, or an app's own scheme with or without
+  a dot (`com.example.app:`, Cursor's `cursor://`), never `ws`, `ftp`, `file`, `javascript`,
+  `data` and the like. An approval's `expiresIn` is `30d`, `90d` or `365d`, never `null`: an
+  app's token always expires.
 - A personal token is accepted as `Authorization: Bearer qt_<id>.qs_<secret>` as well as over
   HTTP basic.
 - Operations a connected app may call are flagged `x-connected-app` in `openapi.json`; a

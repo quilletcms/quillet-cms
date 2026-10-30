@@ -291,6 +291,12 @@ serve: { api: true, dashboard: true, mcp: true }
 existingSecret: quillet-secrets
 ```
 
+An internal ingress is enough for assistants that run on people's own machines
+— Claude Desktop, Claude Code, LM Studio, Cursor — but not for claude.ai's or
+ChatGPT's connectors: those call from the vendor's cloud, so they need `/mcp`
+reachable over public HTTPS, and with it the registration and token endpoints
+(`/api/v1/oauth/*`) of the release that issues their tokens.
+
 Both share the bucket because files have no environments, and the index
 migration runs in both — it is idempotent. An MCP-only release
 (`serve: { api: false, dashboard: false, mcp: true }`) is a third shape: set its

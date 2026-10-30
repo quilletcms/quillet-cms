@@ -2642,8 +2642,8 @@ lacks answers `This needs the content:write scope.` (or whichever is missing).
 (`GET` and `DELETE` answer `405`), JSON-RPC in the body, and the client must
 send `Accept: application/json, text/event-stream` — without it the MCP SDK
 answers `406`, which is the first thing to check when a hand-written `curl`
-fails. The bearer is checked before any of that, so a request with no token is
-always a `401` carrying
+fails. The bearer is checked before any of that, so a `POST` with no token is
+always a `401` (a `GET` or `DELETE` is the `405` either way) carrying
 `WWW-Authenticate: Bearer resource_metadata="https://cms.example.com/.well-known/oauth-protected-resource/mcp"`,
 which is how a client discovers where to sign in.
 
@@ -2762,13 +2762,16 @@ what each combination is for.
 | `SERVE_API`                | `on`       | The management and delivery APIs (`/api/v1/*`, `/d/v1/*`), the OAuth authorization-server routes and their `.well-known` document, and `/api/v1/about`. Off, `/api` and `/d` answer the API's JSON 404.                                             |
 | `SERVE_DASHBOARD`          | `on`       | The dashboard at `/` and its SPA fallback, when a build is present at `DASHBOARD_DIST`.                                                                                                                                                             |
 | `SERVE_MCP`                | `off`      | The MCP endpoint at `/mcp` and its protected-resource `.well-known` documents. Off, both answer 404.                                                                                                                                                |
-| `MCP_ISSUER_URL`           | `BASE_URL` | The origin `/mcp` sends an app to for sign-in and approval. Set it on an MCP-only instance, to the instance that serves the API and the dashboard. Empty is unset.                                                                                  |
+| `MCP_ISSUER_URL`           | `BASE_URL` | The origin `/mcp` sends an app to for sign-in and approval. Set it on an MCP-only instance, to the instance that serves the API and the dashboard. A bare origin — a path, query or fragment stops the boot. Empty is unset.                        |
 | `MCP_RESOURCE_URLS`        | —          | Comma-separated `/mcp` URLs of this installation's other hosts, which the sign-in accepts as the place a token is for. `<BASE_URL>/mcp` is always accepted. Each must be an http(s) URL whose path is exactly `/mcp`; anything else stops the boot. |
 | `MCP_RATE_LIMIT`           | `300`      | Calls one token may make to `/mcp` per window. Over it is a 429 with `Retry-After`.                                                                                                                                                                 |
 | `MCP_RATE_LIMIT_WINDOW_MS` | `60000`    | Length of that window.                                                                                                                                                                                                                              |
 
 The OAuth registration, token and revocation endpoints share `AUTH_RATE_LIMIT`
-per address with sign-in. The authorization code's 120 seconds and the token check's
+per address with sign-in. Hosted connectors — claude.ai's and ChatGPT's — call
+those endpoints from their vendor's addresses rather than from each person's,
+so an operator onboarding many people at once may want to raise
+`AUTH_RATE_LIMIT`. The authorization code's 120 seconds and the token check's
 60-second cache are constants, not settings.
 
 Turbo runs tasks in strict environment mode, so anything the API reads also has
@@ -3007,8 +3010,10 @@ faces the internet with `SERVE_DASHBOARD=off` and `SERVE_MCP=off`. An internal
 one, behind an internal ingress, runs everything — the dashboard, the approval
 page and `/mcp` — for the people who edit. Sessions, tokens and rate-limit
 counters live in the shared stores, so a token issued by either is good on
-both, and a revocation on either is refused by both at the next request. The
-chart's README spells the two releases out.
+both, and a revocation on either is refused by both at the next request.
+claude.ai's and ChatGPT's connectors are the exception to "internal": they
+call from the vendor's cloud, so they need `/mcp` reachable over public HTTPS,
+with the issuing instance's `/api/v1/oauth/*` endpoints. The chart's README spells the two releases out.
 
 ### The Docker image
 
