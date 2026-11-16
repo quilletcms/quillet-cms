@@ -7,6 +7,7 @@ import rehypeSanitize from 'rehype-sanitize'
 import { cn } from 'cn'
 import { assetUrlTransform } from '@/lib/asset-path'
 import { codeTheme } from './code-theme'
+import { SourceLayoutPicker, useSourceLayout, type SourceLayout } from './editor-toolbar'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { useIsDark } from '@/lib/theme'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -31,14 +32,14 @@ export interface MarkdownEditorProps {
    */
   contentAttributes?: Record<string, string>
   /**
-   * The rendered document alone, without the text beside it (§3.3).
+   * Which of the two panes to show, when whoever draws this editor has its own
+   * place for the control (§3.3) — the document editor's toolbar, beside
+   * Visual and Source. Left out, the editor draws the control itself, above
+   * its panes: a Markdown field in a form has no toolbar to put it in.
    *
-   * Only the wide layout has two panes to choose between: narrow is already
-   * tabs, and its Preview tab is this same thing by another route. Read rather
-   * than held here because the toggle belongs in the document editor's
-   * toolbar, above both of them.
+   * Only the wide layout has two panes to arrange: narrow is already tabs.
    */
-  previewOnly?: boolean
+  layout?: SourceLayout
 }
 
 /**
@@ -119,11 +120,11 @@ function Preview({ value, className }: { value: string; className?: string }) {
 /**
  * A Markdown document, written on the left and read on the right (spec §9.2).
  *
- * The preview is not a mode you switch into: seeing what a table or a footnote
- * turned into while you are still typing it is the point, and a preview behind
- * a button is one people stop pressing. It becomes a tab only when the window
- * cannot hold both — and then it is *tabs*, not a toggle, because two named
- * views of one document is exactly what a tablist is for.
+ * Both by default: seeing what a table or a footnote turned into while you are
+ * still typing it is the point. Either pane can be given the whole width
+ * (`SourceLayoutPicker`) — markup alone to write in, the page alone to read —
+ * and the choice is remembered. When the window cannot hold both it is
+ * *tabs*, because two named views of one document is what a tablist is for.
  */
 export function MarkdownEditor({
   value,
@@ -131,9 +132,11 @@ export function MarkdownEditor({
   readOnly,
   label,
   contentAttributes,
-  previewOnly = false,
+  layout: given,
 }: MarkdownEditorProps) {
   const narrow = useMediaQuery(NARROW)
+  const [own, setOwn] = useSourceLayout()
+  const layout = given ?? own
 
   if (narrow) {
     return (
@@ -160,21 +163,34 @@ export function MarkdownEditor({
     )
   }
 
-  // The whole width, and the text not merely narrowed but gone: a pane half a
-  // screen wide is what the person just asked to stop looking at, and the one
-  // they are reading is a rendered page rather than a column of markup.
-  if (previewOnly) return <Preview value={value} className="min-h-0 flex-1" />
+  const source = (
+    <MarkdownSource
+      value={value}
+      onChange={onChange}
+      readOnly={readOnly}
+      label={label}
+      contentAttributes={contentAttributes}
+    />
+  )
+  // One pane is the whole width, and the other not merely narrowed but gone: a
+  // pane half a screen wide is what the person just asked to stop looking at.
+  const panes =
+    layout === 'preview' ? (
+      <Preview value={value} className="min-h-0 flex-1" />
+    ) : layout === 'editor' ? (
+      <div className="min-h-0 flex-1">{source}</div>
+    ) : (
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
+        {source}
+        <Preview value={value} />
+      </div>
+    )
 
+  if (given !== undefined) return panes
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
-      <MarkdownSource
-        value={value}
-        onChange={onChange}
-        readOnly={readOnly}
-        label={label}
-        contentAttributes={contentAttributes}
-      />
-      <Preview value={value} />
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <SourceLayoutPicker value={own} onChange={setOwn} />
+      {panes}
     </div>
   )
 }

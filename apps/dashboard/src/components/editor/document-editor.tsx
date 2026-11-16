@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getRouteApi, Link } from '@tanstack/react-router'
+import { PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { isApiError } from '@/api/errors'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
-import { useSchemas } from '@/api/hooks/schemas'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { IconNameTip } from '@/components/shell/icon-name-tip'
 import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
@@ -14,13 +15,13 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
-import { kindOf, pageNamesOf } from '@/lib/content-kind'
 import { blockText } from '@/lib/insert-block'
 import { isObject } from '@/lib/json-schema-problems'
 import { locate } from '@/lib/json-locate'
 import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
+import { useStoredOpen } from '@/lib/use-stored-choice'
 import { ConflictRecovery } from './conflict-recovery'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
@@ -54,7 +55,7 @@ const METADATA_FORM = 'document-metadata'
 
 /**
  * The body's card (spec §5.3): the form, or the editor with its own toolbar
- * — Markdown's Visual/Source and Expand included — inside one frame.
+ * — Markdown's Visual/Source included — inside one frame.
  */
 const BODY_CARD = 'min-h-0 flex-1 rounded-xl border bg-card'
 
@@ -191,28 +192,34 @@ export function DocumentEditor({
     analysis,
   })
 
-  // Offered for *any* document with a component — the renderer
-  // does not care whether it is a page's — never by re-reading a schema body
-  // or a key prefix, which is why the kind comes from `kindOf` over the same
-  // schema listing the tree and the content index already read it from.
-  const schemas = useSchemas(slug, env)
-  const pageNames = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
-  const kind = useMemo(
-    () => kindOf({ key: doc.key, effectiveSchema: doc.effectiveSchema }, pageNames),
-    [doc.key, doc.effectiveSchema, pageNames],
-  )
   // Only where there is something to draw: a component whose schema the form
   // itself could not be built from has no `fields` either, and the same
   // sentence `PreviewTab` already shows for that case is not worth a second
   // draft of it here — the pane simply is not offered.
   const previewOffered = schemaName !== null && fields !== null
-  const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
+  // Closed until asked for, on a page as on anything else: the pane takes half
+  // the editor, and the form it takes it from is what the screen is for. Asked
+  // for once, it stays open on that document (`usePreviewChoice`).
+  const previewChoice = usePreviewChoice(slug, env, doc.key, false)
   const narrow = useMediaQuery(NARROW)
 
-  // Whether the content column has taken the whole width (§3.3). Per session
-  // and not stored: it is a thing somebody does to look at one document more
-  // closely, not a preference about how the editor opens.
-  const [expanded, setExpanded] = useState(false)
+  // Whether the content column has taken the whole width (§3.3), which is to
+  // say whether the Details column is closed. Remembered by the browser and
+  // for every document at once: somebody who wants the room for writing wants
+  // it on the next document too.
+  const [detailsOpen, setDetailsOpen] = useStoredOpen('quillet.editor.details')
+  const expanded = !detailsOpen
+  const detailsToggle = useRef<HTMLButtonElement>(null)
+  // What the Markdown editor's `Escape` calls: the column comes back, and the
+  // keyboard goes to the button that took it away — the person may be in the
+  // text, and there would be nothing under their hands to undo it with.
+  const setExpanded = useCallback(
+    (next: boolean) => {
+      setDetailsOpen(!next)
+      if (!next) detailsToggle.current?.focus()
+    },
+    [setDetailsOpen],
+  )
 
   // The click-through between the form and the preview: which block
   // a click in the preview last pointed the form at, and which block a hover
@@ -444,6 +451,7 @@ export function DocumentEditor({
         documentKey={doc.key}
         onBlockClick={setActiveBlock}
         highlightBlock={hoveredFormBlock}
+        onClose={previewChoice.toggle}
       />
     )
 
@@ -477,6 +485,27 @@ export function DocumentEditor({
               : undefined
           }
         />
+        {/* Looking rather than doing, like the two before it. `aria-expanded`
+            and one name, rather than a name that flips: the button is the
+            Details column's, and what a screen reader needs beyond that is
+            whether the column is there. */}
+        <IconNameTip name="Details">
+          <Button
+            ref={detailsToggle}
+            variant="ghost"
+            size="sm"
+            aria-expanded={detailsOpen}
+            aria-controls={`${asideId}-column`}
+            onClick={() => setDetailsOpen(!detailsOpen)}
+          >
+            {detailsOpen ? (
+              <PanelRightClose aria-hidden="true" />
+            ) : (
+              <PanelRightOpen aria-hidden="true" />
+            )}
+            <span className="max-xl:sr-only">Details</span>
+          </Button>
+        </IconNameTip>
         <PublishControls
           slug={slug}
           env={env}
@@ -718,13 +747,14 @@ export function DocumentEditor({
         {/* Hidden while expanded, never unmounted. What is in here is a form
             somebody may be halfway through: unmounting it would throw away a
             title being typed and tell the unsaved guard the document was
-            clean again, so Expand would quietly discard work. `hidden` is
+            clean again, so closing the column would quietly discard work. `hidden` is
             what takes the column out of the tab order and out of the
             accessibility tree — a landmark left visible-to-assistive-tech at
             nought pixels is one a screen reader still walks into — and the
             class beside it is what makes `display: none` win over `flex`,
             which is a plain class of the same specificity. */}
         <aside
+          id={`${asideId}-column`}
           aria-labelledby={asideId}
           hidden={expanded}
           className={expanded ? 'hidden' : 'flex min-w-0 flex-col gap-4'}

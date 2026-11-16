@@ -93,10 +93,10 @@ describe('a link field', () => {
     const group = await openLink({ title: 'Spring sale', cta: { ref: 'landing/hero' } })
 
     expect(within(group).getByRole('radio', { name: 'A document in this project' })).toBeChecked()
-    // The key until the environment's documents arrive, and the document's own
-    // title once they have — which is the picker's contract, not this field's.
+    // The document's own title once the environment's documents have arrived
+    // — the key until then, which the tree beside the form no longer leaves
+    // time to see: it reads the same listing, and has usually asked first.
     const picker = within(group).getByRole('combobox', { name: 'Document' })
-    expect(picker).toHaveValue('landing/hero')
     await waitFor(() => expect(picker).toHaveValue('Hero'))
     expect(within(group).queryByLabelText('Address')).toBeNull()
   })

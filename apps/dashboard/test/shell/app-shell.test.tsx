@@ -361,16 +361,14 @@ describe('landmarks and focus', () => {
   })
 
   // The tree is a widget that keeps its own focus while it drives the page:
-  // opening a document from a row, or leaving its folder from the open
-  // document, changes the address, and the row is where a keyboard user is.
-  // Back to a level the tree has already drawn, because that is the order
-  // that goes wrong: the tree lands on the row in the same commit as the
-  // route changes, and the content would take focus from it a moment later.
+  // opening a document from a row changes the address, and the row is where a
+  // keyboard user is — the content must not take focus from it a moment later.
   it('leaves the tree alone when a row changed the route', async () => {
     const { router } = await renderRoute('/p/acme/content')
     const landing = await screen.findByRole('treeitem', { name: /landing/ })
     landing.focus()
-    await userEvent.keyboard('{ArrowRight}')
+    // Once to open the folder, and once more to step onto its first row.
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}')
     const hero = await within(
       await screen.findByRole('tree', { name: 'Component instances' }),
     ).findByRole('treeitem', {
@@ -383,11 +381,11 @@ describe('landmarks and focus', () => {
     await screen.findByRole('complementary', { name: 'About this document' })
     expect(hero).toHaveFocus()
 
+    // And moving on through the tree is moving through the tree: the arrow
+    // goes out to the folder, and the document stays open beside it.
     await userEvent.keyboard('{ArrowLeft}')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content'))
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
-    await screen.findByRole('heading', { name: 'Content' })
-    expect(document.activeElement).toHaveAttribute('role', 'treeitem')
+    expect(landing).toHaveFocus()
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
   })
 
   it('has exactly one main landmark in every route state', async () => {

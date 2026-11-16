@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { SeoCards } from '@/components/preview/seo-cards'
 import { PreviewFrame, WidthPicker, type PreviewWidth } from '@/lib/preview/frame'
 import { readSeo } from '@/lib/preview/seo'
@@ -25,6 +27,11 @@ export interface PreviewPaneProps {
    * matching block on the form; `null` or omitted outlines nothing.
    */
   highlightBlock?: string | null
+  /**
+   * Closes the pane, from the pane: the menu that opened it is a row and a
+   * click away, and a column somebody wants gone should say how where it is.
+   */
+  onClose?: () => void
 }
 
 /**
@@ -90,6 +97,7 @@ export function PreviewPane({
   documentKey,
   onBlockClick,
   highlightBlock,
+  onClose,
 }: PreviewPaneProps): ReactNode {
   const debounced = useDebounced(body, DEBOUNCE_MS)
   const [width, setWidth] = useState<PreviewWidth>('desktop')
@@ -130,7 +138,14 @@ export function PreviewPane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <WidthPicker value={width} onChange={setWidth} />
+      <div className="flex items-center justify-between gap-2">
+        <WidthPicker value={width} onChange={setWidth} />
+        {onClose ? (
+          <Button variant="ghost" size="icon-sm" aria-label="Close preview" onClick={onClose}>
+            <X aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
       <PreviewFrame width={width}>
         <div ref={rootRef} onClick={onClick}>
           {seo === null ? null : <SeoCards seo={seo} documentKey={documentKey} slug={slug} />}

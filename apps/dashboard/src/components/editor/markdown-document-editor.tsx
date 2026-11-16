@@ -9,7 +9,7 @@ import { copy } from '@/lib/copy'
 import { LoadingState } from '@/components/states/loading-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
-import { EditorToolbar, ExpandToggle, PreviewOnlyToggle } from './editor-toolbar'
+import { EditorToolbar, SourceLayoutPicker, useSourceLayout } from './editor-toolbar'
 import { MarkdownEditor } from './markdown-editor'
 import { useMarkdownMode, type MarkdownMode } from './use-markdown-mode'
 
@@ -289,12 +289,10 @@ function MarkdownDocument({
   const { mode, setMode } = useMarkdownMode(slug, documentKey, locale, openedRepresentable, carried)
   useEffect(() => onModeChange(mode), [mode, onModeChange])
 
-  // Whether the Source tab is showing the rendered document instead of the
-  // two panes (§3.3). Per session like the width beside it, and kept here
-  // rather than in `MarkdownEditor` because the toolbar the toggle lives in is
-  // this component's — the editor below is the one screen the dashboard has
-  // always had, and Source is not the only place it is used.
-  const [previewOnly, setPreviewOnly] = useState(false)
+  // Which of the Source tab's two panes are showing (§3.3). Held here rather
+  // than left to `MarkdownEditor` because the toolbar the control lives in is
+  // this component's.
+  const [layout, setLayout] = useSourceLayout()
 
   // Below the breakpoint the Source editor is already tabs rather than two
   // panes, and its Preview tab already gives the preview the whole width — so
@@ -320,7 +318,6 @@ function MarkdownDocument({
   // Bound only while something is expanded, which is what keeps `Escape` free
   // on a JSON document, where nothing is.
   const regionRef = useRef<HTMLDivElement>(null)
-  const expandRef = useRef<HTMLButtonElement>(null)
 
   /**
    * The collapse itself, asked by whoever heard the key.
@@ -340,8 +337,8 @@ function MarkdownDocument({
    */
   const collapse = useCallback(() => {
     if (!expanded) return false
+    // The screen that owns the aside puts focus on the button that hid it.
     onExpandedChange(false)
-    expandRef.current?.focus()
     return true
   }, [expanded, onExpandedChange])
 
@@ -400,10 +397,6 @@ function MarkdownDocument({
       // true.
       onValueChange={(next) => {
         if (next === 'visual' && refusal !== null) return
-        // Preview only is a choice about the Source tab's two panes, so it is
-        // over when that tab is: coming back to a Source pane that is not
-        // there would be a document that had quietly stopped being editable.
-        if (next !== 'source') setPreviewOnly(false)
         setMode(next as MarkdownMode)
       }}
       className="flex min-h-0 flex-1 flex-col"
@@ -423,18 +416,8 @@ function MarkdownDocument({
           </TabsTrigger>
           <TabsTrigger value="source">Source</TabsTrigger>
         </TabsList>
-        {/* Not on a read-only body: the one screen that shows one — the
-            default locale beside an untranslated one — has no aside to hide,
-            and a toggle there would be a button that does nothing. */}
-        {readOnly ? null : (
-          <ExpandToggle
-            ref={expandRef}
-            expanded={expanded}
-            onToggle={() => onExpandedChange(!expanded)}
-          />
-        )}
         {mode === 'source' && !narrow ? (
-          <PreviewOnlyToggle open={previewOnly} onToggle={() => setPreviewOnly((was) => !was)} />
+          <SourceLayoutPicker value={layout} onChange={setLayout} />
         ) : null}
       </EditorToolbar>
       <TabsContent value="visual" className="flex min-h-0 flex-1 flex-col">
@@ -459,7 +442,7 @@ function MarkdownDocument({
           onChange={onChange}
           readOnly={readOnly}
           label={label}
-          previewOnly={previewOnly}
+          layout={layout}
         />
       </TabsContent>
     </Tabs>

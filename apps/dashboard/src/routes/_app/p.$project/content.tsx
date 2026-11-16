@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { createFileRoute, getRouteApi, Outlet, useMatch } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useDocument } from '@/api/hooks/documents'
@@ -17,9 +18,10 @@ import { leafName, prefixSegments } from '@/lib/tree'
  * `<Outlet/>` — the folder summary at `/content`, and the editor once a
  * document is open.
  *
- * The folder in view is `?prefix=` rather than component state, which is what
- * makes an opened folder a link somebody can send, survive a reload, and share
- * one answer with the breadcrumb and the summary.
+ * The folder the *page* is about is `?prefix=` rather than component state,
+ * which is what makes it a link somebody can send, survive a reload, and share
+ * one answer with the breadcrumb and the summary. Which folders the tree has
+ * unfolded is the tree's own business, and is state here.
  */
 const shell = getRouteApi('/_app/p/$project')
 
@@ -116,6 +118,32 @@ function DocumentsLayout() {
   )
   useShellPanel('Content')
 
+  // Which folders the tree has open. Here rather than in the tree because the
+  // panel's contents are unmounted whenever the panel is closed — hidden, or a
+  // sheet in a narrow window — and a tree that folded itself back up each time
+  // would be one somebody had to re-open by hand to pick the next document.
+  //
+  // The folder the page is about is opened as it changes, every folder on the
+  // way down to it: following the breadcrumb, or arriving at a document from
+  // quick open, should show where that is. Adjusted while rendering rather
+  // than in an effect, so the tree is never drawn once without it.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
+    withAncestors(new Set(), prefix),
+  )
+  const [seen, setSeen] = useState(prefix)
+  if (seen !== prefix) {
+    setSeen(prefix)
+    setExpanded((was) => withAncestors(was, prefix))
+  }
+  const onToggle = useCallback((path: string, open?: boolean) => {
+    setExpanded((was) => {
+      const next = new Set(was)
+      if (open ?? !was.has(path)) next.add(path)
+      else next.delete(path)
+      return next
+    })
+  }, [])
+
   return (
     <>
       <SidebarSlot>
@@ -123,11 +151,19 @@ function DocumentsLayout() {
           project={project}
           env={env.key}
           urlEnv={urlEnv}
-          prefix={prefix}
+          expanded={expanded}
+          onToggle={onToggle}
           openKey={openDocumentKey ?? null}
         />
       </SidebarSlot>
       <Outlet />
     </>
   )
+}
+
+/** `open`, and with it `prefix` and every folder that holds it. */
+function withAncestors(open: ReadonlySet<string>, prefix: string): ReadonlySet<string> {
+  const next = new Set(open)
+  for (const segment of prefixSegments(prefix)) next.add(segment.prefix)
+  return next
 }

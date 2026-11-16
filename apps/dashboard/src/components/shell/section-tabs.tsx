@@ -14,7 +14,18 @@ type EnvironmentView = components['schemas']['EnvironmentView']
  * button and a checkbox that the action colour goes (spec §4).
  */
 const TAB =
-  'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 border-transparent px-3 pt-2 pb-2.5 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:border-action aria-[current=page]:font-medium aria-[current=page]:text-foreground'
+  'group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 border-transparent px-3 pt-2 pb-2.5 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:border-action aria-[current=page]:font-medium aria-[current=page]:text-foreground'
+
+/**
+ * A section's name, which on a phone only the current one keeps on screen.
+ *
+ * Five names and the panel's button do not fit in 390 px, and a row that
+ * scrolls sideways hides the sections it scrolled away — Settings was off the
+ * edge with nothing saying it was there. The icons fit, so below `sm` the
+ * others are an icon each and still called what they are called by anything
+ * that reads names (`sr-only`, not gone).
+ */
+const LABEL = 'max-sm:sr-only max-sm:group-aria-[current=page]:not-sr-only'
 
 interface SectionTabsProps {
   slug: string
@@ -63,31 +74,31 @@ export function SectionTabs({ slug, env, start }: SectionTabsProps) {
           <li>
             <Link to="/p/$project/content" params={params} search={search} className={TAB}>
               <FileText aria-hidden="true" className="size-4 shrink-0" />
-              Content
+              <span className={LABEL}>Content</span>
             </Link>
           </li>
           <li>
             <Link to="/p/$project/media" params={params} search={search} className={TAB}>
               <Image aria-hidden="true" className="size-4 shrink-0" />
-              Media
+              <span className={LABEL}>Media</span>
             </Link>
           </li>
           <li>
             <Link to="/p/$project/components" params={params} search={search} className={TAB}>
               <Boxes aria-hidden="true" className="size-4 shrink-0" />
-              Components
+              <span className={LABEL}>Components</span>
             </Link>
           </li>
           <li>
             <Link to="/p/$project/promote" params={params} search={search} className={TAB}>
               <ArrowRightLeft aria-hidden="true" className="size-4 shrink-0" />
-              Promote
+              <span className={LABEL}>Promote</span>
             </Link>
           </li>
           <li>
             <Link to="/p/$project/settings" params={params} search={search} className={TAB}>
               <Settings aria-hidden="true" className="size-4 shrink-0" />
-              Settings
+              <span className={LABEL}>Settings</span>
             </Link>
           </li>
         </ul>

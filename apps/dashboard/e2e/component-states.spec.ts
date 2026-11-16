@@ -431,9 +431,9 @@ test.describe('the Markdown editor', () => {
     await page.goto(`/p/${slug}/content/guides/intro`)
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Expand' }).click()
-    const collapse = page.getByRole('button', { name: 'Collapse' })
-    await expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    const details = page.getByRole('button', { name: 'Details' })
+    await details.click()
+    await expect(details).toHaveAttribute('aria-expanded', 'false')
     // Hidden rather than unmounted, which is what keeps a half-typed title —
     // and why the audit below is of a screen with a whole form in it that no
     // assistive technology may reach.

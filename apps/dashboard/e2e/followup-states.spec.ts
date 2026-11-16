@@ -446,7 +446,11 @@ test.describe('the tree', () => {
     await page.goto(`/p/${seed.full}/content?prefix=landing/`)
     const tree = page.getByRole('tree', { name: 'Documents' })
     await expect(tree.getByRole('treeitem', { name: 'hero' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Up one level' })).toBeVisible()
+    // The folder the address names is open in place, with its rows under it.
+    await expect(tree.getByRole('treeitem', { name: 'landing' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
     await expectFitsWhenNarrow(page)
     await shot(page, 'tree-folder')
     await axeIsClean(page)

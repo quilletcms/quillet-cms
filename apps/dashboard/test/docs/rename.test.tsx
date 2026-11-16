@@ -42,6 +42,18 @@ beforeEach(() => {
 
 afterEach(() => server.events.removeListener('request:start', record))
 
+/**
+ * Opens the rename dialog on the component `hero`, from the Schemas section.
+ *
+ * For the two tests that break the key listing. The other sections read that
+ * same listing — the whole environment — so with it broken they have no rows
+ * to rename; Schemas reads `_schemas/` alone, and its rows are still there.
+ */
+async function openSchemaDialog() {
+  await renderRoute('/p/acme/content')
+  await chooseRowAction('hero', 'Rename (F2)', 'Schemas')
+}
+
 /** Opens the rename dialog on `landing/hero`, which exists in en-US and de-DE. */
 async function openDialog() {
   const rendered = await renderRoute('/p/acme/content?prefix=landing%2F')
@@ -159,7 +171,7 @@ describe('renaming a document', () => {
 
   it('will not rename while it still does not know which keys are taken', async () => {
     whenTheKeyListingIs(() => delay('infinite') as never)
-    await openDialog()
+    await openSchemaDialog()
 
     // Disabled rather than optimistic: a rename that guesses wrong overwrites a
     // document's head and then deletes the one being moved.
@@ -169,13 +181,15 @@ describe('renaming a document', () => {
   })
 
   it('says so and offers a retry when the key listing fails, and stays refused', async () => {
-    let failures = 0
-    whenTheKeyListingIs(() => {
-      // Only the first attempt fails, so "Try again" has something to succeed at.
-      if (failures++ > 0) return undefined
-      return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
-    })
-    await openDialog()
+    // Broken until the test mends it: the sections beside this one read the
+    // same listing and have asked before the dialog opens.
+    let broken = true
+    whenTheKeyListingIs(() =>
+      broken
+        ? HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+        : undefined,
+    )
+    await openSchemaDialog()
 
     const dialog = await screen.findByRole('dialog')
     const banner = await within(dialog).findByRole('alert')
@@ -183,6 +197,7 @@ describe('renaming a document', () => {
     expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeDisabled()
     expect(calls).toEqual([])
 
+    broken = false
     await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }))
 
     await waitFor(() =>

@@ -57,12 +57,16 @@ describe('what an arrow press re-renders', () => {
     // its count and the documents are on screen.
     await within(tree).findByRole('treeitem', { name: 'guides' })
     await within(tree).findByRole('treeitem', { name: 'outro' })
-    const rows = within(tree).getAllByRole('treeitem')
+    // The rows of `docs/`, which is open, among the top level around them.
+    const rows = within(tree)
+      .getAllByRole('treeitem')
+      .filter((row) => row.getAttribute('aria-level') === '2')
     expect(rows).toHaveLength(3)
+    // The tab stop starts on the tree's first row, which is a level out.
+    rows[0].focus()
     await waitFor(() => expect(rows[0]).toHaveAttribute('tabindex', '0'))
     renders.clear()
 
-    rows[0].focus()
     await userEvent.keyboard('{ArrowDown}')
     expect(rows[1]).toHaveFocus()
 

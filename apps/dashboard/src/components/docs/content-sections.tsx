@@ -11,8 +11,10 @@ interface ContentSectionsProps {
   env: string
   /** The `?env=` the URL carries — passed on unchanged, never resolved. */
   urlEnv: string | undefined
-  /** The folder in view: `''` for the top level, otherwise slash-terminated. */
-  prefix: string
+  /** The folders showing their rows, by path. */
+  expanded: ReadonlySet<string>
+  /** Opens a folder or closes it; without `open` it flips. */
+  onToggle: (path: string, open?: boolean) => void
   /** The document open beside the trees, or `null` when the summary is. */
   openKey: string | null
 }
@@ -25,11 +27,18 @@ interface ContentSectionsProps {
  * splitting them at all, and a split that made you collapse one to read the
  * other would have cost the thing it was for.
  *
- * Three of them share `?prefix=` and move together; Schemas is rooted at
- * `_schemas/` and stays where it is (§4.2). So one folder is seen through three
- * lenses, with the components that shape it listed beside them.
+ * Three of them start at the top level and share which folders are open, so
+ * one folder is seen through three lenses; Schemas is rooted at `_schemas/`
+ * (§4.2), with the components that shape the rest listed beside them.
  */
-export function ContentSections({ project, env, urlEnv, prefix, openKey }: ContentSectionsProps) {
+export function ContentSections({
+  project,
+  env,
+  urlEnv,
+  expanded,
+  onToggle,
+  openKey,
+}: ContentSectionsProps) {
   return (
     <div className="flex flex-col gap-3">
       {KINDS.map((kind) => (
@@ -48,14 +57,10 @@ export function ContentSections({ project, env, urlEnv, prefix, openKey }: Conte
             project={project}
             env={env}
             urlEnv={urlEnv}
-            prefix={prefix}
+            expanded={expanded}
+            onToggle={onToggle}
             openKey={openKey}
             kind={kind}
-            // One of the four draws it — Documents, arbitrarily, and not
-            // because of where it sits in `KINDS`: the link's landing is the
-            // *documents* tree's own row, which is what the keyboard tests
-            // and the muscle memory built on them read off.
-            showUp={kind === 'document'}
             rootPrefix={rootFor(kind)}
           />
         </section>
@@ -65,7 +70,7 @@ export function ContentSections({ project, env, urlEnv, prefix, openKey }: Conte
 }
 
 /**
- * Where a section starts, or `undefined` for one that follows `?prefix=`.
+ * Where a section starts, or `undefined` for one that starts at the top level.
  *
  * Only Schemas has an answer: every schema lives under `_schemas/`, so rooting
  * it there is both the way to keep it from emptying inside a content folder and

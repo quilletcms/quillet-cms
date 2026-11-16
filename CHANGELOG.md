@@ -62,6 +62,21 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ### Changed
 
+- **The content tree unfolds in place.** A folder in the left panel opens under itself,
+  indented, and the rest of the tree stays where it was; it used to replace the whole panel
+  with that folder's level. Right and Left open and close a folder from the keyboard. A
+  folder's own page is reached from the breadcrumb and the content index.
+- **Both side columns close.** The left panel has a hide button in its title row, and comes
+  back from a button at the start of the section tabs. The editor's right column closes from
+  **Details** on the page bar, for every kind of document — it replaces Expand, which only
+  Markdown documents had. Both are remembered by the browser.
+- **The content preview is closed until asked for**, on pages too: **Preview → Content
+  preview** opens it, the pane has a close button of its own, and the choice is still
+  remembered per document.
+- **Markdown source shows the editor, the preview, or both.** An Editor / Split / Preview
+  switch replaces "Preview only", and Markdown fields inside a form have it as well.
+- **The section tabs fit a phone.** Below 640 px only the current section keeps its name and
+  the panel's button is its icon, so the row no longer scrolls sideways.
 - A token's `app` is free text — the OAuth client's name, or what you typed when minting it —
   rather than one of four app names, and tokens carry `scopes` (`null` when unrestricted) and
   `clientId` (the approved OAuth client, or `null`). `POST /api/v1/auth/tokens` takes `scopes`.

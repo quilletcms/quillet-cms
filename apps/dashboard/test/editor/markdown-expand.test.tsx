@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
@@ -27,16 +27,20 @@ async function openMarkdownDocument(body?: string) {
   return rendered
 }
 
+/** The page bar's toggle for the Details column — what Expand used to be. */
+const details = () => screen.findByRole('button', { name: 'Details' })
+const detailsNow = () => screen.getByRole('button', { name: 'Details' })
+
 describe('the width of a Markdown document', () => {
   it('gives the content the whole width, and puts the aside back', async () => {
     await openMarkdownDocument()
-    const expand = await screen.findByRole('button', { name: 'Expand' })
-    expect(expand).toHaveAttribute('aria-pressed', 'false')
+    const expand = await details()
+    expect(expand).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
 
     await userEvent.click(expand)
-    const collapse = await screen.findByRole('button', { name: 'Collapse' })
-    expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    const collapse = await details()
+    expect(collapse).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('complementary', { name: 'About this document' })).toBeNull()
 
     await userEvent.click(collapse)
@@ -48,7 +52,7 @@ describe('the width of a Markdown document', () => {
 
   it('takes the aside out of reach without taking it out of the tree', async () => {
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
 
     // `hidden` is the whole mechanism: it is what takes the column out of the
     // tab order and out of the accessibility tree, and it is why the form
@@ -81,39 +85,28 @@ describe('the width of a Markdown document', () => {
     await userEvent.type(await screen.findByLabelText('Title'), ' notes')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
+    await userEvent.click(detailsNow())
     // Still there while it is out of sight, and still unsaved: a form that had
     // been remounted would have told the editor the metadata was clean again.
     expect(screen.getByLabelText('Title')).toHaveValue('Intro notes')
     expect(saveButton()).not.toHaveAttribute('aria-disabled')
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Collapse' }))
+    await userEvent.click(await details())
     expect(screen.getByLabelText('Title')).toHaveValue('Intro notes')
     expect(saveButton()).not.toHaveAttribute('aria-disabled')
   })
 
-  it('collapses on Escape, and gives focus back to the toggle', async () => {
-    await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
-    await userEvent.keyboard('{Escape}')
-
-    const expand = await screen.findByRole('button', { name: 'Expand' })
-    expect(expand).toHaveAttribute('aria-pressed', 'false')
-    expect(expand).toHaveFocus()
-  })
-
   it('takes the keyboard back from wherever Escape was pressed', async () => {
-    // The test above presses `Escape` on the toggle itself, which would keep
-    // the focus it already had whether or not anything moved it — and the
-    // person collapsing is usually somewhere else on the screen by then.
+    // The toggle is on the page bar, so the person collapsing is somewhere
+    // else on the screen by the time they press the key.
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
     const source = screen.getByRole('tab', { name: 'Source' })
     await userEvent.click(source)
     expect(source).toHaveFocus()
 
     await userEvent.keyboard('{Escape}')
-    expect(await screen.findByRole('button', { name: 'Expand' })).toHaveFocus()
+    expect(await details()).toHaveFocus()
   })
 
   /**
@@ -130,14 +123,14 @@ describe('the width of a Markdown document', () => {
 
   it('collapses when Escape is pressed with the caret in the text', async () => {
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
     const surface = screen.getByRole('textbox', { name: 'Document content' })
     surface.focus()
 
     pressEscapeIn(surface)
 
-    const expand = await screen.findByRole('button', { name: 'Expand' })
-    expect(expand).toHaveAttribute('aria-pressed', 'false')
+    const expand = await details()
+    expect(expand).toHaveAttribute('aria-expanded', 'true')
     expect(expand).toHaveFocus()
     expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
   })
@@ -151,7 +144,7 @@ describe('the width of a Markdown document', () => {
 
     pressEscapeIn(surface)
 
-    expect(screen.getByRole('button', { name: 'Expand' })).toHaveAttribute('aria-pressed', 'false')
+    expect(detailsNow()).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('complementary', { name: 'About this document' })).toBeVisible()
     // And it is not an edit either.
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
@@ -159,7 +152,7 @@ describe('the width of a Markdown document', () => {
 
   it('leaves Escape to whatever is open on top of the editor', async () => {
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
     await userEvent.click(screen.getByRole('button', { name: 'Link' }))
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
 
@@ -168,55 +161,65 @@ describe('the width of a Markdown document', () => {
     // One key, one thing: the dialog closes and the width stays, because a
     // width is the bottom of the stack and the dialog is the top of it.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-pressed', 'true')
+    expect(detailsNow()).toHaveAttribute('aria-expanded', 'false')
     // Where focus lands once a dialog closes is that dialog's business; what
     // this pins is that the editor did not reach out and take it.
-    expect(screen.getByRole('button', { name: 'Collapse' })).not.toHaveFocus()
+    expect(detailsNow()).not.toHaveFocus()
   })
 
   it('ignores Escape pressed outside the editor', async () => {
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
 
     // The page bar is the document's, not the body's: `Escape` there is not a
     // sentence about the editor, and the listener never hears it.
     saveButton().focus()
     await userEvent.keyboard('{Escape}')
 
-    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-pressed', 'true')
+    expect(detailsNow()).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('offers Preview only in Source, and shows the rendered Markdown alone', async () => {
+  it('switches Source between the text, both panes and the rendered Markdown', async () => {
     await openMarkdownDocument('# Guide\n')
     await userEvent.click(await screen.findByRole('tab', { name: 'Source' }))
+    const layout = await screen.findByRole('radiogroup', { name: 'Source layout' })
+    const source = () => screen.queryByRole('textbox', { name: 'Document content' })
+    const preview = () => screen.queryByRole('region', { name: 'Preview' })
 
-    const previewOnly = await screen.findByRole('button', { name: 'Preview only' })
-    await userEvent.click(previewOnly)
+    // Both, until somebody says otherwise.
+    expect(within(layout).getByRole('radio', { name: 'Split' })).toBeChecked()
+    expect(source()).not.toBeNull()
+    expect(preview()).not.toBeNull()
 
-    expect(previewOnly).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('region', { name: 'Preview' })).toBeVisible()
+    await userEvent.click(within(layout).getByRole('radio', { name: 'Preview' }))
+    expect(preview()).toBeVisible()
     // The source pane is gone, not merely narrow: "alone" is the point.
-    expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+    expect(source()).toBeNull()
+
+    await userEvent.click(within(layout).getByRole('radio', { name: 'Editor' }))
+    expect(source()).not.toBeNull()
+    expect(preview()).toBeNull()
     // And taking a pane away is not an edit either — the body is untouched.
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('does not offer Preview only in Visual, where the surface is the preview', async () => {
+  it('does not offer the layout in Visual, where the surface is the preview', async () => {
     await openMarkdownDocument()
     await screen.findByRole('tab', { name: 'Visual' })
-    expect(screen.queryByRole('button', { name: 'Preview only' })).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Source layout' })).toBeNull()
   })
 
-  it('forgets both when the document is left', async () => {
-    // Per session, not stored (§3.3): a width is about the screen somebody is
-    // looking at now, not a preference about a document.
+  it('remembers both the next time a document is opened', async () => {
+    // Habits of the writer's rather than facts about one document: somebody
+    // who wants the room, or the markup alone, wants it on the next one too.
     await openMarkdownDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await details())
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Editor' }))
     cleanup()
     await openMarkdownDocument()
-    expect(await screen.findByRole('button', { name: 'Expand' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
+    expect(await details()).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(screen.getByRole('tab', { name: 'Source' }))
+    expect(await screen.findByRole('radio', { name: 'Editor' })).toBeChecked()
   })
 })
