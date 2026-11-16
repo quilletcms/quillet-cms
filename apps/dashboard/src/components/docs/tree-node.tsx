@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { Braces, FileText, Folder, Pin } from 'lucide-react'
+import { Braces, ChevronRight, FileText, Folder, FolderOpen, Pin } from 'lucide-react'
 import {
   folderOf,
   isSchemaKey,
@@ -42,10 +42,10 @@ function iconFor(key: string): RowIconProps {
  * from inside. Never named: the row already reads `_schemas`, and an icon that
  * repeated it would have a screen reader say the same thing twice.
  */
-function folderIconFor(path: string): RowIconProps {
+function folderIconFor(path: string, open: boolean): RowIconProps {
   if (path === `${SCHEMAS_SEGMENT}/`) return { icon: Braces, name: null }
   if (path === `${SINGLETONS_SEGMENT}/`) return { icon: Pin, name: null }
-  return { icon: Folder, name: null }
+  return { icon: open ? FolderOpen : Folder, name: null }
 }
 
 interface RowIconProps {
@@ -85,8 +85,10 @@ const CURRENT = 'bg-muted font-medium text-foreground hover:bg-muted'
 interface RowProps {
   /** What the row is called. Explicit, because its contents are not its name. */
   label: string
-  /** Present and `false` on a folder; absent on a document, which holds nothing. */
-  expanded?: false
+  /** Present on a folder, open or not; absent on a document, which holds nothing. */
+  expanded?: boolean
+  /** How many folders deep the row sits: 0 at the top of its section. */
+  depth: number
   /** The tree's keyboard hint, on the rows that have something to press it for. */
   describedBy?: string
   item: TreeItemProps
@@ -122,12 +124,16 @@ interface RowProps {
  * most, because a key is unique within its level — so a screen reader reading
  * down the tree is told which row is the page it is on.
  */
-function Row({ label, expanded, describedBy, item, active, current, children }: RowProps) {
+function Row({ label, expanded, depth, describedBy, item, active, current, children }: RowProps) {
   return (
     <div
       role="treeitem"
       aria-label={label}
       aria-expanded={expanded}
+      // The rows of an open folder follow it rather than nest inside it, so
+      // the level is said outright and drawn as an indent.
+      aria-level={depth + 1}
+      style={depth === 0 ? undefined : { paddingLeft: `${depth * 0.75}rem` }}
       aria-describedby={describedBy}
       aria-current={current ? 'page' : undefined}
       tabIndex={active ? 0 : -1}
@@ -143,47 +149,57 @@ interface FolderRowProps {
   folder: TreeFolder
   /** The `_index` title where the folder has one, its own name where it does not. */
   label: string
-  slug: string
-  /** The `?env=` the URL carries — preserved, never resolved, on every hop. */
-  env: string | undefined
+  /** Whether its rows are showing under it. */
+  open: boolean
+  depth: number
+  /** Opens it or closes it, by its path. */
+  onToggle: (path: string) => void
   item: TreeItemProps
   active: boolean
 }
 
 /**
- * A folder, which opens by becoming the tree's `?prefix=`.
+ * A folder, which opens in place: its rows appear under it, indented, and the
+ * rest of the tree stays where it was.
  *
- * `aria-expanded` is always `false` and always present: the tree shows one
- * level, so a folder on screen is a folder that has not been opened — and
- * opening it replaces the level rather than nesting under it. The attribute is
- * still what tells a screen reader that this row has something inside it.
+ * A button rather than a link, because pressing it goes nowhere — the page
+ * beside the tree is still the page it was. The folder's own page is reached
+ * from the breadcrumb, which is where a folder is a place rather than a row.
  *
  * Memoised, as `DocumentRow` is: an arrow press changes which row is the tab
- * stop, and that is two rows' business, not the whole level's.
+ * stop, and that is two rows' business, not the whole tree's.
  */
 export const FolderRow = memo(function FolderRow({
   folder,
   label,
-  slug,
-  env,
+  open,
+  depth,
+  onToggle,
   item,
   active,
 }: FolderRowProps) {
   return (
-    <Row label={label} expanded={false} item={item} active={active}>
-      <Link
+    <Row label={label} expanded={open} depth={depth} item={item} active={active}>
+      <button
+        type="button"
         tabIndex={-1}
-        to="/p/$project/content"
-        params={{ project: slug }}
-        search={{ env, prefix: folder.path }}
-        className={ROW}
+        data-row-main
+        onClick={() => onToggle(folder.path)}
+        className={cn(ROW, 'text-left')}
       >
-        <RowIcon {...folderIconFor(folder.path)} />
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+            open && 'rotate-90',
+          )}
+        />
+        <RowIcon {...folderIconFor(folder.path, open)} />
         <span className="truncate">{label}</span>
         {/* A row tints itself muted on hover, so its count is text on a
             muted surface for as long as somebody is pointing at it. */}
         <span className="ml-auto shrink-0 text-xs text-on-muted">{folder.count}</span>
-      </Link>
+      </button>
     </Row>
   )
 })
@@ -192,6 +208,13 @@ interface DocumentRowProps {
   document: TreeDocument
   slug: string
   env: string | undefined
+  depth: number
+  /**
+   * Whether the tree has folders, whose rows start with a chevron: a document
+   * then leaves the same room, so its icon sits under a folder's and not under
+   * the arrow beside it.
+   */
+  gutter: boolean
   item: TreeItemProps
   active: boolean
   /** Whether this is the document open in the editor. */
@@ -229,6 +252,8 @@ export const DocumentRow = memo(function DocumentRow({
   document,
   slug,
   env,
+  depth,
+  gutter,
   item,
   active,
   current,
@@ -245,6 +270,7 @@ export const DocumentRow = memo(function DocumentRow({
   return (
     <Row
       label={name}
+      depth={depth}
       describedBy={actions ? hintId : undefined}
       item={item}
       active={active}
@@ -256,6 +282,7 @@ export const DocumentRow = memo(function DocumentRow({
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
         className={cn(ROW, current && CURRENT)}
       >
+        {gutter ? <span aria-hidden="true" className="size-3.5 shrink-0" /> : null}
         <RowIcon {...icon} />
         {/* The name gives way last. In a 256 px panel the row cannot hold a
             name, a component and a list of locales, and a row cut down to

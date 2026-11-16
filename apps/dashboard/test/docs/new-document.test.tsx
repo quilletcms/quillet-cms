@@ -197,12 +197,15 @@ describe('creating a document', () => {
   })
 
   it('says so and offers a retry when the key listing fails, and stays refused', async () => {
-    let failures = 0
-    whenTheKeyListingIs(() => {
-      // Only the first attempt fails, so "Try again" has something to succeed at.
-      if (failures++ > 0) return undefined
-      return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
-    })
+    // Broken until the test mends it: the tree beside the page reads the same
+    // listing and has asked before the dialog opens, so "the first attempt"
+    // is not the dialog's to fail.
+    let broken = true
+    whenTheKeyListingIs(() =>
+      broken
+        ? HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+        : undefined,
+    )
     await openDialog()
 
     const dialog = await screen.findByRole('dialog')
@@ -210,6 +213,7 @@ describe('creating a document', () => {
     expect(banner).toHaveTextContent(KEYS_UNCHECKED_MESSAGE)
     expect(within(dialog).getByRole('button', { name: 'Create document' })).toBeDisabled()
 
+    broken = false
     await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }))
 
     await waitFor(() =>

@@ -38,10 +38,18 @@ interface Options {
   indexOf: (key: string) => number
   /** Whether the row at this index is a folder, and so has somewhere to open. */
   isFolder: (index: number) => boolean
-  /** Right arrow on a folder: the tree opens it by navigating into it. */
-  onOpenFolder: (index: number) => void
-  /** Left arrow: out of this folder and into the one that contains it. */
-  onLeave: () => void
+  /**
+   * Right arrow on a folder: the tree unfolds it in place. `false` when it was
+   * already open, and the arrow then steps onto its first row instead — the
+   * ARIA tree pattern's two meanings for the one key.
+   */
+  onOpenFolder: (index: number) => boolean
+  /**
+   * Left arrow: an open folder closes, and anything else answers with the row
+   * of the folder that holds it — `null` when it closed, or at the top level
+   * where there is nowhere further out to go.
+   */
+  onLeave: (index: number) => number | null
 }
 
 /**
@@ -224,18 +232,21 @@ export function useTreeKeyboard(options: Options): {
             case 'ArrowRight':
               if (!isFolder(index)) break
               event.preventDefault()
-              onOpenFolder(index)
+              if (!onOpenFolder(index)) move(Math.min(index + 1, count - 1))
               break
-            case 'ArrowLeft':
+            case 'ArrowLeft': {
               event.preventDefault()
-              onLeave()
+              const parent = onLeave(index)
+              if (parent !== null) move(parent)
               break
+            }
             case 'Enter': {
               if (event.target !== event.currentTarget) break
-              const link = event.currentTarget.querySelector('a')
-              if (!link) break
+              // A document's link, or a folder's own button.
+              const main = event.currentTarget.querySelector<HTMLElement>('a, [data-row-main]')
+              if (!main) break
               event.preventDefault()
-              link.click()
+              main.click()
               break
             }
             // Nothing happens on a folder row, which has none of these — and

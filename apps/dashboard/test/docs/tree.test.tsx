@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { Link } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
-import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx, type DocumentPage, type DocumentView } from '../msw/fixtures'
@@ -63,6 +62,8 @@ const tree = () => screen.getByRole('tree', { name: 'Documents' })
 const rowNamed = async (name: string | RegExp) =>
   within(await screen.findByRole('tree', { name: 'Documents' })).findByRole('treeitem', { name })
 const items = () => within(tree()).getAllByRole('treeitem')
+/** The rows inside the one open folder, as against the top level around it. */
+const inside = (rows: HTMLElement[]) => rows.filter((row) => row.getAttribute('aria-level') === '2')
 /** The anchor inside a row: the row is the `treeitem`, the link is the address. */
 const linkIn = (row: HTMLElement) => within(row).getByRole('link')
 
@@ -105,32 +106,36 @@ describe('the document tree', () => {
     expect(items().map((item) => item.textContent)).toEqual(['gamma1', 'beta1', 'alpha1'])
   })
 
-  it('opens a folder by putting it in the URL, and shows what is inside', async () => {
+  it('opens a folder in place, under itself, and closes it again', async () => {
     const { router } = await renderRoute('/p/acme/content')
-    // The row is the `treeitem`; the link inside it is what carries the address.
-    const folder = linkIn(await rowNamed(/Documentation/))
-    expect(folder).toHaveAttribute('href', '/p/acme/content?prefix=docs%2F')
+    const folder = await rowNamed(/Documentation/)
+    expect(folder).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(folder)
+    await userEvent.click(within(folder).getByRole('button'))
 
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
-    expect(await rowNamed(/guides/)).toBeInTheDocument()
-    // The document link carries the folder it lives in, so opening it does not
-    // fold the tree back to the root under the person.
+    expect(folder).toHaveAttribute('aria-expanded', 'true')
+    // Its rows are under it, a level in — and the rest of the tree is where it
+    // was, which is the point: opening one folder hides nothing else.
+    expect(await rowNamed(/guides/)).toHaveAttribute('aria-level', '2')
+    expect(within(tree()).getByRole('treeitem', { name: /notes/ })).toBeInTheDocument()
+    // The page beside the tree is the page it was.
+    expect(router.state.location.search).toEqual({})
+    // The document link carries the folder it lives in, for the breadcrumb.
     const intro = linkIn(within(tree()).getByRole('treeitem', { name: /intro/ }))
     expect(intro).toHaveAttribute('href', '/p/acme/content/docs/intro?prefix=docs%2F')
+
+    await userEvent.click(within(folder).getByRole('button'))
+    expect(folder).toHaveAttribute('aria-expanded', 'false')
+    expect(within(tree()).queryByRole('treeitem', { name: /intro/ })).toBeNull()
   })
 
-  it('keeps the environment on every hop through the tree', async () => {
+  it('keeps the environment on a document opened from a folder', async () => {
     const { router } = await renderRoute('/p/acme/content?env=staging')
-    const folder = linkIn(await rowNamed(/Documentation/))
-    expect(folder).toHaveAttribute('href', '/p/acme/content?env=staging&prefix=docs%2F')
+    const folder = await rowNamed(/Documentation/)
 
-    await userEvent.click(folder)
+    await userEvent.click(within(folder).getByRole('button'))
 
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ env: 'staging', prefix: 'docs/' }),
-    )
+    expect(router.state.location.search).toEqual({ env: 'staging' })
     expect(linkIn(await rowNamed(/intro/))).toHaveAttribute(
       'href',
       '/p/acme/content/docs/intro?env=staging&prefix=docs%2F',
@@ -145,7 +150,7 @@ describe('the document tree', () => {
     expect(hero).toHaveTextContent('de-DE · en-US')
     // Two rows for two keys — `hero` and `spring` — and not four for four
     // documents: a key is one row however many locales it is written in.
-    expect(within(instances).getAllByRole('treeitem')).toHaveLength(2)
+    expect(inside(within(instances).getAllByRole('treeitem'))).toHaveLength(2)
   })
 
   it('follows nextCursor until the listing is exhausted', async () => {
@@ -188,16 +193,17 @@ describe('the document tree', () => {
     const record = ({ request }: { request: Request }) => {
       const url = new URL(request.url)
       if (!url.pathname.endsWith('/documents')) return
-      // The Schemas section reads `_schemas/` and is a listing of its own;
-      // this test is about draining *one* listing's pages.
-      if (url.searchParams.get('prefix')?.startsWith('_schemas/')) return
+      // The Schemas section reads `_schemas/`, and the folder's own page
+      // reads `bulk/`; this test is about draining *one* listing's pages —
+      // the tree's, which is the whole environment.
+      if (url.searchParams.get('prefix')) return
       cursors.push(url.searchParams.get('cursor'))
     }
     server.events.on('request:start', record)
 
     await renderRoute('/p/acme/content?prefix=bulk%2F')
     expect(await rowNamed(/item-149/)).toBeInTheDocument()
-    expect(items()).toHaveLength(150)
+    expect(inside(items())).toHaveLength(150)
 
     // Two requests: the first without a cursor, the second following the one
     // the first page answered with.
@@ -214,7 +220,7 @@ describe('the document tree', () => {
     await renderRoute('/p/acme/content?prefix=notes%2F')
     expect(await rowNamed('old_index')).toBeInTheDocument()
     expect(within(tree()).getByRole('treeitem', { name: 're_indexing' })).toBeInTheDocument()
-    expect(items()).toHaveLength(2)
+    expect(inside(items())).toHaveLength(2)
   })
 
   it('still hides the settings document in its own folder', async () => {
@@ -224,7 +230,7 @@ describe('the document tree', () => {
     expect(within(instances).getByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
     // `landing/` holds `hero`, `spring` and its own `_index`; the settings are
     // the one of the three that is never a row.
-    expect(within(instances).getAllByRole('treeitem')).toHaveLength(2)
+    expect(inside(within(instances).getAllByRole('treeitem'))).toHaveLength(2)
     expect(screen.queryByRole('treeitem', { name: '_index' })).toBeNull()
   })
 
@@ -346,21 +352,31 @@ describe('the document tree keyboard', () => {
     await userEvent.keyboard('{ArrowUp}')
     expect(items()[0]).toHaveFocus()
 
-    // Right opens the folder the focus is on, which is what "expand" means when
-    // the level in view is the URL. The first row is `docs/`, the lowest order
-    // among the folders somebody made.
+    // Right opens the folder the focus is on, in place: the first row is
+    // `docs/`, the lowest order among the folders somebody made.
     await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
+    expect(items()[0]).toHaveAttribute('aria-expanded', 'true')
+    expect(items()[0]).toHaveFocus()
+    expect(router.state.location.search).toEqual({})
+
+    // Right again steps onto its first row, Left comes back out to it, and
+    // Left on the open folder closes it — the tree pattern's own four moves.
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toHaveAttribute('aria-level', '2')
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(items()[0]).toHaveFocus()
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(items()[0]).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('goes up to the containing folder with the left arrow', async () => {
-    const { router } = await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
+  it('goes out to the containing folder with the left arrow', async () => {
+    await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
     const a = await rowNamed(/^a/)
 
     a.focus()
     await userEvent.keyboard('{ArrowLeft}')
 
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
+    expect(document.activeElement).toHaveAccessibleName('guides')
   })
 
   it('opens a document with Enter, by clicking the link inside the row', async () => {
@@ -430,7 +446,7 @@ describe('the document tree keyboard', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('keeps focus in the tree after opening a folder with the right arrow', async () => {
+  it('keeps focus on a folder as it opens, and steps into it with the next arrow', async () => {
     await renderRoute('/p/acme/content')
     const row = await within(
       await screen.findByRole('tree', { name: 'Component instances' }),
@@ -438,96 +454,22 @@ describe('the document tree keyboard', () => {
 
     row.focus()
     await userEvent.keyboard('{ArrowRight}')
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(row).toHaveFocus()
 
-    // The row that had focus is gone with its level. Dropping to `<body>`
-    // there would send a keyboard user back to the top of the page for every
-    // folder they open.
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
+    await userEvent.keyboard('{ArrowRight}')
     expect(document.activeElement).toHaveAccessibleName('hero')
   })
 
-  it('keeps focus in the tree after leaving a folder with the left arrow', async () => {
+  it('lands on the folder itself when its row is left with the left arrow', async () => {
     await renderRoute('/p/acme/content?prefix=docs%2F')
-    const hero = await rowNamed('intro')
+    const intro = await rowNamed('intro')
 
-    hero.focus()
+    intro.focus()
     await userEvent.keyboard('{ArrowLeft}')
 
-    // A row of the level above, not `<body>`. Which row is the first is
-    // settled a moment later than the rows themselves — the root sorts by
-    // `_index` order once the folder settings arrive — so the level is the
-    // assertion, not the name.
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
-    expect(document.activeElement).toHaveAttribute('aria-expanded', 'false')
-    expect(items()).toContain(document.activeElement)
-  })
-
-  // "Up one level" is a link over the rows rather than a row, so the tree's
-  // own key handling never sees it. Enter on it changes the level like a left
-  // arrow does, and has to land like one: on the first row of the level
-  // above, never on `<body>` — which is where focus falls when the link goes
-  // with its level, and where a keyboard user would restart the page from.
-  it('keeps focus in the tree after Enter on “Up one level”, while the level above loads', async () => {
-    // The root has not been read yet, and is held until the test lets go.
-    const root = gate()
-    server.use(
-      http.get(LIST, async ({ request }) => {
-        if (new URL(request.url).searchParams.get('prefix')) return undefined
-        await root.held
-        return undefined
-      }),
-    )
-    await renderRoute('/p/acme/content?prefix=docs%2F')
-    await rowNamed('intro')
-    const up = screen.getByRole('link', { name: 'Up one level' })
-
-    up.focus()
-    await userEvent.keyboard('{Enter}')
-
-    await screen.findByRole('status', { name: 'Loading documents' })
-    expect(document.body).not.toHaveFocus()
-
-    root.release()
-    // A row of the root, not `<body>`. Which row is the first is settled a
-    // moment after the rows themselves — the root sorts by `_index` order
-    // once the folder settings arrive — so the level is the assertion.
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
-    expect(items()).toContain(document.activeElement)
-    expect(screen.queryByRole('link', { name: 'Up one level' })).toBeNull()
-  })
-
-  it('lands on the first row of a level above that is already drawn', async () => {
-    await renderRoute('/p/acme/content')
-    const landing = await within(
-      await screen.findByRole('tree', { name: 'Component instances' }),
-    ).findByRole('treeitem', { name: 'landing' })
-    landing.focus()
-    await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(document.activeElement).toHaveAccessibleName('hero'))
-
-    const up = screen.getByRole('link', { name: 'Up one level' })
-    up.focus()
-    await userEvent.keyboard('{Enter}')
-
-    await waitFor(() => expect(document.activeElement).toBe(items()[0]))
-    expect(document.body).not.toHaveFocus()
-  })
-
-  it('starts each level at its first row', async () => {
-    await renderRoute('/p/acme/content')
-    await rowNamed(/Documentation/)
-    const rows = items()
-
-    // The second row of the root level, which is a folder.
-    rows[1].focus()
-    await waitFor(() => expect(rows[1]).toHaveAttribute('tabindex', '0'))
-    await userEvent.keyboard('{ArrowRight}')
-
-    // The tab stop is per level: the second row of the folder just opened was
-    // never the row anybody was on.
-    const inner = await screen.findAllByRole('treeitem')
-    await waitFor(() => expect(inner[0]).toHaveAttribute('tabindex', '0'))
-    expect(inner[1]).toHaveAttribute('tabindex', '-1')
+    expect(document.activeElement).toHaveAttribute('aria-expanded', 'true')
+    expect(document.activeElement).toHaveAccessibleName(/Documentation/)
   })
 
   it('returns focus to the row when a dialog opened from it closes', async () => {
@@ -627,7 +569,7 @@ describe('the row menu', () => {
   it('gives a folder row no menu, because a folder has no actions', async () => {
     await renderRoute('/p/acme/content')
     const folder = await rowNamed(/Documentation/)
-    expect(within(folder).queryByRole('button')).toBeNull()
+    expect(within(folder).queryByRole('button', { name: /^Actions for/ })).toBeNull()
   })
 })
 

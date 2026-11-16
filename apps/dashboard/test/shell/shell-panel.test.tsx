@@ -39,6 +39,33 @@ describe('the left panel', () => {
   })
 })
 
+describe('closing the left panel', () => {
+  it('hides it behind the button in the sections’ row, and brings it back', async () => {
+    await renderRoute('/p/acme/content')
+    await screen.findByRole('tree', { name: 'Documents' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Content' }))
+    expect(screen.queryByRole('complementary', { name: 'Project' })).toBeNull()
+    const show = screen.getByRole('button', { name: 'Show Content' })
+    // The keyboard goes with the control, not to the top of the page.
+    expect(show).toHaveFocus()
+
+    await userEvent.click(show)
+    // Beside the page again, not over it.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await within(panel()).findByRole('tree', { name: 'Documents' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show Content' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hide Content' })).toHaveFocus()
+  })
+
+  it('stays closed the next time the dashboard opens', async () => {
+    window.localStorage.setItem('quillet.panel.left', 'closed')
+    await renderRoute('/p/acme/content')
+    await screen.findByRole('button', { name: 'Show Content' })
+    expect(screen.queryByRole('complementary', { name: 'Project' })).toBeNull()
+  })
+})
+
 const wide = window.matchMedia
 
 /** A window under 1024 px: only the panel's own query says so. */

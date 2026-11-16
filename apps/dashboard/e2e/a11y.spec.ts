@@ -603,10 +603,10 @@ test.describe('signed in', () => {
     // --- And the whole width, with the aside hidden inside the page ---------
     await page.keyboard.press('Escape')
     await expect(popover).toBeHidden()
-    await page.getByRole('button', { name: 'Expand' }).click()
-    await expect(page.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await page.getByRole('button', { name: 'Details' }).click()
+    await expect(page.getByRole('button', { name: 'Details' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
     )
     await settle(page.getByRole('toolbar', { name: 'Formatting' }))
     await audit('the expanded layout')

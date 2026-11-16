@@ -1,5 +1,5 @@
-import type { ReactNode, Ref } from 'react'
-import { Eye, Maximize2, Minimize2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useStoredChoice } from '@/lib/use-stored-choice'
 
 /**
  * The strip above an editor: what you can do to the text on the left, what the
@@ -25,66 +25,81 @@ export function EditorToolbar({
   )
 }
 
-/** What the two toggles below look like, pressed and not. */
-function toggleClass(pressed: boolean) {
-  return [
-    'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-    pressed
-      ? 'border-transparent bg-secondary text-secondary-foreground'
-      : 'text-muted-foreground hover:text-foreground',
-  ].join(' ')
-}
+/** Which of its two panes the Markdown source shows (§3.3). */
+export type SourceLayout = 'editor' | 'split' | 'preview'
+
+export const SOURCE_LAYOUTS: readonly { value: SourceLayout; label: string }[] = [
+  { value: 'editor', label: 'Editor' },
+  { value: 'split', label: 'Split' },
+  { value: 'preview', label: 'Preview' },
+]
 
 /**
- * Hides the aside and gives the body the whole width (design §3.3).
- *
- * A pressed button rather than a mode: the aside is still what it was, and the
- * person is asking for room rather than for a different screen. The label is
- * the verb for what pressing it does, so it reads the same to somebody who
- * hears it as to somebody who sees the icon — and `aria-pressed` carries the
- * state, which is what a toggle owes a screen reader beyond its name.
+ * Where the choice is remembered: one answer for every Markdown body in the
+ * dashboard, because it is a habit of the writer's — markup alone, or beside
+ * what it renders as — rather than a fact about one document.
  */
-export function ExpandToggle({
-  expanded,
-  onToggle,
-  ref,
-}: {
-  expanded: boolean
-  onToggle: () => void
-  /**
-   * So `Escape` can hand focus back to the control that took the width away.
-   * Collapsing from inside the editor leaves the keyboard nowhere sensible
-   * otherwise: the button is what undid it, so it is where the person is.
-   */
-  ref?: Ref<HTMLButtonElement>
-}) {
-  const Icon = expanded ? Minimize2 : Maximize2
-  return (
-    <button
-      ref={ref}
-      type="button"
-      aria-pressed={expanded}
-      onClick={onToggle}
-      className={toggleClass(expanded)}
-    >
-      <Icon aria-hidden="true" className="size-4" />
-      {expanded ? 'Collapse' : 'Expand'}
-    </button>
+const SOURCE_LAYOUT_KEY = 'quillet.markdown.layout'
+
+/** Split until somebody says otherwise: the preview beside the text is what Source is for. */
+export function useSourceLayout(): [SourceLayout, (next: SourceLayout) => void] {
+  return useStoredChoice(
+    SOURCE_LAYOUT_KEY,
+    SOURCE_LAYOUTS.map((entry) => entry.value),
+    'split',
   )
 }
 
 /**
- * The rendered Markdown, alone and full width (design §3.3).
+ * The text, the rendered document, or both side by side (§3.3).
  *
- * Offered only in Source, where there are two panes to choose between. In
- * Visual the surface *is* the rendered document, and a button offering to show
- * it instead of itself would be a button that does nothing.
+ * A radio group rather than tabs, for the reason `WidthPicker` gives: the three
+ * are arrangements of the same two panes, not three panels. Offered only where
+ * there are two panes to arrange — in Visual the surface *is* the rendered
+ * document, and below the breakpoint Source is already Write and Preview tabs.
  */
-export function PreviewOnlyToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+export function SourceLayoutPicker({
+  value,
+  onChange,
+}: {
+  value: SourceLayout
+  onChange: (next: SourceLayout) => void
+}) {
   return (
-    <button type="button" aria-pressed={open} onClick={onToggle} className={toggleClass(open)}>
-      <Eye aria-hidden="true" className="size-4" />
-      Preview only
-    </button>
+    <div
+      role="radiogroup"
+      aria-label="Source layout"
+      className="flex w-fit rounded-lg border p-0.5"
+    >
+      {SOURCE_LAYOUTS.map((entry, index) => (
+        <button
+          key={entry.value}
+          type="button"
+          role="radio"
+          aria-checked={value === entry.value}
+          tabIndex={value === entry.value ? 0 : -1}
+          onClick={() => onChange(entry.value)}
+          onKeyDown={(event) => {
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+            if (step === 0) return
+            event.preventDefault()
+            const nextIndex = (index + step + SOURCE_LAYOUTS.length) % SOURCE_LAYOUTS.length
+            onChange(SOURCE_LAYOUTS[nextIndex].value)
+            // By position in the group, as `WidthPicker` does it, so the wrap
+            // from the last to the first takes focus with it.
+            const target = event.currentTarget.parentElement?.children[nextIndex]
+            if (target instanceof HTMLElement) target.focus()
+          }}
+          className={[
+            'rounded-md px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
+            value === entry.value
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground hover:text-foreground',
+          ].join(' ')}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </div>
   )
 }

@@ -292,7 +292,7 @@ test.describe('Markdown authoring', () => {
     await expect(contentBox(page)).toContainText(`/d/v1/${slug}/assets/`)
   })
 
-  test('Expand gives the body the whole width, and Escape gives it back', async ({ page }) => {
+  test('Details gives the body the whole width, and Escape gives it back', async ({ page }) => {
     const { slug } = await aMarkdownDocument(page.request, '# Guide\n\nSome prose.\n')
 
     await page.goto(editorPath(slug))
@@ -300,9 +300,9 @@ test.describe('Markdown authoring', () => {
     const aside = page.getByRole('complementary', { name: 'About this document' })
     await expect(aside).toBeVisible()
 
-    await page.getByRole('button', { name: 'Expand' }).click()
-    const collapse = page.getByRole('button', { name: 'Collapse' })
-    await expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    const details = page.getByRole('button', { name: 'Details' })
+    await details.click()
+    await expect(details).toHaveAttribute('aria-expanded', 'false')
     // Out of the accessibility tree, and out of sight — but the form inside it
     // is still mounted, which is what keeps a half-typed title.
     await expect(aside).toBeHidden()
@@ -320,29 +320,35 @@ test.describe('Markdown authoring', () => {
     // comes back to the button that took the width away.
     await contentBox(page).click()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'Expand' })).toBeFocused()
+    await expect(details).toBeFocused()
     await expect(aside).toBeVisible()
 
     // And from anywhere else in the editor region, which is the listener
     // rather than the shortcut: the same answer, asked by the other half.
-    await page.getByRole('button', { name: 'Expand' }).click()
-    await expect(page.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await details.click()
+    await expect(details).toHaveAttribute('aria-expanded', 'false')
     await page.getByRole('tab', { name: 'Source' }).click()
+    // Below 1280 px the button's name is a tooltip, and one still fading out
+    // is a layer with first claim on Escape — so the key waits for it to go.
+    await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'Expand' })).toBeFocused()
+    await expect(details).toBeFocused()
     await expect(aside).toBeVisible()
+
+    // Closed is remembered: the next document opens with the room it was left.
+    await details.click()
+    await page.reload()
+    await expect(contentBox(page)).toBeVisible()
+    await expect(aside).toBeHidden()
   })
 
-  test('Preview only shows the rendered Markdown alone', async ({ page }, testInfo) => {
+  test('Source shows the text, the rendered Markdown, or both', async ({ page }, testInfo) => {
     // Offered only where Source is two panes. At 1024 it is already tabs whose
     // Preview tab is the same thing at the same width, so there is nothing
-    // here to press (§3.3).
+    // here to choose (§3.3).
     test.skip(
       testInfo.project.name === 'narrow',
-      'Below the breakpoint Source is tabs, and Preview only is not offered.',
+      'Below the breakpoint Source is tabs, and the layout is not offered.',
     )
     const { slug } = await aMarkdownDocument(page.request, '# Guide\n\nSome prose.\n')
 
@@ -350,15 +356,22 @@ test.describe('Markdown authoring', () => {
     await expect(contentBox(page)).toBeVisible()
     await page.getByRole('tab', { name: 'Source' }).click()
 
-    const previewOnly = page.getByRole('button', { name: 'Preview only' })
-    await previewOnly.click()
-    await expect(previewOnly).toHaveAttribute('aria-pressed', 'true')
+    const layout = page.getByRole('radiogroup', { name: 'Source layout' })
     const preview = page.getByRole('region', { name: 'Preview' })
+    await expect(layout.getByRole('radio', { name: 'Split' })).toBeChecked()
     await expect(preview).toBeVisible()
+    await expect(contentBox(page)).toBeVisible()
+
+    await layout.getByRole('radio', { name: 'Preview' }).click()
     await expect(preview.getByRole('heading', { level: 1, name: 'Guide' })).toBeVisible()
     // The source pane is gone, not merely narrow: "alone" is the point.
     await expect(contentBox(page)).toHaveCount(0)
     await shot(page, 'markdown-preview-only')
+
+    await layout.getByRole('radio', { name: 'Editor' }).click()
+    await expect(contentBox(page)).toBeVisible()
+    await expect(preview).toHaveCount(0)
+    await shot(page, 'markdown-editor-only')
   })
 
   test('a document with raw HTML opens in Source and keeps every byte', async ({ page }) => {

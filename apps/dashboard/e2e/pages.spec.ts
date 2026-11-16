@@ -55,6 +55,14 @@ async function axeIsClean(page: Page): Promise<void> {
  * different facts, and only the narrow project has a tab to select at all.
  */
 async function goToPreviewTab(page: Page): Promise<void> {
+  // The pane first: it is closed until somebody asks for it, and remembered
+  // per document once they have — so the menu is asked rather than assumed.
+  // Exact: with the pane open there is a "Close preview" on it too.
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const item = page.getByRole('menuitemcheckbox', { name: 'Content preview' })
+  if ((await item.getAttribute('aria-checked')) === 'true') await page.keyboard.press('Escape')
+  else await item.click()
+  await expect(item).toBeHidden()
   // The `narrow` project is the only one with a tab to select — `expectToFit`
   // reads the same project name for the same reason (`helpers.ts`). Asking
   // the DOM instead (`getByRole('tab', …).count()`) races the editor's own
@@ -62,6 +70,10 @@ async function goToPreviewTab(page: Page): Promise<void> {
   // layout is coming, which is silence, not an answer.
   if (test.info().project.name !== 'narrow') return
   await page.getByRole('tab', { name: 'Content preview' }).click()
+  // Below 1280 px the Preview button's name is a tooltip, shown while the
+  // button has the focus the menu handed back. The click above took it, and
+  // axe would read a tooltip halfway through its fade as low contrast.
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0)
 }
 
 /** The other side of the same pair, to reach a form field the Preview tab hid. */
@@ -158,7 +170,7 @@ async function aProjectWithAPageComponent(request: APIRequestContext): Promise<s
   return slug
 }
 
-test('a page is made from Content, offered only page components, and opens with the preview open', async ({
+test('a page is made from Content, offered only page components, and previews when asked', async ({
   page,
 }) => {
   test.slow()
@@ -201,16 +213,18 @@ test('a page is made from Content, offered only page components, and opens with 
   await create.click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/pages/about`))
 
-  // Open by default: a page's own editor, not the ordinary one that offers
-  // the toggle and starts closed (design §7.2).
+  // Closed until asked for, on a page as on anything else: the pane takes half
+  // the editor, and the form is what the screen is for.
+  await expect(page.getByLabel('Headline')).toBeVisible()
+  await expect(page.getByTitle('Preview')).toHaveCount(0)
   const frame = page.frameLocator('iframe[title="Preview"]')
   await goToPreviewTab(page)
   await expect(page.getByTitle('Preview')).toBeVisible()
   await expectToFit(page)
   await axeIsClean(page)
 
-  // Typed into, and the frame redraws with it — the whole reason the
-  // pane opens automatically rather than waiting to be asked for. Back on
+  // Typed into, and the frame redraws with it — the whole reason for a
+  // pane beside the form rather than a page to go and look at. Back on
   // Edit first: at 1024px the two are tabs, and typing into a field Radix has
   // unmounted writes nothing.
   await goToEditTab(page)

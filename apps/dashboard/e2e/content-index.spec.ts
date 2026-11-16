@@ -108,11 +108,12 @@ test('the left panel files each kind under its own section', async ({ page }) =>
   await expect(documents.getByRole('treeitem', { name: 'notes' })).toBeVisible()
   await expect(documents.getByRole('treeitem', { name: 'landing' })).toHaveCount(0)
 
-  // One `?prefix=` drives Documents and Component instances together, while
-  // Schemas stays where it is (§4.1, §4.2).
-  await instances.getByRole('treeitem', { name: 'landing' }).getByRole('link').click()
-  await expect(page).toHaveURL(/prefix=landing/)
+  // A folder opens in place, under itself: the page beside the tree stays the
+  // page it was, and Schemas stays where it is (§4.1, §4.2).
+  await instances.getByRole('treeitem', { name: 'landing' }).getByRole('button').click()
   await expect(instances.getByRole('treeitem', { name: 'spring' })).toBeVisible()
+  await expect(page).not.toHaveURL(/prefix=/)
+  await expect(page.getByRole('table', { name: 'Content' })).toBeVisible()
   await expect(
     page.getByRole('tree', { name: 'Schemas' }).getByRole('treeitem', { name: 'hero' }),
   ).toBeVisible()

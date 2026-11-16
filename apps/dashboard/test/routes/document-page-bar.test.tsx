@@ -238,9 +238,9 @@ describe('one save per press', () => {
     await saveTwice()
   })
 
-  it('with Expand on', async () => {
+  it('with the Details column closed', async () => {
     await renderRoute(INTRO)
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
     expect(screen.queryByRole('complementary', { name: 'About this document' })).toBeNull()
 
     await saveTwice()

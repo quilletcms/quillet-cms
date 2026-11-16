@@ -54,16 +54,26 @@ describe('the content panel’s four sections', () => {
     expect(screen.getByRole('link', { name: 'Components' })).toBeInTheDocument()
   })
 
-  it('re-scopes Documents and Component instances together, and leaves Schemas alone', async () => {
+  it('opens a folder in every section that has it, and leaves the page where it was', async () => {
+    seedPage()
+    state.documents.set(
+      documentId('pages/readme', 'en-US'),
+      fx.documentView({ key: 'pages/readme', type: 'md', content: '#' }),
+    )
     const { router } = await renderRoute(path)
     await screen.findByRole('tree', { name: 'Documents' })
 
-    // The row is the `treeitem`; the link inside it is the address.
-    const row = within(section('Component instances')).getByRole('treeitem', { name: /landing/ })
-    await userEvent.click(within(row).getByRole('link'))
-    // One `?prefix=` drives both: a folder seen through two lenses.
-    expect(router.state.location.search).toEqual(expect.objectContaining({ prefix: 'landing/' }))
-    // Schemas is rooted at `_schemas/` and does not move with it.
+    // `pages/` holds a page and a plain document, so it is a row in two
+    // sections: one folder seen through two lenses, and opened in both.
+    const row = within(section('Pages')).getByRole('treeitem', { name: /pages/ })
+    await userEvent.click(within(row).getByRole('button'))
+    expect(within(section('Pages')).getByRole('treeitem', { name: 'about' })).toBeInTheDocument()
+    expect(
+      within(section('Documents')).getByRole('treeitem', { name: 'readme' }),
+    ).toBeInTheDocument()
+    // Opening a folder is not going anywhere.
+    expect(router.state.location.search).toEqual({})
+    // Schemas is rooted at `_schemas/` and is as it was.
     expect(within(section('Schemas')).getByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
   })
 

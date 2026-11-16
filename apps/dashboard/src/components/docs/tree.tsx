@@ -1,12 +1,11 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { CornerLeftUp } from 'lucide-react'
 import { useAllDocuments, useFolderMetas } from '@/api/hooks/documents'
 import { useSchemas } from '@/api/hooks/schemas'
 import { KIND_LABEL, kindOf, pageNamesOf, type ContentKind } from '@/lib/content-kind'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
+import { folderOf } from '@/lib/key'
 import { isSingletonKey } from '@/lib/key'
 import { SINGLETON_FIXED } from '@/lib/components'
 import { DeleteDocument } from './delete-document'
@@ -25,8 +24,10 @@ interface DocumentTreeProps {
   env: string
   /** The `?env=` the URL carries — passed on unchanged, never resolved. */
   urlEnv: string | undefined
-  /** The folder in view: `''` for the top level, otherwise slash-terminated. */
-  prefix: string
+  /** The folders showing their rows, by path — one set for every section. */
+  expanded: ReadonlySet<string>
+  /** Opens a folder or closes it; `open` says which, and without it it flips. */
+  onToggle: (path: string, open?: boolean) => void
   /** The document open beside the tree, or `null` when the summary is. */
   openKey: string | null
   /**
@@ -37,57 +38,50 @@ interface DocumentTreeProps {
    */
   kind: ContentKind
   /**
-   * Whether this section draws the "Up one level" link.
+   * A folder to root at, rather than the top level.
    *
-   * One of the three does, because `?prefix=` is one value they share and
-   * three identical links to the same place would be three. It stays *inside*
-   * a tree rather than above them all because of what it does on the way out:
-   * it puts focus on the first row of the level above, and only a tree can do
-   * that to itself.
-   */
-  showUp?: boolean
-  /**
-   * A folder to root at, ignoring `?prefix=`.
-   *
-   * Only Schemas passes one. Every schema lives under `_schemas/` and nowhere
-   * else, so a Schemas section that followed the prefix would be empty the
-   * moment somebody stepped into a content folder (§4.2).
+   * Only Schemas passes one: every schema lives under `_schemas/` and nowhere
+   * else, so rooting it there spares a click through a folder with nothing
+   * else in it (§4.2).
    */
   rootPrefix?: string
 }
 
 /** A folder row and a document row, in the order they are drawn and moved through. */
 type Row =
-  | { kind: 'folder'; folder: TreeFolder; label: string }
-  | { kind: 'document'; document: TreeDocument }
+  | { kind: 'folder'; folder: TreeFolder; label: string; depth: number; open: boolean }
+  | { kind: 'document'; document: TreeDocument; depth: number }
 
 /**
- * The project's documents, one level at a time (spec §9.2).
+ * The project's documents of one kind, as a tree that unfolds in place.
  *
- * One level rather than a tree that unfolds in place, because the level in view
- * is `?prefix=` — so the tree, the breadcrumb, the folder summary and the
- * address bar all say the same thing, and a folder somebody opened is a link
- * they can send. It costs a listing per folder; the listing is keyed by prefix
- * on the API's side, so that is the cheap direction.
+ * It used to show one level at a time and step into a folder by changing
+ * `?prefix=`, which replaced every row in all the sections at once: opening
+ * `docs/` to find one page took the pages of every other folder off the screen.
+ * A folder now opens under itself and everything else stays put. One listing
+ * of the whole project is all it needs — the API answers a prefix with every
+ * key under it, at any depth — so opening a folder is no request at all.
+ *
+ * `?prefix=` is still the folder the *page* is about: the breadcrumb sets it,
+ * a document's row carries its own folder, and whichever it names is opened
+ * here (`content.tsx`). It is no longer something the tree changes.
  */
 export function DocumentTree({
   project,
   env,
   urlEnv,
-  prefix,
+  expanded,
+  onToggle,
   openKey,
   kind,
-  showUp = false,
   rootPrefix,
 }: DocumentTreeProps) {
-  const navigate = useNavigate()
   // One hint for the whole tree, pointed at by every document row: the row's
   // menu is out of the tab order, so the keys that reach its actions have to
   // be said out loud somewhere.
   const hintId = useId()
-  // The folder this section is looking at: the URL's, or the one it is rooted
-  // at and never leaves.
-  const at = rootPrefix ?? prefix
+  // Where this section starts: the top level, or the folder it is rooted at.
+  const at = rootPrefix ?? ''
   // Named for the section: four of these are on screen at once, and four
   // live regions all saying "Loading documents" would be four things claiming
   // to be the same one.
@@ -112,81 +106,92 @@ export function DocumentTree({
     () => documents.items.filter((item) => kindOf(item, pages) === kind),
     [documents.items, pages, kind],
   )
-  const { folders, documents: leaves } = useMemo(() => buildTree(mine, at), [mine, at])
+
+  // Every level on screen: the root, and each open folder reachable through
+  // open folders. A folder open in the set but inside a closed one is not
+  // walked — it comes back as it was when its parent is opened again.
+  const levels = useMemo(() => {
+    const found = new Map<string, ReturnType<typeof buildTree>>()
+    const walk = (prefix: string) => {
+      const level = buildTree(mine, prefix)
+      found.set(prefix, level)
+      for (const folder of level.folders) if (expanded.has(folder.path)) walk(folder.path)
+    }
+    walk(at)
+    return found
+  }, [mine, at, expanded])
 
   // One pass for every folder on screen rather than a request started by each
   // row as it renders, which would be a fan of waterfalls one render apart.
-  const paths = useMemo(() => folders.map((folder) => folder.path), [folders])
+  const paths = useMemo(
+    () => [...levels.values()].flatMap((level) => level.folders.map((folder) => folder.path)),
+    [levels],
+  )
   const metas = useFolderMetas(project.slug, env, paths, project.defaultLocale)
+  // The documents on screen, in no particular order: what the row actions
+  // below are built from, and stable for as long as the listing and the open
+  // folders are — which the rows, re-sorted on every render, are not.
+  const shown = useMemo(() => [...levels.values()].flatMap((level) => level.documents), [levels])
 
   // Plain rather than memoised: it is a sort of what is already on screen, and
   // the folder titles it depends on live inside `useQueries`' result array,
   // which is a fresh array on every render anyway.
-  const named = folders.map((folder, index) => ({
-    folder,
-    meta: metas[index]?.data ?? null,
-    label: metas[index]?.data?.title ?? folder.name,
-  }))
-  // Order ascending with the unordered last, then the folder's own name — the
-  // rule delivery lists by (`byOrderThen`, spec §5.2), because the tree and the
-  // public site must not disagree about what comes first.
-  //
-  // No exception any more. The clause that pinned `_schemas/` and
-  // `_singletons/` above everything went with the folders themselves: there is
-  // nothing here now that is not content.
-  named.sort((a, b) => {
-    const left = a.meta?.order ?? null
-    const right = b.meta?.order ?? null
-    if (left !== right) {
-      if (left === null) return 1
-      if (right === null) return -1
-      return left - right
+  const metaOf = new Map(paths.map((path, index) => [path, metas[index]?.data ?? null]))
+  const rows: Row[] = []
+  const draw = (prefix: string, depth: number) => {
+    const level = levels.get(prefix)
+    if (!level) return
+    // Order ascending with the unordered last, then the folder's own name — the
+    // rule delivery lists by (`byOrderThen`, spec §5.2), because the tree and the
+    // public site must not disagree about what comes first.
+    const folders = [...level.folders].sort((a, b) => {
+      const left = metaOf.get(a.path)?.order ?? null
+      const right = metaOf.get(b.path)?.order ?? null
+      if (left !== right) {
+        if (left === null) return 1
+        if (right === null) return -1
+        return left - right
+      }
+      return a.name.localeCompare(b.name)
+    })
+    for (const folder of folders) {
+      const open = levels.has(folder.path)
+      const label = metaOf.get(folder.path)?.title ?? folder.name
+      rows.push({ kind: 'folder', folder, label, depth, open })
+      if (open) draw(folder.path, depth + 1)
     }
-    return a.folder.name.localeCompare(b.folder.name)
-  })
-  const rows: Row[] = [
-    ...named.map(({ folder, label }): Row => ({ kind: 'folder', folder, label })),
-    ...leaves.map((document): Row => ({ kind: 'document', document })),
-  ]
-
-  // `env` is carried, never resolved: whatever the URL said stays said. The
-  // root prefix is dropped rather than sent empty, because `?prefix=` is the
-  // default and an address should not spell out what it does not change.
-  const searchFor = useCallback(
-    (next: string) => ({ env: urlEnv, prefix: next || undefined }),
-    [urlEnv],
-  )
-
-  const goTo = useCallback(
-    (next: string) =>
-      void navigate({
-        to: '/p/$project/content',
-        params: { project: project.slug },
-        search: searchFor(next),
-      }),
-    [navigate, project.slug, searchFor],
-  )
-
-  // `focusFirst` before each hop, so a keyboard user lands on the first row of
-  // the level they opened rather than on `<body>`. Not on a left arrow at the
-  // root, which goes nowhere: a claim with no hop behind it would wait for the
-  // next pointer navigation and steal focus then.
-  const { itemProps, active, focusFirst, claimRow } = useTreeKeyboard({
-    level: prefix,
+    for (const document of level.documents) {
+      rows.push({ kind: 'document', document, depth })
+    }
+  }
+  draw(at, 0)
+  const gutter = rows.some((row) => row.kind === 'folder')
+  const { itemProps, active, claimRow } = useTreeKeyboard({
+    level: at,
     count: rows.length,
     ready: !documents.isPending && !documents.isError,
     isFolder: (index) => rows[index]?.kind === 'folder',
     indexOf: (key) => rows.findIndex((row) => row.kind === 'document' && row.document.key === key),
     onOpenFolder: (index) => {
       const row = rows[index]
-      if (row?.kind !== 'folder') return
-      focusFirst()
-      goTo(row.folder.path)
+      if (row?.kind !== 'folder' || row.open) return false
+      onToggle(row.folder.path, true)
+      return true
     },
-    onLeave: () => {
-      if (!prefix) return
-      focusFirst()
-      goTo(parentPrefix(prefix))
+    onLeave: (index) => {
+      const row = rows[index]
+      if (!row) return null
+      if (row.kind === 'folder' && row.open) {
+        onToggle(row.folder.path, false)
+        return null
+      }
+      // Out to the folder that holds this row, which is drawn somewhere above.
+      const holder =
+        row.kind === 'folder' ? parentPrefix(row.folder.path) : folderOf(row.document.key)
+      const parent = rows.findIndex(
+        (other) => other.kind === 'folder' && other.folder.path === holder,
+      )
+      return parent >= 0 ? parent : null
     },
   })
 
@@ -197,7 +202,7 @@ export function DocumentTree({
   const actions = useMemo(
     () =>
       new Map(
-        leaves.map((document) => [
+        shown.map((document) => [
           document.key,
           <DocumentActions
             project={project}
@@ -208,40 +213,11 @@ export function DocumentTree({
           />,
         ]),
       ),
-    [leaves, project, env, urlEnv, claimRow],
+    [shown, project, env, urlEnv, claimRow],
   )
 
-  // Where focus waits between levels when nothing else can hold it. The rows
-  // of the level being left go with it, and so does the up link once the
-  // root is reached — and a removed element's focus falls to `<body>`, the
-  // top of the page. The frame outlives every level, so the up link hands
-  // focus to it for the moment before the first row of the level above is
-  // there to take it (`focusFirst`, the same promise the arrows make).
-  const frame = useRef<HTMLDivElement>(null)
-
   return (
-    <div
-      ref={frame}
-      tabIndex={-1}
-      data-slot="document-tree"
-      className="flex flex-col gap-1 outline-none"
-    >
-      {showUp && prefix ? (
-        <Link
-          to="/p/$project/content"
-          params={{ project: project.slug }}
-          search={searchFor(parentPrefix(prefix))}
-          onClick={() => {
-            focusFirst()
-            frame.current?.focus()
-          }}
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <CornerLeftUp aria-hidden="true" className="size-3.5" />
-          Up one level
-        </Link>
-      ) : null}
-
+    <div data-slot="document-tree" className="flex flex-col gap-1">
       {documents.isPending ? (
         <LoadingState label={loading} />
       ) : documents.isError ? (
@@ -271,8 +247,9 @@ export function DocumentTree({
                   key={row.folder.path}
                   folder={row.folder}
                   label={row.label}
-                  slug={project.slug}
-                  env={urlEnv}
+                  open={row.open}
+                  depth={row.depth}
+                  onToggle={onToggle}
                   item={itemProps(index)}
                   active={index === active}
                 />
@@ -282,6 +259,8 @@ export function DocumentTree({
                   document={row.document}
                   slug={project.slug}
                   env={urlEnv}
+                  depth={row.depth}
+                  gutter={gutter}
                   item={itemProps(index)}
                   active={index === active}
                   current={row.document.key === openKey}

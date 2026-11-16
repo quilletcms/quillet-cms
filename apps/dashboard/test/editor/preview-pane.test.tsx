@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { renderRoute } from '../render'
+import { previewStorageKey } from '@/components/editor/use-preview-choice'
 
 /**
  * A page component (`landing-page`) and its one instance, `pages/about` —
@@ -60,11 +61,25 @@ async function contentPreviewItem(user = userEvent.setup()) {
   return within(menu).getByRole('menuitemcheckbox', { name: 'Content preview' })
 }
 
+/** The pane as somebody who asked for it left it: open on `pages/about`. */
+function paneOpen() {
+  window.localStorage.setItem(previewStorageKey(fx.project.slug, 'main', 'pages/about'), 'open')
+}
+
 describe('the live pane', () => {
-  it('opens for a page', async () => {
+  it('is closed by default for a page too, and closes from the pane itself', async () => {
     seedPage()
+    const user = userEvent.setup()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
+    // Half the editor is not taken until somebody asks for it.
+    const item = await contentPreviewItem(user)
+    expect(item).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByTitle('Preview')).toBeNull()
+
+    await user.click(item)
     expect(await screen.findByTitle('Preview')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(screen.queryByTitle('Preview')).toBeNull()
   })
 
   it('is closed by default for an ordinary instance', async () => {
@@ -91,6 +106,7 @@ describe('the live pane', () => {
 
   it('redraws as the form is typed in', async () => {
     seedPage()
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
     const field = await screen.findByLabelText('Headline')
@@ -105,6 +121,7 @@ describe('the live pane', () => {
 
   it('draws the SEO cards above the page', async () => {
     seedPage()
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
 
@@ -149,6 +166,7 @@ describe('the live pane', () => {
         preview: 'One',
       }),
     )
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
 
@@ -161,6 +179,7 @@ describe('the live pane', () => {
   it('remembers a closed pane, and does not reopen it on a later visit', async () => {
     seedPage()
     const user = userEvent.setup()
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     await screen.findByTitle('Preview')
 
@@ -213,6 +232,7 @@ describe('the click-through', () => {
       .spyOn(Element.prototype, 'scrollIntoView')
       .mockImplementation(() => {})
     seedPageWithBlocks()
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
     await waitFor(() => {
@@ -235,6 +255,7 @@ describe('the click-through', () => {
 
   it('hovering a block on the form outlines it in the preview', async () => {
     seedPageWithBlocks()
+    paneOpen()
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
     await waitFor(() => {
