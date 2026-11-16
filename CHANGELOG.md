@@ -7,6 +7,11 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-16
+
+An MCP server inside Quillet with OAuth sign-in, and a dashboard whose side columns close, whose
+content tree unfolds in place and whose preview opens on request.
+
 ### Added
 
 - **An MCP server inside Quillet.** With `SERVE_MCP=on` an instance answers at `/mcp` on its
