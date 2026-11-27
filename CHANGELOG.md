@@ -17,6 +17,11 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   Add copies, and a publish notice for fields that will be delivered empty — and every copy
   has an "In data lakes" group with Add to data lake.
 
+### Fixed
+
+- The reference picker titles a document from another locale when the default locale's row has
+  no title, whichever row the listing returns first.
+
 ## [1.3.0] - 2026-11-16
 
 An MCP server inside Quillet with OAuth sign-in, and a dashboard whose side columns close, whose
