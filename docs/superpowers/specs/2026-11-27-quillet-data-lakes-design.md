@@ -377,3 +377,25 @@ Four plans, in this order:
 4. `await q.lake('checkout-errors')` returns the same answer through the SDK, typed by the generated `Lakes` interface.
 5. A draft copy and a draft lake version are never delivered.
 6. A 1000-field lake is answered from a number of queries that does not grow with the field count.
+
+## 16. Confirmed at planning
+
+Corrections found while the four plans were drafted against the code. Where one of these disagrees with a section above, this section wins.
+
+1. **Moving the project's default locale is refused while a lake exists** (409 `in_use`, naming the lake), as it is while a schema exists. A lake lives in the default locale only, so a move would strand it where the loader never reads. (§5.2)
+2. **A malformed stored entry is dropped, not reported as missing.** An entry whose name is not a field name or whose value is not a bare reference has no key to report, so it does not appear in `fields` or `_meta.fields` at all. Only a valid reference to an unusable or absent copy is `null` with `missing: true`. (§5.2, §6.2)
+3. **`fallbacks` uses the single-document encoding**, `["*"]` for a whole-body fallback, not the `["$"]` of the §6.2 example. `_meta.fields[name].locale` keeps that name.
+4. **The query bound of §6.3 is per distinct component, not per field.** `text` and `md` copies cost nothing extra; each distinct component bound to a `json` copy in the lake costs one read of its shared paths. Success criterion 6 is measured on a lake of `text` copies.
+5. **`_meta.assets` covers `{ "$asset" }` pointers in `json` copies only.** Asset URLs inside a Markdown copy are not reported through a lake, though the single-document route reports them.
+6. **`Lakes` is always emitted** in the generated types, empty when the environment has no lake. An environment that already holds a component named `lakes` gets the generator's existing collision name for the map, `Lakes2`; the SDK's README says so.
+7. **Promotion needs no lake-specific rule code**: it already runs `prepareWrite`. Only its write order learns the folder. Import is the one path that needs the explicit staging check. (§5.2)
+8. **An ordinary document may not `{ "$ref" }` a lake**, and the translations and review routes answer 404 for a lake key. (§5.3)
+9. **`GET documents/_lakes/_index` for a missing index answers 404**, never 422 — the CLI's pull depends on it.
+10. **Field order carries no meaning.** Delivery returns fields in stored order, but the content hash sorts keys, so a reorder alone is not a change: no new version, no moved `ETag`, nothing for the CLI to push. The dashboard offers no reordering. (§6.2)
+11. **The "Used by" panel is shown on every copy**, `text` and Markdown included and with nothing referencing it yet, because "Add to data lake" lives there. Today it is drawn only for `json` documents that something references. (§8.3)
+12. **The Data lakes tab sits directly after Content**, before Media. (§8)
+13. **The publish dialog drops its locale-fallback sentence for a lake**, since "readers in uk-UA get this version too" says nothing true about a lake. (§8.2)
+14. **A field added in the browser shows no translation state until the lake is saved**, because the fields route reads the saved version. (§8.2)
+15. **The CLI failure §10.1 describes is narrower.** There is no whole-environment pull; what fails today is that a lake cannot be addressed or scoped at all. Backups already carry lakes. The fix is unchanged.
+16. **SDK `invalidate(key)` also drops every cached lake**, since the SDK cannot know which lakes hold that key. (§9)
+
