@@ -45,6 +45,12 @@ export interface LakeDraft {
   remove(id: string): void
   add(entries: LakeEntry[]): void
   save(): Promise<void>
+  /**
+   * Saves a new title over the lake as saved, and answers whether it landed —
+   * `false` for a conflict, which is the page's banner to say; any other
+   * refusal is thrown for the dialog's form to place.
+   */
+  saveTitle(title: string | null): Promise<boolean>
   reload(): Promise<void>
   resolved(saved: DocumentView): void
 }
@@ -199,6 +205,44 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   }
 
   /**
+   * The title alone, through the one write a document's metadata has — the
+   * `PUT` the editor's Details form saves through, conditioned on the same
+   * head, with a conflict caught for the banner and anything else left for
+   * the form. That write carries a body, so it carries the lake *as saved*,
+   * never the rows on screen: the page only offers this while there is no
+   * field edit to leak into it. The stored body itself while the page's
+   * document is the head, so the bytes are the API's own and no version is
+   * appended for a title — what the draft last agreed otherwise, in the
+   * moment after a save before the document is read again.
+   */
+  async function saveTitle(title: string | null): Promise<boolean> {
+    setConflict(false)
+    setRefusal(null)
+    try {
+      const saved = await put.mutateAsync({
+        key: doc.key,
+        locale: doc.locale,
+        ifMatch: head,
+        body: {
+          type: 'json',
+          content: doc.contentHash === head ? doc.content : writeLakeBody(agreed),
+          title,
+          order: doc.order,
+          tags: doc.tags,
+        },
+      })
+      setHead(saved.contentHash)
+      return true
+    } catch (error) {
+      if (isApiError(error) && error.code === CONFLICT_CODE) {
+        setConflict(true)
+        return false
+      }
+      throw error
+    }
+  }
+
+  /**
    * Their version, in place of the draft. Lossy, so the page asks first while
    * anything is unsaved. A plain read rather than the cache's, so it is the
    * head as it is now, and written into the cache on success so the page's
@@ -248,6 +292,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
         ),
       ),
     save,
+    saveTitle,
     reload,
     resolved,
   }

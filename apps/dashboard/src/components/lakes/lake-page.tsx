@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { matchQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { MoreHorizontal } from 'lucide-react'
@@ -30,6 +30,7 @@ import { lakeKeyOf } from '@/lib/key'
 import { lakeLoadSnippet, lakeNotice, readLakeBody } from '@/lib/lakes'
 import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
+import { EditTitleDialog } from './edit-title-dialog'
 import { FieldTable } from './field-table'
 import { UnpublishedNotice } from './unpublished-notice'
 import { useLakeDraft } from './use-lake-draft'
@@ -79,10 +80,13 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   const [comparing, setComparing] = useState(false)
   const [confirmReload, setConfirmReload] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [titling, setTitling] = useState(false)
   const [adding, setAdding] = useState(false)
   const localeId = useId()
   const saveHintId = useId()
   const fullHintId = useId()
+  const titleHintId = useId()
+  const actionsTrigger = useRef<HTMLButtonElement>(null)
 
   const shown =
     locale !== undefined && project.locales.includes(locale) ? locale : project.defaultLocale
@@ -189,11 +193,39 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         />
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={copy.lakes.lakeActions}>
+            <Button
+              ref={actionsTrigger}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copy.lakes.lakeActions}
+            >
               <MoreHorizontal aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {/* `aria-disabled` and a reason, the preview menu's trade: the
+                title's write carries the lake as saved, so over a field edit
+                it would either send that edit or quietly drop it. Reachable,
+                the item refuses and the menu stays open on why. */}
+            <DropdownMenuItem
+              aria-disabled={draft.dirty || undefined}
+              aria-describedby={draft.dirty ? titleHintId : undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
+              onSelect={(event) => {
+                if (draft.dirty) {
+                  event.preventDefault()
+                  return
+                }
+                setTitling(true)
+              }}
+            >
+              {copy.lakes.editTitle}
+            </DropdownMenuItem>
+            {draft.dirty ? (
+              <div id={titleHintId} className="px-1.5 pt-0.5 pb-1 text-xs text-muted-foreground">
+                {copy.lakes.editTitleBlocked}
+              </div>
+            ) : null}
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
               {copy.lakes.deleteLake}
             </DropdownMenuItem>
@@ -251,6 +283,14 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
             ignoreBlocker: true,
           })
         }
+      />
+
+      <EditTitleDialog
+        open={titling}
+        onOpenChange={setTitling}
+        title={doc.title}
+        onSave={draft.saveTitle}
+        returnFocus={actionsTrigger}
       />
 
       <AddCopiesDialog

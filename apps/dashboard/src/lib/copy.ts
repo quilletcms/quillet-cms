@@ -527,6 +527,12 @@ export const copy = {
     conflictBody:
       'Someone saved this data lake after you opened it. Compare and resolve keeps both; Reload keeps theirs.',
     lakeActions: 'Data lake actions',
+    editTitle: 'Edit title',
+    editTitleDescription:
+      'What this data lake is called in the dashboard. Sites load it by its name, which does not change.',
+    saveTitle: 'Save title',
+    /** Why Edit title is unavailable: its write carries the saved fields, not the edited ones. */
+    editTitleBlocked: 'Save or discard your field changes first.',
     deleteLake: 'Delete data lake',
     deleteTitle: 'Delete this data lake?',
     deleteDescription:
