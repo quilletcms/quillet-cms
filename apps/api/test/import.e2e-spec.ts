@@ -561,6 +561,45 @@ describe('importing a project archive', () => {
       ).toEqual(['documents.prod._lakes/broken.en-US.versions.1.Bad-Name'])
     })
 
+    it('refuses a data lake archived in a locale other than the default', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/translated'
+      lake.document.locale = 'de-DE'
+      lake.published = null
+      const fields = { ok: { $ref: 'landing/spring' } }
+      lake.versions = [
+        { ...lake.versions[0], number: 1, body: fields, contentHash: contentHash(fields) },
+      ]
+      prod.push(lake)
+
+      const answer = await target.api.stage(body).expect(422)
+      const refused = answer.body.fields as Record<string, string>
+      expect(
+        Object.entries(refused).filter(([at]) =>
+          at.startsWith('documents.prod._lakes/translated.'),
+        ),
+      ).toEqual([
+        [
+          'documents.prod._lakes/translated.de-DE.locale',
+          'A data lake exists only in the default locale.',
+        ],
+      ])
+    })
+
     it('refuses a published pointer at a version the archive does not carry', async () => {
       const source = await makeSource()
       const target = await makeTarget()
