@@ -694,7 +694,7 @@ test.describe('signed in', () => {
     await page.goto(`/p/${slug}/lakes/checkout-errors`)
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Publish this data lake?' })
-    await expect(dialog.getByText('2 fields will be delivered empty:')).toBeVisible()
+    await expect(dialog.getByText('2 fields will be empty in some or all locales:')).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
     await settle(dialog)
     await expectNoViolations(page)

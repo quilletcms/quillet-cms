@@ -18,6 +18,9 @@ import {
 } from '@/lib/lakes'
 
 /** A field as the fields route answers it, with only what a test cares about stated. */
+/** The project's locales, in its own order. */
+const LOCALES = ['en-US', 'uk-UA', 'de-DE']
+
 function field(overrides: Partial<LakeField> = {}): LakeField {
   return {
     name: 'done',
@@ -196,13 +199,14 @@ describe('a lake about to be published', () => {
   })
 
   it('says why each such field is empty: no copy, nothing published, or published only elsewhere', () => {
-    expect(emptyReason(field({ exists: false, type: null, locales: {} }), 'en-US')).toEqual({
-      kind: 'noCopy',
-    })
+    expect(
+      emptyReason(field({ exists: false, type: null, locales: {} }), 'en-US', LOCALES),
+    ).toEqual({ kind: 'noCopy' })
     expect(
       emptyReason(
         field({ locales: { 'en-US': { state: 'draft' }, 'de-DE': { state: 'draft' } } }),
         'en-US',
+        LOCALES,
       ),
     ).toEqual({ kind: 'notPublished' })
     expect(
@@ -215,16 +219,33 @@ describe('a lake about to be published', () => {
           },
         }),
         'en-US',
+        LOCALES,
       ),
     ).toEqual({ kind: 'publishedOnlyIn', locales: ['uk-UA', 'de-DE'] })
   })
 
+  it('names the locales a copy is published in in the project’s order, not the answer’s', () => {
+    const published = field({
+      locales: {
+        'de-DE': { state: 'published', preview: 'Fertig' },
+        'en-US': { state: 'draft' },
+        'fr-FR': { state: 'published', preview: 'Terminé' },
+        'uk-UA': { state: 'published', preview: 'Готово' },
+      },
+    })
+    expect(emptyReason(published, 'en-US', LOCALES)).toEqual({
+      kind: 'publishedOnlyIn',
+      // fr-FR is not one of the project's: after the ones that are.
+      locales: ['uk-UA', 'de-DE', 'fr-FR'],
+    })
+  })
+
   it('decides once what the publish notice says, and when it says nothing', () => {
     const retry = field({ name: 'retry', locales: { 'en-US': { state: 'draft' } } })
-    expect(lakeNotice(undefined, false, 'en-US')).toEqual({ kind: 'checking' })
-    expect(lakeNotice([retry], true, 'en-US')).toEqual({ kind: 'failed' })
-    expect(lakeNotice([field()], false, 'en-US')).toBeNull()
-    expect(lakeNotice([field(), retry], false, 'en-US')).toEqual({
+    expect(lakeNotice(undefined, false, 'en-US', LOCALES)).toEqual({ kind: 'checking' })
+    expect(lakeNotice([retry], true, 'en-US', LOCALES)).toEqual({ kind: 'failed' })
+    expect(lakeNotice([field()], false, 'en-US', LOCALES)).toBeNull()
+    expect(lakeNotice([field(), retry], false, 'en-US', LOCALES)).toEqual({
       kind: 'empty',
       fields: [{ field: retry, reason: { kind: 'notPublished' } }],
     })

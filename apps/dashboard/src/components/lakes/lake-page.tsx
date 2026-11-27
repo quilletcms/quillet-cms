@@ -107,10 +107,13 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
    * Publish is not offered over unsaved edits.
    */
   const notice = useMemo(
-    () => lakeNotice(fields.data?.fields, fields.isError, project.defaultLocale),
-    [fields.data, fields.isError, project.defaultLocale],
+    () => lakeNotice(fields.data?.fields, fields.isError, project.defaultLocale, project.locales),
+    [fields.data, fields.isError, project.defaultLocale, project.locales],
   )
-  const publishNotice = notice === null ? undefined : <UnpublishedNotice notice={notice} />
+  const publishNotice =
+    notice === null ? undefined : (
+      <UnpublishedNotice notice={notice} defaultLocale={project.defaultLocale} />
+    )
 
   /**
    * The notice as fresh as the summary beside it. The confirmation asks the

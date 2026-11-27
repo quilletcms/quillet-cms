@@ -99,7 +99,7 @@ test('an editor builds a data lake from two copies, publishes it, and delivery s
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: 'Publish this data lake?' })
   // Both copies are live in the default locale, so nothing is named as empty.
-  await expect(confirm.getByText(/will be delivered empty/)).toHaveCount(0)
+  await expect(confirm.getByText(/will be empty in/)).toHaveCount(0)
   await confirm.getByRole('button', { name: 'Publish' }).click()
   await expectPublished(page)
   await shot(page, 'lakes-flow-published')

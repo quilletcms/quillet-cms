@@ -2727,15 +2727,15 @@ test.describe('adding copies', () => {
   })
 })
 
-test('the publish confirmation, naming the fields delivered empty', async ({ page }) => {
+test('the publish confirmation, naming the fields that will be empty', async ({ page }) => {
   const slug = await seedLakeProject(page.request)
   await openLake(page, slug, 'checkout-errors')
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Publish this data lake?' })
-  await expect(dialog.getByText('2 fields will be delivered empty:')).toBeVisible()
+  await expect(dialog.getByText('2 fields will be empty in some or all locales:')).toBeVisible()
   await expect(dialog.getByText('expired — errors/expired, no such copy')).toBeVisible()
   await expect(
-    dialog.getByText('retry — errors/retry, not published in the default locale'),
+    dialog.getByText('retry — errors/retry, not published in en-US, the default locale'),
   ).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
   await settle(dialog)

@@ -157,7 +157,7 @@ export async function seedComponents(request: APIRequestContext, slug: string): 
  * `_lakes/checkout-errors` holds all four. It is published while it holds the
  * first three and then saved once more with `retry` added, so the list reads
  * Unpublished changes and the publish confirmation has two fields to name as
- * delivered empty: `expired`, which is no such copy, and `retry`, which has
+ * empty: `expired`, which is no such copy, and `retry`, which has
  * nothing published in the default locale.
  *
  * Its own project every time, because the screens below write: a field

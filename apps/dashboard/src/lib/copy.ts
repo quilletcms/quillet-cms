@@ -539,14 +539,18 @@ export const copy = {
       'Sites loading it get a 404 from then on. The copies stay as they are, and its history is kept.',
     publishTitle: 'Publish this data lake?',
     /** The publish confirmation's notice (§5.4): a field whose copy has nothing live is `null`. */
-    emptyOnDelivery: (n: number) => `${n} field${n === 1 ? '' : 's'} will be delivered empty:`,
-    emptyBecause: (name: string, key: string, exists: boolean) =>
-      `${name} — ${key}, ${exists ? 'not published in the default locale' : 'no such copy'}`,
+    emptyOnDelivery: (n: number) =>
+      `${n} field${n === 1 ? '' : 's'} will be empty in some or all locales:`,
+    /** `exists` false is no copy at all; true is one with nothing published in `defaultLocale`. */
+    emptyBecause: (name: string, key: string, exists: boolean, defaultLocale: string) =>
+      exists
+        ? `${name} — ${key}, not published in ${defaultLocale}, the default locale`
+        : `${name} — ${key}, no such copy`,
     /** A copy published only in other locales: their readers get it, nobody else does. */
     emptyBecausePublishedOnlyIn: (name: string, key: string, locales: readonly string[]) =>
       `${name} — ${key}, published only in ${locales.join(', ')}; empty in every other locale`,
     emptyFix:
-      'Sites get null for these until the copies are published. Publishing the data lake now is still allowed.',
+      'Sites get null for these until each copy exists and is published. Publishing the data lake now is still allowed.',
     checkingCopies: 'Checking which copies are published…',
     couldNotCheck: 'Could not check which copies are published. Publishing is still allowed.',
     /** A copy's Used by panel (§8.3): its two groups, lakes first. */

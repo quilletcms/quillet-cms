@@ -201,12 +201,27 @@ export type EmptyReason =
   /** Published in these other locales, so their readers are served it; everyone else gets `null`. */
   | { kind: 'publishedOnlyIn'; locales: string[] }
 
-/** Why a field `unpublishedFields` lists will be delivered empty, and where. */
-export function emptyReason(field: LakeField, defaultLocale: string): EmptyReason {
+/**
+ * Why a field `unpublishedFields` lists will be empty, and where.
+ *
+ * The locales it is published in are named in the project's order — the one
+ * every other locale list on the dashboard uses — rather than the order the
+ * API's object happens to hold its keys in; one the project does not list
+ * (yet) follows them.
+ */
+export function emptyReason(
+  field: LakeField,
+  defaultLocale: string,
+  projectLocales: readonly string[],
+): EmptyReason {
   if (!field.exists) return { kind: 'noCopy' }
-  const locales = Object.entries(field.locales)
-    .filter(([locale, served]) => locale !== defaultLocale && served.state === 'published')
-    .map(([locale]) => locale)
+  const order = [
+    ...projectLocales,
+    ...Object.keys(field.locales).filter((locale) => !projectLocales.includes(locale)),
+  ]
+  const locales = order.filter(
+    (locale) => locale !== defaultLocale && field.locales[locale]?.state === 'published',
+  )
   return locales.length === 0 ? { kind: 'notPublished' } : { kind: 'publishedOnlyIn', locales }
 }
 
@@ -229,6 +244,7 @@ export function lakeNotice(
   fields: readonly LakeField[] | undefined,
   failed: boolean,
   defaultLocale: string,
+  projectLocales: readonly string[],
 ): LakeNotice | null {
   if (failed) return { kind: 'failed' }
   if (fields === undefined) return { kind: 'checking' }
@@ -236,7 +252,10 @@ export function lakeNotice(
   if (empty.length === 0) return null
   return {
     kind: 'empty',
-    fields: empty.map((field) => ({ field, reason: emptyReason(field, defaultLocale) })),
+    fields: empty.map((field) => ({
+      field,
+      reason: emptyReason(field, defaultLocale, projectLocales),
+    })),
   }
 }
 

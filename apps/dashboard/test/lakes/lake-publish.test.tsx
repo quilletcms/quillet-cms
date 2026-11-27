@@ -37,20 +37,22 @@ async function openPublish() {
 }
 
 describe('publishing a data lake', () => {
-  it('lists the fields that will be delivered empty before publishing', async () => {
+  it('lists the fields that will be empty before publishing', async () => {
     seedLakeWorld()
     const sent = recordPublishing()
     await renderRoute(CHECKOUT)
     await table()
 
     const dialog = await openPublish()
-    expect(await within(dialog).findByText('2 fields will be delivered empty:')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('2 fields will be empty in some or all locales:'),
+    ).toBeInTheDocument()
     const items = within(dialog)
       .getAllByRole('listitem')
       .map((item) => item.textContent)
     expect(items).toEqual([
       'expired — errors/expired, no such copy',
-      'retry — errors/retry, not published in the default locale',
+      'retry — errors/retry, not published in en-US, the default locale',
     ])
     expect(within(dialog).getByText(copy.lakes.emptyFix)).toBeInTheDocument()
     // A lake has no translations, so no locale "gets this version too".
@@ -85,7 +87,9 @@ describe('publishing a data lake', () => {
     await table()
 
     const dialog = await openPublish()
-    expect(await within(dialog).findByText('2 fields will be delivered empty:')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('2 fields will be empty in some or all locales:'),
+    ).toBeInTheDocument()
     expect(
       within(dialog)
         .getAllByRole('listitem')
@@ -110,7 +114,9 @@ describe('publishing a data lake', () => {
     state.documents.set(RETRY_ID, { ...state.documents.get(RETRY_ID)!, publishedVersion: 1 })
 
     const dialog = await openPublish()
-    expect(await within(dialog).findByText('1 field will be delivered empty:')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('1 field will be empty in some or all locales:'),
+    ).toBeInTheDocument()
     expect(
       within(dialog)
         .getAllByRole('listitem')
@@ -148,7 +154,7 @@ describe('publishing a data lake', () => {
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled(),
     )
-    expect(within(dialog).queryByText(/delivered empty/)).toBeNull()
+    expect(within(dialog).queryByText(/will be empty in/)).toBeNull()
   })
 
   it('says nothing about empty fields when every copy is published', async () => {
@@ -161,7 +167,7 @@ describe('publishing a data lake', () => {
     // The fields read is what the notice waits on; once the table has values
     // it has answered.
     await waitFor(() => expect(within(dialog).queryByText(copy.lakes.checkingCopies)).toBeNull())
-    expect(within(dialog).queryByText(/delivered empty/)).toBeNull()
+    expect(within(dialog).queryByText(/will be empty in/)).toBeNull()
   })
 
   it('is not offered while the draft has unsaved edits', async () => {
