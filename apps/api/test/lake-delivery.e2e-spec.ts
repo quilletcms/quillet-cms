@@ -3,8 +3,12 @@ import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { LAKE_ONLY_PUBLISHED } from '../src/delivery/inputs'
-import { TOO_MANY_LAKE_FIELDS } from '../src/documents/lake-rules'
+import { contentHash } from '../src/documents/content-hash'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
 import {
   assets,
   basicAuth,
@@ -112,6 +116,26 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     })
   })
 
+  it('answers null, missing, for a copy only drafted and one published in another locale only', async () => {
+    await api.put('drafts/only', 'en-US', { type: 'text', content: 'Not yet' }).expect(200)
+    await api.put('german/only', 'de-DE', { type: 'text', content: 'Nur hier' }).expect(200)
+    await api.publish([{ key: 'german/only', locale: 'de-DE' }]).expect(200)
+    await api
+      .put('_lakes/sparse', 'en-US', {
+        type: 'json',
+        content: { draft: { $ref: 'drafts/only' }, german: { $ref: 'german/only' } },
+      })
+      .expect(200)
+    await api.publish([{ key: '_lakes/sparse', locale: 'en-US' }]).expect(200)
+
+    const res = await d.lake('sparse', { locale: 'uk-UA' }).expect(200)
+    expect(res.body.fields).toEqual({ draft: null, german: null })
+    expect(res.body._meta.fields).toEqual({
+      draft: { key: 'drafts/only', missing: true },
+      german: { key: 'german/only', missing: true },
+    })
+  })
+
   it('merges a json copy field by field, and fills two fields from one copy', async () => {
     const res = await d.lake('landing', { locale: 'uk-UA' }).expect(200)
     expect(res.body.fields.hero).toEqual({ title: 'Привіт', sub: 'Small' })
@@ -162,6 +186,17 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     for (const bad of ['Bad_Name', '_index', '.hidden']) await d.lake(bad).expect(404)
   })
 
+  // The lake's cache entry is the one `content/_lakes/<name>?refs=0` would
+  // have: filling it must not make that route serve it.
+  it('is still not content once the lake route has filled the shared cache key', async () => {
+    await d.lake('checkout-errors', { locale: 'en-US' }).expect(200)
+    const key = app
+      .get(DeliveryCacheService)
+      .lakeKey(projectId, envId, 'checkout-errors', 'en-US', false)
+    expect(await harness.redis.exists(key)).toBe(1)
+    await d.content('_lakes/checkout-errors', { locale: 'en-US', refs: 0 }).expect(404)
+  })
+
   it('refuses preview and at with a 422, and a locale the project lacks', async () => {
     const preview = await d.lake('checkout-errors', { preview: 'x' }).expect(422)
     expect(preview.body.fields).toEqual({ preview: LAKE_ONLY_PUBLISHED })
@@ -174,7 +209,9 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     const first = await d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)
     const etag = first.headers.etag as string
     expect(etag).toBe(`W/"${first.body._meta.contentHash}"`)
-    expect(first.headers['cache-control']).toBeDefined()
+    // Cached like any published read: the same policy a copy's own answer carries.
+    const single = await d.content('common/done', { locale: 'uk-UA' }).expect(200)
+    expect(first.headers['cache-control']).toBe(single.headers['cache-control'])
     expect(first.headers.vary).toBe('Authorization')
 
     const again = await d
@@ -187,7 +224,7 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     expect(again.headers.vary).toBe('Authorization')
   })
 
-  it('does not treat a reordering of fields as a change', async () => {
+  it('cannot save a reordering of fields alone: it is the same content', async () => {
     await api
       .put('_lakes/order', 'en-US', {
         type: 'json',
@@ -211,6 +248,51 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     const after = await d.lake('order', { locale: 'uk-UA' }).expect(200)
     expect(after.headers.etag).toBe(before.headers.etag)
     expect(after.body._meta.version).toBe(1)
+  })
+
+  // The save above never stores the reorder, so the tag's indifference to order
+  // is proved here instead: a second version holding the same fields the other
+  // way round, written past the write path, published, and read fresh.
+  it('tags a stored reordering of fields as the same answer', async () => {
+    await api
+      .put('_lakes/reordered', 'en-US', {
+        type: 'json',
+        content: { a: { $ref: 'common/done' }, b: { $ref: 'errors/card-declined' } },
+      })
+      .expect(200)
+    await api.publish([{ key: '_lakes/reordered', locale: 'en-US' }]).expect(200)
+    const before = await d.lake('reordered', { locale: 'uk-UA' }).expect(200)
+    expect(Object.keys(before.body.fields)).toEqual(['a', 'b'])
+
+    const documents = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+    const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+    const row = await documents
+      .findOne({ envId: new Types.ObjectId(envId), key: '_lakes/reordered', deletedAt: null })
+      .orFail()
+    const body = { b: { $ref: 'errors/card-declined' }, a: { $ref: 'common/done' } }
+    const second = await versions.create({
+      documentId: row._id,
+      projectId: row.projectId,
+      envId: row.envId,
+      number: 2,
+      content: body,
+      contentHash: contentHash(body),
+      createdBy: row.createdBy,
+      publishedAt: new Date(),
+    })
+    await documents.updateOne(
+      { _id: row._id },
+      { currentVersionId: second._id, publishedVersionId: second._id },
+    )
+    // Written past the publish path, so nothing retired the cached answer.
+    await harness.redis.del(
+      app.get(DeliveryCacheService).lakeKey(projectId, envId, 'reordered', 'uk-UA', false),
+    )
+
+    const after = await d.lake('reordered', { locale: 'uk-UA' }).expect(200)
+    expect(after.body._meta.version).toBe(2)
+    expect(Object.keys(after.body.fields)).toEqual(['b', 'a'])
+    expect(after.headers.etag).toBe(before.headers.etag)
   })
 
   it('serves a stored lake that breaks the rules with the bad entries left out, not a 500', async () => {
@@ -349,12 +431,25 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       })
     })
 
-    it('changes when an asset inside a json copy is described differently', async () => {
+    it('changes when an asset inside a json copy is described differently, signed or not', async () => {
+      const scoped = await createKey(app, cookie, fx.slug, {
+        kind: 'delivery',
+        scopes: ['content:read', 'assets:private'],
+        env: 'prod',
+      })
+      const signing = delivery(app, fx.slug, 'prod', basicAuth(scoped.keyId, scoped.secret))
+
       const before = await warm('media')
       expect(before.body.fields.media.image.id).toBe(mediaId)
       expect(before.body.fields.media.image.alt).not.toBe('A wide blue field')
+      const signed = await signing.lake('media').expect(200)
+      expect(signed.body.fields.media.image.url).toMatch(/[?&]sig=/)
+      const signedKey = cache.lakeKey(fx.projectId, fx.envId, 'media', 'en-US', true)
+      expect(await harness.redis.exists(signedKey)).toBe(1)
+
       await assets(app, cookie, fx.slug).patch(mediaId, { alt: 'A wide blue field' }).expect(200)
       expect((await fx.d.lake('media')).body.fields.media.image.alt).toBe('A wide blue field')
+      expect((await signing.lake('media')).body.fields.media.image.alt).toBe('A wide blue field')
     })
 
     it('answers a 1000-field lake from as many queries as a 2-field one, and refuses a 1001st', async () => {
@@ -392,10 +487,12 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
         )
       await api.put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1000) }).expect(200)
       await api.put('_lakes/small', 'en-US', { type: 'json', content: lakeOf(2) }).expect(200)
+      await api.put('_lakes/warm', 'en-US', { type: 'json', content: lakeOf(2) }).expect(200)
       await api
         .publish([
           { key: '_lakes/big', locale: 'en-US' },
           { key: '_lakes/small', locale: 'en-US' },
+          { key: '_lakes/warm', locale: 'en-US' },
         ])
         .expect(200)
       const key = await createKey(app, cookie, project.slug, {
@@ -405,9 +502,10 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       })
       const big = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
 
-      // Warms the key guard and the project's lookups, in the default locale,
-      // so neither counted read below finds its own answer cached.
-      await big.lake('small').expect(200)
+      // Warms the key guard and the project's lookups through a third lake, so
+      // the two counted reads start from the same state and neither finds its
+      // own answer cached.
+      await big.lake('warm', { locale: 'uk-UA' }).expect(200)
       const smallCount = await countQueries(app, () =>
         big.lake('small', { locale: 'uk-UA' }).expect(200),
       )
@@ -425,7 +523,7 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       const refused = await api
         .put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1001) })
         .expect(422)
-      expect(refused.body.fields).toEqual({ content: TOO_MANY_LAKE_FIELDS })
+      expect(refused.body.fields).toEqual({ content: 'A data lake holds at most 1000 fields.' })
     }, 180_000)
   })
 })
