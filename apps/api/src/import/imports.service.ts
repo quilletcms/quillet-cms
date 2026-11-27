@@ -180,8 +180,9 @@ export class ImportsService {
    * at a time is the slowest possible way to find out that a backup cannot be
    * restored. The order is the order of how much it costs to be sure — the
    * format, then the environments, then the keys and locales, then the version
-   * histories, then the assets, then the pointers, which are the only checks
-   * that need the archive read twice.
+   * histories, then every data lake against the rules a write holds it to, in
+   * every version, then the assets, then the pointers, which are the only
+   * checks that need the archive read twice.
    */
   async stage(ctx: ImportContext, input: StageImportInput): Promise<ImportStagedView> {
     const fields: FieldErrors = {}

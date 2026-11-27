@@ -2233,8 +2233,8 @@ export class DocumentsService {
       if (target.locale !== ctx.project.defaultLocale) continue
       const folder = indexFolderOf(target.key)
       // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is
-      // inert (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
-      // is nothing here to refuse.
+      // inert (`folderDefaultsApplyTo`), so such an `_index` binds nothing and
+      // there is nothing here to refuse.
       if (folder === null || !folderDefaultsApplyTo(target.key)) continue
       const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {
         going,

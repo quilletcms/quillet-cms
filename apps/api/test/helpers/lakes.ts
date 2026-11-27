@@ -10,14 +10,12 @@ import {
   type DocumentsClient,
 } from './factory'
 
-/**
- * The data-lake fixture the delivery and management suites share.
- *
- * One builder rather than a copy in each suite, so both read the same lake: a
- * suite that adds to it (a draft, a longer copy) does so in its own project on
- * top of what this leaves, and never by changing what this writes — the
- * delivery suite's assertions are about exactly this state.
- */
+// The data-lake fixture the delivery and management suites share.
+//
+// One builder rather than a copy in each suite, so both read the same lake: a
+// suite that adds to it (a draft, a longer copy) does so in its own project on
+// top of what this leaves, and never by changing what this writes — the
+// delivery suite's assertions are about exactly this state.
 
 /** The design's own lake (§6.2). */
 export const CHECKOUT_ERRORS = {

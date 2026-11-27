@@ -53,10 +53,10 @@ const oid = (id: string | Types.ObjectId): Types.ObjectId => new Types.ObjectId(
  * An `_index` is a folder's settings and `parseDeliveryKey` already refuses to
  * serve one; a `_schemas/…` document is a rule rather than content, and a
  * `_lakes/…` document is a map of references to copies that are indexed in
- * their own right. None is filtered downstream — they simply never enter, which is the property §11
- * states as "the index carries no policy". A key the grammar rejects is
- * skipped rather than thrown on: these come straight out of the database, and
- * one unusable row must not stop a rebuild.
+ * their own right. None is filtered downstream — they simply never enter,
+ * which is the property §11 states as "the index carries no policy". A key the
+ * grammar rejects is skipped rather than thrown on: these come straight out of
+ * the database, and one unusable row must not stop a rebuild.
  */
 function isIndexable(key: string): boolean {
   return isValidKey(key) && !INDEX_KEY.test(key) && !isSchemaKey(key) && !isLakeKey(key)
