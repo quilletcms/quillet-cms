@@ -168,8 +168,8 @@ test('clones an environment, promotes a selection into prod, and reads it back',
   await shot(page, 'promote-before-compare')
 
   const setup = page.getByRole('form', { name: 'What to compare' })
-  await expect(setup.getByLabel('From')).toHaveValue('staging')
-  await expect(setup.getByLabel('To')).toHaveValue('prod')
+  await expect(setup.getByLabel('From', { exact: true })).toHaveValue('staging')
+  await expect(setup.getByLabel('To', { exact: true })).toHaveValue('prod')
   await setup.getByRole('button', { name: 'Compare' }).click()
 
   // Every status §4.3 can answer, on one report. `Unchanged` is off by

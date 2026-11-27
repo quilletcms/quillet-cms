@@ -215,11 +215,14 @@ test('says who uses a hero, and will not let it be deleted while they do', async
     title: 'Home',
   })
   await page.reload()
-  // No Used by card once nothing points here (spec §5.3), waited for through
-  // the editor and the references' own loading.
+  // No documents group once nothing points here, waited for through the
+  // editor and the references' own loading. The card itself stays: since data
+  // lakes it is drawn on every copy, for Add to data lake (data lakes spec
+  // §16.11).
   await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
   await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
+  await expect(usedBy.getByText('Not in any data lake.')).toBeVisible()
+  await expect(usedBy.getByRole('region', { name: 'In documents' })).toHaveCount(0)
   await expect(
     (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
       name: 'Delete (Del)',
