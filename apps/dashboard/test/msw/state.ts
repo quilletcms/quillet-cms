@@ -623,6 +623,64 @@ export function setBodies(key: string, locale: string, content: unknown): void {
   )
 }
 
+/**
+ * Three data lakes and the copies they point at, in a project with three
+ * locales — on top of the ordinary seed, for the tests that are about lakes.
+ *
+ * Chosen so every state of §7 is on screen at once: `common/done` is published
+ * in two locales and inherited in the third, `errors/card-declined` only in the
+ * default one, `errors/retry` is a draft nobody has published, and
+ * `errors/expired` does not exist at all. The lakes cover the three statuses a
+ * list row can have: edited since its publish, published as it is, and never
+ * published.
+ */
+export function seedLakeWorld(): void {
+  state.projects[0].locales = ['en-US', 'uk-UA', 'de-DE']
+  const text = (key: string, locale: string, title: string, content: string, live = true) =>
+    fx.documentView({
+      key,
+      locale,
+      type: 'text',
+      title,
+      content,
+      publishedVersion: live ? 1 : null,
+    })
+  const lake = (name: string, title: string | null, content: unknown, overrides = {}) =>
+    fx.documentView({ key: `_lakes/${name}`, title, content, ...overrides })
+
+  const rows: DocumentView[] = [
+    text('common/done', 'en-US', 'Done button', 'Done'),
+    text('common/done', 'uk-UA', 'Done button', 'Готово'),
+    text('errors/card-declined', 'en-US', 'Card declined', 'Card declined'),
+    text('errors/retry', 'en-US', 'Retry', 'Try again', false),
+    lake(
+      'checkout-errors',
+      'Checkout errors',
+      {
+        done: { $ref: 'common/done' },
+        cardDeclined: { $ref: 'errors/card-declined' },
+        expired: { $ref: 'errors/expired' },
+        retry: { $ref: 'errors/retry' },
+      },
+      { version: 2, publishedVersion: 1 },
+    ),
+    lake(
+      'common-buttons',
+      'Shared buttons',
+      { done: { $ref: 'common/done' } },
+      {
+        publishedVersion: 1,
+      },
+    ),
+    lake('onboarding', null, {}),
+  ]
+  for (const row of rows) {
+    const id = documentId(row.key, row.locale)
+    state.documents.set(id, row)
+    state.versions.set(id, versionsFor(row))
+  }
+}
+
 /** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
 export function resetFixtures(): void {
   Object.assign(state, seed())

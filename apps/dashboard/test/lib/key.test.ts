@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   folderOf,
+  isCopyKey,
   isIndexKey,
+  isLakeKey,
   isSchemaKey,
   isSingletonKey,
   isValidKey,
+  isValidLakeName,
   isValidPrefix,
   KEY_MESSAGE,
+  lakeKeyOf,
+  lakeNameOf,
   singletonKeyOf,
 } from '@/lib/key'
 
@@ -142,5 +147,40 @@ describe('the singleton folder', () => {
 
   it('is reserved at the top and nowhere else', () => {
     expect(isValidKey('docs/_singletons/settings')).toBe(false)
+  })
+})
+
+describe('the data lake folder', () => {
+  it('takes _lakes as a third reserved root, exactly one segment deep', () => {
+    expect(isValidKey('_lakes/checkout-errors')).toBe(true)
+    expect(isValidKey('_lakes')).toBe(false)
+    expect(isValidKey('_lakes/a/b')).toBe(false)
+    expect(isValidKey('docs/_lakes/a')).toBe(false)
+    expect(isValidPrefix('_lakes/')).toBe(true)
+    expect(isLakeKey('_lakes/checkout-errors')).toBe(true)
+    expect(isLakeKey('_lakes')).toBe(false)
+    expect(lakeNameOf('_lakes/checkout-errors')).toBe('checkout-errors')
+    expect(lakeNameOf('errors/expired')).toBeNull()
+    expect(lakeKeyOf('onboarding')).toBe('_lakes/onboarding')
+  })
+
+  it('knows a lake name is one segment', () => {
+    expect(isValidLakeName('checkout-errors')).toBe(true)
+    for (const bad of ['', 'Checkout', '-x', '_x', 'a/b', '.hidden']) {
+      expect(isValidLakeName(bad)).toBe(false)
+    }
+    // The whole key is what the API measures, so the name has the folder's
+    // seven characters less to spend.
+    expect(isValidLakeName('a'.repeat(512 - '_lakes/'.length))).toBe(true)
+    expect(isValidLakeName('a'.repeat(512 - '_lakes/'.length + 1))).toBe(false)
+  })
+
+  it('calls a copy anything delivery serves under content/', () => {
+    expect(isCopyKey('common/done')).toBe(true)
+    expect(isCopyKey('_singletons/settings')).toBe(true)
+    for (const not of ['docs/_index', '_schemas/hero', '_lakes/x']) {
+      expect(isCopyKey(not)).toBe(false)
+    }
+    expect(isCopyKey('Not a key')).toBe(false)
   })
 })

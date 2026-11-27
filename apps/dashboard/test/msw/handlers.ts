@@ -1,7 +1,15 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
-import { INDEX_SEGMENT, isIndexKey, isSchemaKey, isValidPrefix } from '@/lib/key'
+import {
+  INDEX_SEGMENT,
+  isIndexKey,
+  isSchemaKey,
+  isValidLakeName,
+  isValidPrefix,
+  lakeKeyOf,
+} from '@/lib/key'
+import { readLakeBody } from '@/lib/lakes'
 import {
   deliveryId,
   fx,
@@ -26,6 +34,7 @@ import {
   type EnvironmentView,
   type FolderView,
   type InUse,
+  type LakeFieldsView,
   type KeyView,
   type MemberView,
   type MintedKeyView,
@@ -149,6 +158,10 @@ const COULD_NOT_SAVE = 'Could not save the document.'
 const unbindsDocument = (name: string): string =>
   `This document is bound to \`${name}\`; delete it to write a body without one.`
 const COULD_NOT_READ = 'Could not read the document.'
+const COULD_NOT_READ_LAKE = 'Could not read the data lake.'
+/** The API's `BAD_LAKE_NAME`, for a name no key under `_lakes/` could have. */
+const BAD_LAKE_NAME =
+  'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or number.'
 const COULD_NOT_LIST = 'Could not list the documents.'
 const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
@@ -865,6 +878,81 @@ function translationsViewOf(key: string) {
   if (locales === null) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
   const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
   return HttpResponse.json(view)
+}
+
+/**
+ * What the lake fields route answers for `_lakes/<name>`, or the 404 the API
+ * answers when the lake has no default-locale row (§7).
+ *
+ * The lake is read at its current version — the draft head — and each copy
+ * published-side, in the four states and the order of precedence the API's
+ * `localeOf` uses: this locale's own published version; a row without one,
+ * served the default locale's published version if there is one; no row at
+ * all, served that same version; and nothing to serve. Entries are read with
+ * the dashboard's own `readLakeBody`, so a malformed one is left out (§16.2).
+ */
+function lakeFieldsViewOf(slug: string, name: string): Response {
+  const project = state.projects.find((candidate) => answersTo(candidate, slug)) ?? fx.project
+  const { defaultLocale, locales } = project
+  const lake = state.documents.get(documentId(lakeKeyOf(name), defaultLocale))
+  if (!lake) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+
+  const rows = rowsInKeyOrder()
+  const fields = readLakeBody(lake.content).map(({ name: field, key }) => {
+    const byLocale = new Map(
+      rows.filter((row) => row.key === key).map((row) => [row.locale, row] as const),
+    )
+    const source = byLocale.get(defaultLocale) ?? byLocale.values().next().value
+    if (!source) {
+      return { name: field, key, exists: false, type: null, title: null, locales: {} }
+    }
+    const fallback = byLocale.get(defaultLocale)
+    const served = (row: DocumentView | undefined) =>
+      row && row.publishedVersion !== null ? row : undefined
+    // A json copy is an object, not a label, so it has no excerpt to give.
+    const withPreview = (
+      kind: 'published' | 'draft' | 'inherited',
+      row: DocumentView | undefined,
+    ) => {
+      const body = source.type === 'json' || !row ? undefined : publishedBodyOf(row).content
+      const preview = typeof body === 'string' ? excerptOf(body) : null
+      return preview === null ? { state: kind } : { state: kind, preview }
+    }
+    const perLocale = Object.fromEntries(
+      locales.map((locale) => {
+        const row = byLocale.get(locale)
+        if (served(row)) return [locale, withPreview('published', row)]
+        if (row) return [locale, withPreview('draft', served(fallback))]
+        if (locale !== defaultLocale && served(fallback)) {
+          return [locale, withPreview('inherited', fallback)]
+        }
+        return [locale, { state: 'missing' as const }]
+      }),
+    )
+    return {
+      name: field,
+      key,
+      exists: true,
+      type: source.type,
+      title: source.title,
+      locales: perLocale,
+    }
+  })
+  const view: LakeFieldsView = {
+    name,
+    version: lake.version ?? 0,
+    publishedVersion: lake.publishedVersion,
+    fields,
+  }
+  return HttpResponse.json(view)
+}
+
+/** The API's `excerptOf`: trimmed, cut to 120 characters, and `null` when nothing is left. */
+function excerptOf(text: string): string | null {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+  const characters = [...trimmed]
+  return characters.length > 120 ? characters.slice(0, 120).join('') : trimmed
 }
 
 /**
@@ -2162,6 +2250,14 @@ export const handlers: RequestHandler[] = [
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
     return translationsViewOf(keyOf(request, 'translations'))
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/lakes/:name/fields', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const name = String(params.name)
+    if (!isValidLakeName(name)) return invalid({ name: BAD_LAKE_NAME }, COULD_NOT_READ_LAKE)
+    return lakeFieldsViewOf(String(params.project), name)
   }),
 
   http.post('/api/v1/projects/:project/envs/:env/translations/*', async ({ params, request }) => {

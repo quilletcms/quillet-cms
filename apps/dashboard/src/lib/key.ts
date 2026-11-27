@@ -44,6 +44,17 @@ export const SCHEMAS_SEGMENT = '_schemas'
  */
 export const SINGLETONS_SEGMENT = '_singletons'
 
+/**
+ * The reserved top-level folder that holds each data lake (design §5.2).
+ *
+ * Like `_schemas`, a lake is *structure*, not content: its body is a map of
+ * field names to references, delivery never serves it under `content/`, and
+ * the tree and the content index leave it out because it has a screen of its
+ * own. Like `_singletons`, a key under it is exactly one segment deep — a lake
+ * is one document, and its name is that segment.
+ */
+export const LAKES_SEGMENT = '_lakes'
+
 /** Keys become file paths in the CLI's working copy; the API stops at 512. */
 const MAX_LENGTH = 512
 
@@ -93,6 +104,8 @@ export function isValidKey(key: string): boolean {
   // grammar below would otherwise accept `_singletons/site/settings` as a
   // nested key, and the API has no such place to put it.
   if (segments[0] === SINGLETONS_SEGMENT && segments.length !== 2) return false
+  // The same for a lake, which is one document named by its one segment.
+  if (segments[0] === LAKES_SEGMENT && segments.length !== 2) return false
 
   return segments.every((segment, index) =>
     isValidSegment(segment, index, index === segments.length - 1),
@@ -112,6 +125,7 @@ function isValidSegment(segment: string, index: number, last: boolean): boolean 
   if (segment === INDEX_SEGMENT) return last
   if (segment === SCHEMAS_SEGMENT) return index === 0 && !last
   if (segment === SINGLETONS_SEGMENT) return index === 0 && !last
+  if (segment === LAKES_SEGMENT) return index === 0 && !last
   return SEGMENT.test(segment)
 }
 
@@ -158,6 +172,49 @@ export function isSingletonKey(key: string): boolean {
 /** Where the one instance of the singleton component `name` lives. */
 export function singletonKeyOf(name: string): string {
   return `${SINGLETONS_SEGMENT}/${name}`
+}
+
+/**
+ * Whether this key is a data lake: the reserved folder first, and exactly one
+ * segment after it, which is the lake's name.
+ */
+export function isLakeKey(key: string): boolean {
+  const segments = key.split('/')
+  return segments[0] === LAKES_SEGMENT && segments.length === 2 && isValidKey(key)
+}
+
+/** Where the data lake `name` lives. */
+export function lakeKeyOf(name: string): string {
+  return `${LAKES_SEGMENT}/${name}`
+}
+
+/** The name of the data lake this key is, or `null` for any other key. */
+export function lakeNameOf(key: string): string | null {
+  return isLakeKey(key) ? key.slice(LAKES_SEGMENT.length + 1) : null
+}
+
+/**
+ * Whether `name` could name a data lake: one key segment, and short enough
+ * that the whole key stays inside the API's limit.
+ *
+ * Asked of the name rather than of `lakeKeyOf(name)`, because `isValidKey`
+ * would also accept a name that carries a slash as long as each piece were a
+ * segment — and the one-segment rule above would then refuse it with no word
+ * about why.
+ */
+export function isValidLakeName(name: string): boolean {
+  return SEGMENT.test(name) && lakeKeyOf(name).length <= MAX_LENGTH
+}
+
+/**
+ * Whether this key is a copy: something delivery serves under `content/`, and
+ * so something a lake may point at (design §5.2, rule 7).
+ *
+ * Every legal key but the three that are not content — a folder's settings,
+ * a schema and a lake. A singleton's instance is a copy like any other.
+ */
+export function isCopyKey(key: string): boolean {
+  return isValidKey(key) && !isIndexKey(key) && !isSchemaKey(key) && !isLakeKey(key)
 }
 
 /**

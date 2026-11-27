@@ -163,6 +163,11 @@ describe('a component’s own settings', () => {
     await user.clear(name)
     await user.type(name, 'ref')
     expect(screen.getByText('`ref` is reserved for the generated types.')).toBeInTheDocument()
+
+    // The newest, since data lakes put a `Lakes` map in the generated file.
+    await user.clear(name)
+    await user.type(name, 'lakes')
+    expect(screen.getByText('`lakes` is reserved for the generated types.')).toBeInTheDocument()
   })
 })
 

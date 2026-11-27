@@ -424,4 +424,33 @@ export const copy = {
     approving: 'Approving…',
     deny: 'Deny',
   },
+  /**
+   * Data lakes (design §8): the field-name rules, the lake-name rules, and the
+   * words for each locale's state.
+   *
+   * The field-name sentences say what the API's `isFieldName` decides, one
+   * reason at a time, so a person typing in a table cell learns which rule
+   * they broke rather than the whole rule at once.
+   */
+  lakes: {
+    fieldNameEmpty: 'Name the field.',
+    fieldNameGrammar:
+      'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
+    fieldNameLong: 'Use at most 64 characters.',
+    fieldNameTaken: 'Another field in this data lake already has this name.',
+    /** `__proto__` passes the grammar, so the grammar's sentence would tell the person to do what they did. */
+    fieldNameReserved: 'This name is reserved; choose another.',
+    lakeName:
+      'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or a number — checkout-errors.',
+    lakeNameTaken: 'A data lake with this name already exists in this environment.',
+    tooManyFields: 'A data lake holds at most 1000 fields.',
+    /** What a translation mark says to someone who cannot see the mark (§8.2). */
+    localeState: {
+      published: (locale: string) => `${locale}: published`,
+      inherited: (locale: string, defaultLocale: string) =>
+        `${locale}: inherited from ${defaultLocale}`,
+      draft: (locale: string) => `${locale}: draft, not published`,
+      missing: (locale: string) => `${locale}: nothing published`,
+    },
+  },
 } as const
