@@ -18,6 +18,7 @@ import {
   uploadAsset,
   type Seed,
 } from './helpers'
+import { seedLakeProject } from './seeders'
 
 /** The fixture the picker is audited with — one real PNG, one real option. */
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
@@ -644,6 +645,98 @@ test.describe('signed in', () => {
    * appears over the page rather than pushing the header down, and that
    * pressing it puts a keyboard user in the content.
    */
+  // --- Data lakes -----------------------------------------------------------
+  //
+  // Each on a project of its own (`seedLakeProject`), because the worker's seed
+  // holds no lake and is read-only, and two of these write.
+
+  /** The audit, of whatever is on screen now. */
+  async function expectNoViolations(page: Page): Promise<void> {
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  }
+
+  test('the data lakes list has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes`)
+    await expect(page.getByRole('link', { name: 'checkout-errors' })).toBeVisible()
+    await expectNoViolations(page)
+  })
+
+  test('a data lake has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    const table = page.getByRole('table', { name: 'Fields' })
+    await expect(table).toBeVisible()
+    // The fields read has answered: the marks are what this screen added.
+    await expect(table.getByRole('list', { name: 'Translations of done' })).toBeVisible()
+    await expectNoViolations(page)
+  })
+
+  test('the new-data-lake dialog has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes`)
+    await page.getByRole('button', { name: 'New data lake' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New data lake' })
+    await expect(dialog.getByLabel('Name')).toBeVisible()
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
+  test('the Add copies picker with picks has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    const copies = dialog.getByRole('group', { name: 'Copies' })
+    await copies.getByRole('checkbox', { name: /common\/done/ }).click()
+    await copies.getByRole('checkbox', { name: /errors\/retry/ }).click()
+    await expect(dialog.getByRole('button', { name: 'Add 2 copies' })).toBeEnabled()
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
+  test('the data lake publish confirmation has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Publish this data lake?' })
+    await expect(dialog.getByText('2 fields will be delivered empty:')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
+  test('Add to data lake has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/content/common/done`)
+    await page
+      .getByRole('region', { name: 'Used by' })
+      .getByRole('button', { name: 'Add to data lake' })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'Add to data lake' })
+    await expect(dialog.getByLabel('Field name')).toHaveValue('done2')
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
+  /**
+   * `/lakes` is a prefix of `/lakes/checkout-errors`, the settings rule above
+   * one level up: the Data lakes tab is current on a lake's page, and nothing
+   * else is.
+   */
+  test('exactly one project section is marked as the current page', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    await expect(page.getByRole('table', { name: 'Fields' })).toBeVisible()
+    const sections = page.getByRole('navigation', { name: 'Project sections' })
+    await expect(sections.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(sections.getByRole('link', { name: 'Data lakes' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+  })
+
   test('the first Tab is a skip link, and it lands in the content', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()

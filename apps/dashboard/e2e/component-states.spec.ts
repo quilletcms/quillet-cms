@@ -32,7 +32,7 @@ import {
   uploadAsset,
   type Receiver,
 } from './helpers'
-import { bindLandingSchema, seedComponents } from './seeders'
+import { bindLandingSchema, seedComponents, seedLakeProject } from './seeders'
 
 /**
  * The screens the schemas and references work added, photographed in each state
@@ -2413,6 +2413,431 @@ test.describe('the clone dialog', () => {
     await settle(dialog)
     await expectBoxToFit(page, dialog)
     await shot(page, 'clone-dialog-refused')
+    await axeIsClean(page)
+  })
+})
+
+// --- Data lakes -------------------------------------------------------------
+
+const lakeListing = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/documents`)
+const lakeDocument = (slug: string, name: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/prod/documents/_lakes/${name}`)
+const lakeFields = (slug: string, name: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/prod/lakes/${name}/fields`)
+/** The whole environment's listing, unprefixed — the one the Add copies picker reads. */
+const rootListing = (slug: string) => (url: URL) =>
+  lakeListing(slug)(url) && !url.searchParams.has('prefix')
+
+/** One lake's page, waited for through its field table. */
+async function openLake(page: Page, slug: string, name: string, query = ''): Promise<Locator> {
+  await page.goto(`/p/${slug}/lakes/${name}${query}`)
+  const table = page.getByRole('table', { name: 'Fields' })
+  await expect(table).toBeVisible()
+  return table
+}
+
+test.describe('the data lakes list', () => {
+  test('loading', async ({ page, seed }) => {
+    const loading = page.getByRole('status', { name: 'Loading data lakes' })
+    await stall(page, lakeListing(seed.full), { loading })
+    await page.goto(`/p/${seed.full}/lakes`)
+    await expect(loading).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.empty}/lakes`)
+    await expect(page.getByText('No data lakes yet')).toBeVisible()
+    // The empty state carries the one door, and the header offers none.
+    await expect(page.getByRole('main').getByRole('button', { name: 'New data lake' })).toHaveCount(
+      1,
+    )
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-empty')
+    await axeIsClean(page)
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, lakeListing(seed.full))
+    await page.goto(`/p/${seed.full}/lakes`)
+    const main = page.getByRole('main')
+    await expect(main.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-error')
+    await axeIsClean(page)
+  })
+
+  test('populated', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes`)
+    const row = page.getByRole('table', { name: 'Data lakes' }).getByRole('row', {
+      name: /^checkout-errors/,
+    })
+    await expect(row.getByRole('link', { name: 'checkout-errors' })).toBeVisible()
+    await expect(row).toContainText('Checkout errors')
+    await expect(row).toContainText('Unpublished changes')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-populated')
+    await axeIsClean(page)
+  })
+})
+
+test('the new-data-lake dialog, empty and refused', async ({ page }) => {
+  const slug = await seedLakeProject(page.request)
+  await page.goto(`/p/${slug}/lakes`)
+  await page.getByRole('button', { name: 'New data lake' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New data lake' })
+  await expect(dialog.getByLabel('Name')).toBeVisible()
+  await settle(dialog)
+  await expectBoxToFit(page, dialog)
+  await shot(page, 'lakes-new-empty')
+  await axeIsClean(page)
+
+  // A name the environment already holds, refused under the field it is about.
+  await dialog.getByLabel('Name').fill('checkout-errors')
+  await dialog.getByRole('button', { name: 'Create data lake' }).click()
+  await expect(
+    dialog.getByText('A data lake with this name already exists in this environment.'),
+  ).toBeVisible()
+  await expect(dialog.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true')
+  await settle(dialog)
+  await expectBoxToFit(page, dialog)
+  await shot(page, 'lakes-new-refused')
+  await axeIsClean(page)
+})
+
+test.describe('a data lake', () => {
+  test('loading', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const loading = page.getByRole('status', { name: 'Loading the data lake' })
+    await stall(page, lakeDocument(slug, 'checkout-errors'), { loading })
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    await expect(loading).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-loading')
+  })
+
+  test('error', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await serverError(page, lakeFields(slug, 'checkout-errors'))
+    const table = await openLake(page, slug, 'checkout-errors')
+    // The names come from the lake itself, so a failed fields read still
+    // draws every one of them; only the columns it describes are missing.
+    await expect(table.getByRole('textbox', { name: /^Field name for / })).toHaveCount(4)
+    for (const [key, name] of [
+      ['common/done', 'done'],
+      ['errors/card-declined', 'cardDeclined'],
+      ['errors/expired', 'expired'],
+      ['errors/retry', 'retry'],
+    ]) {
+      await expect(table.getByRole('textbox', { name: `Field name for ${key}` })).toHaveValue(name)
+    }
+    const card = page.getByRole('main').getByRole('alert')
+    await expect(card).toContainText(SERVER_ERROR.message)
+    await expect(page.getByRole('main').getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-error')
+    await axeIsClean(page)
+  })
+
+  test('not found', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/nope`)
+    await expect(
+      page.getByText('There is no data lake called nope in this environment.'),
+    ).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to Data lakes' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-not-found')
+    await axeIsClean(page)
+  })
+
+  test('empty', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await putDocument(page.request, { slug, key: '_lakes/onboarding', type: 'json', content: {} })
+    await page.goto(`/p/${slug}/lakes/onboarding`)
+    await expect(page.getByText('No copies in this data lake yet')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add copies' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-empty')
+    await axeIsClean(page)
+  })
+
+  test('every row removed, unsaved', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const table = await openLake(page, slug, 'checkout-errors')
+    for (const name of ['done', 'cardDeclined', 'expired', 'retry']) {
+      await table.getByRole('button', { name: `Actions for ${name}` }).click()
+      await page.getByRole('menuitem', { name: 'Remove field' }).click()
+    }
+    // Not the onboarding state: the lake has fields saved, and Save is the
+    // way to empty it.
+    await expect(
+      page.getByText('No fields left. Save to empty this data lake, or add copies.'),
+    ).toBeVisible()
+    await expect(page.getByText('No copies in this data lake yet')).toHaveCount(0)
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-all-removed')
+    await axeIsClean(page)
+  })
+
+  test('populated in uk-UA', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const table = await openLake(page, slug, 'checkout-errors', '?locale=uk-UA')
+    await expect(table.getByRole('columnheader', { name: 'Value (uk-UA)' })).toBeVisible()
+
+    const row = (key: string) =>
+      table.getByRole('row').filter({ has: page.getByRole('link', { name: key, exact: true }) })
+    const done = row('common/done')
+    await expect(done).toContainText('Готово')
+    // The visible pair, and the words that stand in for it.
+    const marks = done.getByRole('list', { name: 'Translations of done' })
+    await expect(marks.getByText('uk-UA ✓', { exact: true })).toBeVisible()
+    await expect(marks.getByRole('listitem', { name: 'uk-UA: published' })).toBeVisible()
+    await expect(marks.getByRole('listitem', { name: 'de-DE: inherited from en-US' })).toBeVisible()
+
+    // And the three other kinds of row: a value inherited from the default
+    // locale, a copy that does not exist, and one with nothing published.
+    const declined = row('errors/card-declined')
+    await expect(declined).toContainText('Card declined')
+    await expect(declined).toContainText('inherited from en-US')
+    const expired = row('errors/expired')
+    await expect(expired).toContainText('Missing')
+    const retry = row('errors/retry')
+    await expect(retry).toContainText('not published')
+
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-populated-uk')
+    await axeIsClean(page)
+  })
+
+  test('an invalid name, unsaved', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const table = await openLake(page, slug, 'checkout-errors')
+    const name = table.getByRole('textbox', { name: 'Field name for common/done' })
+    await name.fill('bad-name')
+    await expect(name).toHaveAttribute('aria-invalid', 'true')
+    await expect(name).toHaveAccessibleDescription(
+      'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
+    )
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveAccessibleDescription('Fix the field names first')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-invalid-name')
+    await axeIsClean(page)
+  })
+
+  test('conflict', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const table = await openLake(page, slug, 'checkout-errors')
+    await table.getByRole('textbox', { name: 'Field name for common/done' }).fill('doneLabel')
+
+    // Somebody else's save, behind the page's back.
+    await putDocument(page.request, {
+      slug,
+      key: '_lakes/checkout-errors',
+      type: 'json',
+      title: 'Checkout errors',
+      content: { done: { $ref: 'common/done' } },
+      message: 'Theirs',
+    })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('This data lake moved on')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-conflict')
+    await axeIsClean(page)
+
+    await page.getByRole('button', { name: 'Compare and resolve' }).click()
+    const comparison = page.getByRole('region', { name: 'Resolve the conflict' })
+    await expect(comparison.getByRole('heading', { name: 'Latest saved' })).toBeVisible()
+    await expect(comparison.getByRole('heading', { name: 'Your edits' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-conflict-compare')
+    await settle(comparison)
+    await axeIsClean(page)
+  })
+
+  test('the history sheet', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await openLake(page, slug, 'checkout-errors')
+    await page.getByRole('button', { name: 'History' }).click()
+    const sheet = page.getByRole('dialog', { name: 'History' })
+    // Two saves: the one that added retry, and the published one under it.
+    await expect(sheet.getByText('Added retry')).toBeVisible()
+    await expect(sheet.getByText('Created', { exact: true })).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'lakes-lake-history')
+    await axeIsClean(page)
+  })
+})
+
+test.describe('adding copies', () => {
+  test('the picker, with two picks named', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await openLake(page, slug, 'checkout-errors')
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    const copies = dialog.getByRole('group', { name: 'Copies' })
+    await copies.getByRole('checkbox', { name: /common\/done/ }).click()
+    await copies.getByRole('checkbox', { name: /errors\/retry/ }).click()
+    // Both are in the lake already, so each name steps past the one it has.
+    await expect(dialog.getByRole('textbox', { name: 'Field name for common/done' })).toHaveValue(
+      'done2',
+    )
+    await expect(dialog.getByRole('textbox', { name: 'Field name for errors/retry' })).toHaveValue(
+      'retry2',
+    )
+    await expect(dialog.getByRole('button', { name: 'Add 2 copies' })).toBeEnabled()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'lakes-add-copies-picked')
+    await axeIsClean(page)
+  })
+
+  test('no match', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await openLake(page, slug, 'checkout-errors')
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    await dialog.getByLabel('Search copies').fill('zzz')
+    await expect(dialog.getByText('No copies match.')).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'lakes-add-copies-no-match')
+    await axeIsClean(page)
+  })
+
+  test('loading', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    const loading = page.getByRole('status', { name: 'Loading copies' })
+    await stall(page, rootListing(slug), { ms: 4000, loading })
+    await openLake(page, slug, 'checkout-errors')
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    await expect(loading).toBeVisible()
+    await shot(page, 'lakes-add-copies-loading')
+  })
+})
+
+test('the publish confirmation, naming the fields delivered empty', async ({ page }) => {
+  const slug = await seedLakeProject(page.request)
+  await openLake(page, slug, 'checkout-errors')
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Publish this data lake?' })
+  await expect(dialog.getByText('2 fields will be delivered empty:')).toBeVisible()
+  await expect(dialog.getByText('expired — errors/expired, no such copy')).toBeVisible()
+  await expect(
+    dialog.getByText('retry — errors/retry, not published in the default locale'),
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
+  await settle(dialog)
+  await expectBoxToFit(page, dialog)
+  await shot(page, 'lakes-publish-confirm')
+  await axeIsClean(page)
+})
+
+test('the delete confirmation for a data lake', async ({ page }) => {
+  const slug = await seedLakeProject(page.request)
+  await openLake(page, slug, 'checkout-errors')
+  await page.getByRole('button', { name: 'Data lake actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete data lake' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete this data lake?' })
+  await expect(dialog.getByText('_lakes/checkout-errors')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Delete data lake' })).toBeEnabled()
+  await settle(dialog)
+  await expectBoxToFit(page, dialog)
+  await shot(page, 'lakes-delete-confirm')
+  await axeIsClean(page)
+})
+
+test.describe('a copy in data lakes', () => {
+  test('the Used by card with its lake', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/content/common/done`)
+    const usedBy = page.getByRole('region', { name: 'Used by' })
+    const inLakes = usedBy.getByRole('region', { name: 'In data lakes' })
+    await expect(inLakes.getByRole('link', { name: 'checkout-errors' })).toBeVisible()
+    await expect(inLakes.getByText('as done', { exact: true })).toBeVisible()
+    await expect(inLakes.getByRole('button', { name: 'Add to data lake' })).toBeEnabled()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-copy-used-by')
+    await axeIsClean(page)
+  })
+
+  test('the Used by card on a copy in no data lake', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await putDocument(page.request, {
+      slug,
+      key: 'common/cancel',
+      type: 'text',
+      title: 'Cancel button',
+      content: 'Cancel',
+    })
+    await page.goto(`/p/${slug}/content/common/cancel`)
+    const usedBy = page.getByRole('region', { name: 'Used by' })
+    await expect(usedBy.getByText('Not in any data lake.')).toBeVisible()
+    await expect(usedBy.getByRole('button', { name: 'Add to data lake' })).toBeEnabled()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-copy-used-by-none')
+    await axeIsClean(page)
+  })
+
+  test('Add to data lake, filled and added', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/content/common/done`)
+    await page
+      .getByRole('region', { name: 'Used by' })
+      .getByRole('button', { name: 'Add to data lake' })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'Add to data lake' })
+    await expect(dialog.getByRole('combobox', { name: 'Data lake' })).toHaveValue('checkout-errors')
+    // Already there as `done`, so the suggestion steps past it and says why.
+    await expect(dialog.getByLabel('Field name')).toHaveValue('done2')
+    await expect(dialog.getByText(/^Already in this data lake as done\./)).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'lakes-add-to-lake-filled')
+    await axeIsClean(page)
+
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      dialog.getByText(
+        'Added to checkout-errors as done2. The data lake has to be published before sites get it.',
+      ),
+    ).toBeVisible()
+    await expect(dialog.getByRole('link', { name: 'Open checkout-errors' })).toBeVisible()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'lakes-add-to-lake-added')
+    await axeIsClean(page)
+  })
+
+  test('the delete refused, naming the lake', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/content/common/done`)
+    // The card has asked who holds this copy, so the row's menu already knows.
+    await expect(
+      page.getByRole('region', { name: 'In data lakes' }).getByRole('link', {
+        name: 'checkout-errors',
+      }),
+    ).toBeVisible()
+    const remove = (await openRowMenu(page, 'done')).getByRole('menuitem', {
+      name: 'Delete (Del)',
+    })
+    await expect(remove).toHaveAttribute('aria-disabled', 'true')
+    await expect(remove).toHaveAttribute('aria-description', 'In 1 data lake')
+    await remove.click({ force: true })
+    const refusal = page.getByRole('dialog')
+    await expect(refusal.getByRole('alert')).toContainText(
+      'This copy is in the data lake checkout-errors. Remove it from that data lake first.',
+    )
+    await settle(refusal)
+    await expectBoxToFit(page, refusal)
+    await shot(page, 'lakes-copy-delete-refused')
     await axeIsClean(page)
   })
 })

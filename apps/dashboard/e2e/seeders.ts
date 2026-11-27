@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import { INDEX_SEGMENT, SCHEMAS_SEGMENT } from '@/lib/key'
-import { publishDocuments, putDocument } from './helpers'
+import { createProject, publishDocuments, putDocument, unique } from './helpers'
 
 /**
  * Binds `landing/` to a schema, for the specs that are about the binding.
@@ -145,4 +145,59 @@ export async function seedComponents(request: APIRequestContext, slug: string): 
   for (const name of ['cta', 'hero', 'page', 'settings']) {
     await publishDocuments(request, slug, [{ key: `${SCHEMAS_SEGMENT}/${name}`, locale: 'en-US' }])
   }
+}
+
+/**
+ * A project with one data lake in every state its screens draw, as the unit
+ * tests' `seedLakeWorld` builds it (`test/msw/state.ts`): three locales, a
+ * copy translated and published in two of them, one published in the default
+ * locale only, one nobody has published, and one the lake names that does not
+ * exist at all.
+ *
+ * `_lakes/checkout-errors` holds all four. It is published while it holds the
+ * first three and then saved once more with `retry` added, so the list reads
+ * Unpublished changes and the publish confirmation has two fields to name as
+ * delivered empty: `expired`, which is no such copy, and `retry`, which has
+ * nothing published in the default locale.
+ *
+ * Its own project every time, because the screens below write: a field
+ * renamed and saved, a lake deleted, a copy added from the other side.
+ */
+export async function seedLakeProject(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, {
+    slug: `lakes-${unique()}`,
+    name: 'Lakes',
+    locales: ['en-US', 'uk-UA', 'de-DE'],
+  })
+  const text = (key: string, locale: string, title: string, content: string) =>
+    putDocument(request, { slug, key, locale, type: 'text', title, content })
+
+  await text('common/done', 'en-US', 'Done button', 'Done')
+  await text('common/done', 'uk-UA', 'Done button', 'Готово')
+  await text('errors/card-declined', 'en-US', 'Card declined', 'Card declined')
+  await text('errors/retry', 'en-US', 'Retry', 'Try again')
+  await publishDocuments(request, slug, [
+    { key: 'common/done', locale: 'en-US' },
+    { key: 'common/done', locale: 'uk-UA' },
+    { key: 'errors/card-declined', locale: 'en-US' },
+  ])
+
+  const lake = (content: Record<string, { $ref: string }>, message?: string) =>
+    putDocument(request, {
+      slug,
+      key: '_lakes/checkout-errors',
+      type: 'json',
+      title: 'Checkout errors',
+      content,
+      message,
+    })
+  const published = {
+    done: { $ref: 'common/done' },
+    cardDeclined: { $ref: 'errors/card-declined' },
+    expired: { $ref: 'errors/expired' },
+  }
+  await lake(published, 'Created')
+  await publishDocuments(request, slug, [{ key: '_lakes/checkout-errors', locale: 'en-US' }])
+  await lake({ ...published, retry: { $ref: 'errors/retry' } }, 'Added retry')
+  return slug
 }

@@ -276,6 +276,38 @@ export async function readDelivery(
   return (await response.json()) as Delivered
 }
 
+/** What `/d/v1/…/lake/:name` answers, in the shape an assertion reads. */
+export interface DeliveredLake {
+  name: string
+  locale: string
+  fields: Record<string, unknown>
+  _meta: {
+    version: number
+    fields: Record<string, { key: string; locale?: string; missing?: true }>
+  }
+}
+
+/**
+ * One published data lake, read the way a website reads it — `readDelivery`'s
+ * address, credentials and expectation, for the lake route.
+ */
+export async function readLake(
+  request: APIRequestContext,
+  key: DeliveryKey,
+  slug: string,
+  name: string,
+  locale?: string,
+  env = 'prod',
+): Promise<DeliveredLake> {
+  const query = locale === undefined ? '' : `?locale=${locale}`
+  const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
+  const response = await request.get(`${API_ORIGIN}/d/v1/${slug}/${env}/lake/${name}${query}`, {
+    headers: { authorization: `Basic ${credentials}` },
+  })
+  expect(response.status(), await detail(`deliver lake ${name}`, response)).toBe(200)
+  return (await response.json()) as DeliveredLake
+}
+
 /** One request a webhook receiver took, as the assertions here read it. */
 export interface ReceivedDelivery {
   event: string
