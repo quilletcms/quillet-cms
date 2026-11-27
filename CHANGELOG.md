@@ -13,6 +13,9 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   `GET /d/v1/:project/:env/lake/:name?locale=` serves it published and resolved into one
   locale. `GET …/lakes/:name/fields` reports each field's state per locale. The generated types
   gain `Lakes`, and `lakes` is a reserved component name; `__proto__` is refused as a field name.
+  The dashboard has a Data lakes section — the list, a lake's page with its fields per locale,
+  Add copies, and a publish notice for fields that will be delivered empty — and every copy
+  has an "In data lakes" group with Add to data lake.
 
 ## [1.3.0] - 2026-11-16
 
