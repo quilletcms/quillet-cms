@@ -163,8 +163,10 @@ describe('SearchIndexService', () => {
   it('writes nothing for an _index or a schema key', async () => {
     await publish('docs/_index', { title: 'Docs' }, { type: 'json' })
     await publish('_schemas/post', { type: 'object' }, { type: 'json' })
+    await publish('_lakes/buttons', { ok: { $ref: 'common/done' } }, { type: 'json' })
     await index.indexDocument(projectId, envId, 'docs/_index', 'en-US')
     await index.indexDocument(projectId, envId, '_schemas/post', 'en-US')
+    await index.indexDocument(projectId, envId, '_lakes/buttons', 'en-US')
     expect(await entries.countDocuments({ projectId })).toBe(0)
   })
 

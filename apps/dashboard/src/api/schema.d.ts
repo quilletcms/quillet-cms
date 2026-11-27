@@ -879,7 +879,7 @@ export interface paths {
         };
         /**
          * How complete each locale of a document is
-         * @description Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale.
+         * @description Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale, and for a data lake (`_lakes/<name>`), which exists only in the default locale.
          */
         get: operations["documents.translations"];
         put?: never;
@@ -979,7 +979,7 @@ export interface paths {
         };
         /**
          * Find unfinished work across an environment
-         * @description One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents and `_schemas/` components never appear: neither is content an editor finishes.
+         * @description One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents, `_schemas/` components and `_lakes/` data lakes never appear: none is content an editor finishes.
          */
         get: operations["documents.workQueue"];
         put?: never;
@@ -1451,7 +1451,7 @@ export interface paths {
         };
         /**
          * List published content under a folder
-         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
+         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
          */
         get: operations["delivery.list"];
         put?: never;

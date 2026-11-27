@@ -9,6 +9,7 @@ import { defaultLocaleBodies, hasLiveBase, mergedBody, type LocaleBases } from '
 import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import { NO_SUCH_DOCUMENT, parseRequestKey, resolveLocale } from './inputs'
+import { isLakeKey } from './lake-key'
 import { NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument, type TranslationReview } from './schemas/document.schema'
@@ -114,6 +115,9 @@ export class TranslationsService {
    */
   async translations(ctx: ContentContext, key: string): Promise<TranslationsView> {
     const parsed = parseRequestKey(key, COULD_NOT_LIST_TRANSLATIONS)
+    // A data lake exists only in the default locale: it has no translations to
+    // measure, so asking for them is asking about a document that is not there.
+    if (isLakeKey(parsed.key)) throw new NotFoundException(NO_SUCH_DOCUMENT)
     const keys = [parsed.key]
 
     const rows = await this.rowsFor(ctx, keys)
@@ -374,6 +378,8 @@ export class TranslationsService {
     input: ReviewInput,
   ): Promise<TranslationsView> {
     const parsed = parseRequestKey(key, COULD_NOT_REVIEW)
+    // No translation of a lake can exist to review: see `translations`.
+    if (isLakeKey(parsed.key)) throw new NotFoundException(NO_SUCH_DOCUMENT)
     const defaultLocale = ctx.project.defaultLocale
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_REVIEW)
     if (wanted === defaultLocale) {

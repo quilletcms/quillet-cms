@@ -5,6 +5,7 @@ import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import type { ContentContext } from './context'
 import { decodeCursor, encodeCursor, parsePrefix, resolveLocale } from './inputs'
 import { ABOVE_EVERY_KEY, INDEX_KEY } from './key.util'
+import { LAKES_PREFIX } from './lake-key'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { TranslationsService, type TranslationRow } from './translations.service'
 import type { TranslationStatus, WorkQueueItem, WorkQueuePage, WorkQueueView } from './views'
@@ -39,6 +40,13 @@ export type WorkQueueQuery = {
 
 /** Content definitions are not content: a component has no translations to finish. */
 const SCHEMA_DOCUMENT = new RegExp(`^${SCHEMAS_PREFIX}`)
+
+/**
+ * Nor is a data lake: it exists only in the default locale, so every other
+ * locale would read as missing for ever, and the copies it points at are
+ * already work items of their own.
+ */
+const LAKE_DOCUMENT = new RegExp(`^${LAKES_PREFIX}`)
 
 /**
  * Unfinished work, found by scanning keys in order and asking each one the
@@ -165,12 +173,14 @@ export class WorkQueueService {
         projectId: ctx.project._id,
         envId: ctx.environment._id,
         deletedAt: null,
-        // Folder metadata is not content, and neither is a component: an
-        // `_index` holds settings and a `_schemas/` document is the definition
-        // the content is measured against. Neither is work an editor finishes.
+        // Folder metadata is not content, and neither is a component or a
+        // lake: an `_index` holds settings, a `_schemas/` document is the
+        // definition the content is measured against and a `_lakes/` document
+        // points at copies. None is work an editor finishes.
         key: { $not: INDEX_KEY },
       },
       { key: { $not: SCHEMA_DOCUMENT } },
+      { key: { $not: LAKE_DOCUMENT } },
     ]
     if (prefix !== '') {
       conditions.push({ key: { $gte: prefix, $lt: prefix + ABOVE_EVERY_KEY } })

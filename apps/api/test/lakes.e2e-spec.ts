@@ -9,12 +9,17 @@ import {
   TOO_MANY_LAKE_FIELDS,
   lakeCannotHold,
 } from '../src/documents/lake-rules'
+import request from 'supertest'
 import { RESERVED_REFERENCE } from '../src/schemas/references'
 import {
+  basicAuth,
+  createKey,
   createProject,
+  delivery,
   docs,
   registerAndLogin,
   sync,
+  type DeliveryClient,
   type DocumentsClient,
   type PutDocumentBody,
   type SyncClient,
@@ -163,6 +168,96 @@ describe('data lakes, end to end', () => {
     it('answers 404 for the folder’s own _index, in every locale', async () => {
       await api.get('_lakes/_index', 'en-US').expect(404)
       await api.get('_lakes/_index', 'uk-UA').expect(404)
+    })
+  })
+
+  describe('where a lake is not', () => {
+    /** The design's lake: one copy translated, one in English only, one never written. */
+    const CHECKOUT_ERRORS = {
+      done: { $ref: 'common/done' },
+      cardDeclined: { $ref: 'errors/card-declined' },
+      expired: { $ref: 'errors/expired' },
+    }
+
+    type Fixture = { cookie: string[]; slug: string; api: DocumentsClient }
+
+    /** A project holding only `common/done`, in both locales, and the lake. */
+    async function fixture(): Promise<Fixture> {
+      const { cookie } = await registerAndLogin(app)
+      const project = await createProject(app, cookie, {
+        defaultLocale: 'en-US',
+        locales: ['en-US', 'uk-UA'],
+      })
+      const api = docs(app, cookie, project.slug, 'prod')
+      await api.put('common/done', 'en-US', { type: 'text', content: 'Done' }).expect(200)
+      await api.put('common/done', 'uk-UA', { type: 'text', content: 'Готово' }).expect(200)
+      await api
+        .put('_lakes/checkout-errors', 'en-US', { type: 'json', content: CHECKOUT_ERRORS })
+        .expect(200)
+      return { cookie, slug: project.slug, api }
+    }
+
+    let it_: Fixture
+    let published: DeliveryClient
+
+    beforeAll(async () => {
+      it_ = await fixture()
+      await it_.api
+        .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
+        .expect(200)
+      await it_.api
+        .publish([
+          { key: 'common/done', locale: 'en-US' },
+          { key: 'common/done', locale: 'uk-UA' },
+          { key: 'errors/card-declined', locale: 'en-US' },
+          { key: '_lakes/checkout-errors', locale: 'en-US' },
+        ])
+        .expect(200)
+      const key = await createKey(app, it_.cookie, it_.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      published = delivery(app, it_.slug, 'prod', basicAuth(key.keyId, key.secret))
+    })
+
+    const workQueue = (view: string) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/projects/${it_.slug}/envs/prod/work-queue?view=${view}`)
+        .set('Cookie', it_.cookie)
+    const translations = (key: string) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/projects/${it_.slug}/envs/prod/translations/${key}`)
+        .set('Cookie', it_.cookie)
+
+    it('is never served as content, and never listed', async () => {
+      await published.content('_lakes/checkout-errors').expect(404)
+      const all = await published.list({ depth: 10 }).expect(200)
+      expect(JSON.stringify(all.body)).not.toContain('_lakes')
+      const under = await published.list({ prefix: '_lakes/' }).expect(200)
+      expect(under.body.items).toEqual([])
+    })
+
+    it('is not unfinished work, and has no translations', async () => {
+      const queue = await workQueue('missing').expect(200)
+      expect(queue.body.items.map((i: { key: string }) => i.key)).not.toContain(
+        '_lakes/checkout-errors',
+      )
+      await translations('_lakes/checkout-errors').expect(404)
+    })
+
+    it('refuses to move the default locale while a lake exists, naming it', async () => {
+      // Its own project, so the lake is the only binding there is to move.
+      const fresh = await fixture()
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/projects/${fresh.slug}`)
+        .set('Cookie', fresh.cookie)
+        .send({ defaultLocale: 'uk-UA' })
+        .expect(409)
+      expect(res.body.error).toBe('in_use')
+      expect(res.body.usedBy).toContainEqual(
+        expect.objectContaining({ key: '_lakes/checkout-errors' }),
+      )
     })
   })
 })

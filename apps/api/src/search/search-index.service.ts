@@ -8,6 +8,7 @@ import {
   type EffectiveFolderSettings,
 } from '../documents/folders.service'
 import { ABOVE_EVERY_KEY, INDEX_KEY, ancestorFolders, isValidKey } from '../documents/key.util'
+import { isLakeKey } from '../documents/lake-key'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -50,14 +51,15 @@ const oid = (id: string | Types.ObjectId): Types.ObjectId => new Types.ObjectId(
  * Whether a key may ever have an entry (spec §5.2, step 1).
  *
  * An `_index` is a folder's settings and `parseDeliveryKey` already refuses to
- * serve one; a `_schemas/…` document is a rule rather than content. Neither is
- * filtered downstream — they simply never enter, which is the property §11
+ * serve one; a `_schemas/…` document is a rule rather than content, and a
+ * `_lakes/…` document is a map of references to copies that are indexed in
+ * their own right. None is filtered downstream — they simply never enter, which is the property §11
  * states as "the index carries no policy". A key the grammar rejects is
  * skipped rather than thrown on: these come straight out of the database, and
  * one unusable row must not stop a rebuild.
  */
 function isIndexable(key: string): boolean {
-  return isValidKey(key) && !INDEX_KEY.test(key) && !isSchemaKey(key)
+  return isValidKey(key) && !INDEX_KEY.test(key) && !isSchemaKey(key) && !isLakeKey(key)
 }
 
 /** Mongo's "a unique index rejected this write" code. */

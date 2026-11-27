@@ -9,6 +9,7 @@ import {
   resolveLocale,
 } from '../documents/inputs'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
+import { isLakeKey } from '../documents/lake-key'
 import { DEFAULT_REF_DEPTH, MAX_REF_DEPTH } from '../documents/resolved'
 import { isSchemaKey } from '../schemas/schema-key'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
@@ -373,10 +374,13 @@ function assertOneOrTheOther(preview: string | null, at: Date | null, message: s
 export function parseDeliveryKey(raw: string): string {
   try {
     const parsed = parseKey(raw)
-    // Both reserved: a folder's settings and the environment's schemas are the
-    // management API's business, and a delivery client asking for either is
-    // told the same thing as one asking for a key that does not exist.
-    if (parsed.isIndex || isSchemaKey(parsed.key)) throw new NotFoundException(NOT_FOUND)
+    // All reserved: a folder's settings, the environment's schemas and its data
+    // lakes are not content (a lake is a map of references, served by its own
+    // route), and a delivery client asking for any of them is told the same
+    // thing as one asking for a key that does not exist.
+    if (parsed.isIndex || isSchemaKey(parsed.key) || isLakeKey(parsed.key)) {
+      throw new NotFoundException(NOT_FOUND)
+    }
     return parsed.key
   } catch (err) {
     if (err instanceof InvalidKeyError) throw new NotFoundException(NOT_FOUND)

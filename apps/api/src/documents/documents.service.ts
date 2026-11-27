@@ -1257,7 +1257,7 @@ export class DocumentsService {
     singletons: ReadonlySet<string>,
   ): void {
     if (!parsed.isIndex || input.type !== 'json') return
-    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is inert
     // (`folderDefaultsApplyTo`), so there is nothing here to contradict — and
     // refusing it would freeze that `_index` over a value nothing reads, which
     // is the state the flag-on refusal beside this one exists to prevent.
@@ -1417,7 +1417,7 @@ export class DocumentsService {
   ): Promise<void> {
     if (input.type !== 'json' || locale !== ctx.project.defaultLocale) return
     const folder = indexFolderOf(parsed.key)
-    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is inert
     // (`folderDefaultsApplyTo`), so such an `_index` binds nothing.
     if (folder === null || !folderDefaultsApplyTo(parsed.key)) return
     // What the folder will say once this write lands. Present is not a removal,
@@ -2232,8 +2232,8 @@ export class DocumentsService {
     for (const target of targets) {
       if (target.locale !== ctx.project.defaultLocale) continue
       const folder = indexFolderOf(target.key)
-      // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
-      // (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
+      // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is
+      // inert (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
       // is nothing here to refuse.
       if (folder === null || !folderDefaultsApplyTo(target.key)) continue
       const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {

@@ -259,7 +259,7 @@ export class DeliveryController {
       'nothing to say. Bodies are deliberately absent. ' +
       'The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` ' +
       'is the one instance of the component `<name>` and reports it as its `schema`, ' +
-      'which is how a site reads its settings — while `_schemas/` never appears. ' +
+      'which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. ' +
       '`preview=<token>` answers the **drafts**: every document under the prefix that ' +
       'has a current version, `publishedAt: null` for those never published, and the ' +
       'folders drawn from the current `_index` documents. A listing is not one ' +
