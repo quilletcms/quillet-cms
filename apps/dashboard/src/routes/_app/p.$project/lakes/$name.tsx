@@ -58,7 +58,12 @@ function LakeRoute() {
   ])
 
   if (doc.isPending) return <LoadingState label={copy.lakes.loadingLake} />
-  if (doc.isError) {
+  // Only a read that never answered is a page to replace. A refetch that
+  // fails after a Save or a Publish leaves the lake it last read on screen —
+  // and the draft over it, which an error state in its place would throw
+  // away — since with `retry: false` that failure is otherwise this branch.
+  const data = doc.data
+  if (data === undefined) {
     if (isApiError(doc.error) && doc.error.status === 404) {
       return (
         <EmptyState
@@ -89,7 +94,7 @@ function LakeRoute() {
       <VersionMode
         slug={project.slug}
         env={env.key}
-        doc={doc.data}
+        doc={data}
         version={version}
         refetch={doc.refetch}
       />
@@ -106,7 +111,7 @@ function LakeRoute() {
       urlEnv={urlEnv}
       name={name}
       locale={locale}
-      doc={doc.data}
+      doc={data}
       refetch={doc.refetch}
     />
   )

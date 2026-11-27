@@ -116,6 +116,32 @@ describe('saving a data lake', () => {
     expect(screen.queryByText(copy.lakes.saved)).toBeNull()
   })
 
+  it('stays on screen, edits and all, when the read after a save fails', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+    let failed = 0
+    server.use(
+      http.get(ONE, ({ request }) => {
+        if (!new URL(request.url).pathname.endsWith('/_lakes/checkout-errors')) return undefined
+        failed += 1
+        return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+      }),
+    )
+
+    await retype('errors/card-declined', 'declined')
+    await userEvent.click(saveButton())
+    // The page's own refetch, after the save landed, is the read that fails.
+    await waitFor(() => expect(failed).toBeGreaterThan(0))
+    await retype('common/done', 'finished')
+
+    expect(screen.queryByText(BROKE)).toBeNull()
+    expect(await table()).toBeInTheDocument()
+    expect(input('errors/card-declined')).toHaveValue('declined')
+    expect(input('common/done')).toHaveValue('finished')
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
+  })
+
   it('puts a 422 about one field under that field', async () => {
     seedLakeWorld()
     server.use(
