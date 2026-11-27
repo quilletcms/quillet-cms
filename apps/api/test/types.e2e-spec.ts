@@ -1,5 +1,8 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import {
   basicAuth,
   createKey,
@@ -87,6 +90,7 @@ type Fixture = {
   api: DocumentsClient
   cookie: string[]
   slug: string
+  projectId: string
   /** A CLI key that may read content, and a delivery key that may not ask. */
   cli: string
   delivery: string
@@ -121,6 +125,7 @@ describe('the types endpoint', () => {
       api: docs(app, cookie, project.slug, 'prod'),
       cookie,
       slug: project.slug,
+      projectId: project.id,
       cli: basicAuth(cli.keyId, cli.secret),
       delivery: basicAuth(delivery.keyId, delivery.secret),
     }
@@ -319,6 +324,74 @@ describe('the types endpoint', () => {
     const created = await types(it).set('If-None-Match', published.headers.etag).expect(200)
     expect(created.headers.etag).not.toBe(published.headers.etag)
     expect(created.text).toContain('    expired: string | null\n')
+  })
+
+  it('moves the tag when a field’s copy changes type, and when it is bound to another component', async () => {
+    const it = await withLakes()
+    const before = await types(it).expect(200)
+    expect(before.text).toContain('    done: string | null\n')
+
+    // No route changes a document's type — the save refuses it and a deleted
+    // row keeps its own — so it is changed past them, as a restore could.
+    await app
+      .get<Model<DocumentDocument>>(getModelToken(Document.name))
+      .updateMany(
+        { projectId: new Types.ObjectId(it.projectId), key: 'common/done' },
+        { type: 'json' },
+      )
+    const retyped = await types(it).set('If-None-Match', before.headers.etag).expect(200)
+    expect(retyped.headers.etag).not.toBe(before.headers.etag)
+    expect(retyped.text).toContain('    done: unknown | null\n')
+
+    await it.api
+      .put('copy/hero', 'en-US', {
+        type: 'json',
+        content: { label: 'Go', href: '/go' },
+        schema: 'cta',
+      })
+      .expect(200)
+    const rebound = await types(it).set('If-None-Match', retyped.headers.etag).expect(200)
+    expect(rebound.headers.etag).not.toBe(retyped.headers.etag)
+    expect(rebound.text).toContain("    hero: Schemas['cta'] | null\n")
+  })
+
+  it('types a json copy bound to a component the file does not declare as unknown', async () => {
+    const it = await withLakes()
+    // Saved, never published: in the drafts' file, and not in the published one.
+    await it.api.put('_schemas/badge', 'en-US', { type: 'json', content: CTA }).expect(200)
+    await it.api
+      .put('copy/badge', 'en-US', {
+        type: 'json',
+        content: { label: 'New', href: '/new' },
+        schema: 'badge',
+      })
+      .expect(200)
+    await it.api
+      .put('_lakes/badges', 'en-US', { type: 'json', content: { badge: { $ref: 'copy/badge' } } })
+      .expect(200)
+    await it.api.publish([{ key: '_lakes/badges', locale: 'en-US' }]).expect(200)
+
+    const live = await types(it).expect(200)
+    expect(live.text).not.toContain('export interface Badge {')
+    expect(live.text).toContain('  badges: {\n    badge: unknown | null\n  }')
+
+    const draft = await types(it, true).expect(200)
+    expect(draft.text).toContain("  badges: {\n    badge: Schemas['badge'] | null\n  }")
+  })
+
+  it('types a lake from its draft head with ?draft=1, and from what is published without', async () => {
+    const it = await withLakes()
+    await it.api
+      .put('_lakes/checkout-errors', 'en-US', {
+        type: 'json',
+        content: { ...CHECKOUT_ERRORS, fresh: { $ref: 'common/done' } },
+      })
+      .expect(200)
+
+    const live = await types(it).expect(200)
+    expect(live.text).not.toContain('fresh')
+    const draft = await types(it, true).expect(200)
+    expect(draft.text).toContain('    fresh: string | null\n')
   })
 
   it('lets a CLI key read the types, and no delivery key or stranger at all', async () => {
