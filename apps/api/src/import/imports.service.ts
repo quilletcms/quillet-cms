@@ -40,7 +40,7 @@ import {
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
-import { collectReferences } from '../schemas/references'
+import { collectReferences, RESERVED_REFERENCE } from '../schemas/references'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import {
   AssetConflictException,
@@ -636,6 +636,9 @@ export class ImportsService {
    * rollback that resolved to nothing would be a restore that quietly lost the
    * thing it was for.
    *
+   * A reference to a data lake is refused with the write path's own sentence:
+   * a lake is not a copy a document may hold (design §5.2).
+   *
    * Schema documents are skipped, exactly as a save skips them: a `$ref` in one
    * is JSON Schema's own composition keyword and names a component, and a
    * `$asset` in one is refused on save so no archive can carry one.
@@ -660,10 +663,18 @@ export class ImportsService {
             fields[`${at}.versions.${version.number}.${pointer.path}`] ??= danglingAsset(pointer.id)
           }
           for (const reference of collectReferences(body)) {
+            const field = `${at}.versions.${version.number}.${reference.path}`
+            // Before the dangling check, because an archive that carries the
+            // lake makes the reference resolve: the write path refuses it
+            // outright (`refusedReference`), and a restore must not be the way
+            // past that. A lake's own fields were held to the lake rules by
+            // `checkLakes`.
+            if (isLakeKey(reference.key) && !isLakeKey(key)) {
+              fields[field] ??= RESERVED_REFERENCE
+              continue
+            }
             if (keys.has(reference.key)) continue
-            fields[`${at}.versions.${version.number}.${reference.path}`] ??= danglingRef(
-              reference.key,
-            )
+            fields[field] ??= danglingRef(reference.key)
           }
         }
       }

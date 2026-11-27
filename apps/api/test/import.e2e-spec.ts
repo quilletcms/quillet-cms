@@ -29,6 +29,7 @@ import {
 } from '../src/import/schemas/import.schema'
 import { contentHash } from '../src/documents/content-hash'
 import { BAD_FIELD_NAME } from '../src/documents/lake-rules'
+import { RESERVED_REFERENCE } from '../src/schemas/references'
 import { backup, documentPath, stageBody, type Archive } from './helpers/archive'
 import {
   assets,
@@ -598,6 +599,46 @@ describe('importing a project archive', () => {
           'A data lake exists only in the default locale.',
         ],
       ])
+    })
+
+    /**
+     * The write path refuses `{ "$ref": "_lakes/…" }` in an ordinary document,
+     * and an archive carrying the lake beside it is no dangling reference:
+     * without its own check, staging would restore a slot delivery answers
+     * `null` for and a lake nobody could delete.
+     */
+    it('refuses a document that references a data lake, as a save would', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      type Entry = {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      const withBody = (key: string, one: unknown): Entry => {
+        const entry = structuredClone(spring) as Entry
+        entry.document.key = key
+        entry.published = 1
+        entry.versions = [
+          { ...entry.versions[0], number: 1, body: one, contentHash: contentHash(one) },
+        ]
+        return entry
+      }
+      prod.push(withBody('_lakes/promo', { ok: { $ref: 'landing/spring' } }))
+      prod.push(withBody('landing/pointer', { slot: { $ref: '_lakes/promo' } }))
+
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields).toEqual({
+        'documents.prod.landing/pointer.en-US.versions.1.slot': RESERVED_REFERENCE,
+      })
     })
 
     it('refuses a published pointer at a version the archive does not carry', async () => {
