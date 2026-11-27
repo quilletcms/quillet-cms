@@ -41,11 +41,12 @@ export class LakesController {
       'each with the copy it points at in every project locale. The states describe what ' +
       'delivery would serve. `published`: the locale has its own published version of the ' +
       'copy. `draft`: the locale has a row with no published version, so delivery falls ' +
-      'back to the default locale or answers null. `inherited`: the locale has no row, and ' +
-      'delivery answers the default locale’s published version. `missing`: nothing is ' +
-      'published in the locale or the default one, and delivery answers null. `preview` is ' +
-      'the string delivery would serve there, trimmed and cut to 120 characters; it is ' +
-      'absent for a json copy and for `missing`. A copy with no live row in any locale, ' +
+      'back to the default locale or, when that has nothing published either, answers ' +
+      'null. `inherited`: the locale has no row, and delivery answers the default locale’s ' +
+      'published version. `missing`: the locale has no row and the default locale has ' +
+      'nothing published, so delivery answers null. `preview` is the string delivery would ' +
+      'serve there, trimmed and cut to 120 characters; it is absent for a json copy and ' +
+      'wherever delivery would answer null. A copy with no live row in any locale, ' +
       'or a key a lake cannot hold, is `exists: false` with no locales. Answered from a ' +
       'fixed number of queries however many fields the lake has. 404 when the lake has no ' +
       'document; 422 on `name` for a name no lake could have.',
