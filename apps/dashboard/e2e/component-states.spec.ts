@@ -2719,6 +2719,10 @@ test.describe('adding copies', () => {
     await openLake(page, slug, 'checkout-errors')
     await page.getByRole('button', { name: 'Add copies' }).click()
     await expect(loading).toBeVisible()
+    // Measured as the other dialog states are: it is drawn over the page.
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
     await shot(page, 'lakes-add-copies-loading')
   })
 })

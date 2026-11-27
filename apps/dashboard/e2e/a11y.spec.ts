@@ -638,13 +638,6 @@ test.describe('signed in', () => {
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
   })
 
-  /**
-   * The way past the header, the section tabs and the left panel (spec §9.4). The link is invisible until it has
-   * focus, so a static audit never sees it; what has to hold is that it is the
-   * first thing Tab reaches, that it can be read once it is there, that it
-   * appears over the page rather than pushing the header down, and that
-   * pressing it puts a keyboard user in the content.
-   */
   // --- Data lakes -----------------------------------------------------------
   //
   // Each on a project of its own (`seedLakeProject`), because the worker's seed
@@ -737,6 +730,13 @@ test.describe('signed in', () => {
     )
   })
 
+  /**
+   * The way past the header, the section tabs and the left panel (spec §9.4). The link is invisible until it has
+   * focus, so a static audit never sees it; what has to hold is that it is the
+   * first thing Tab reaches, that it can be read once it is there, that it
+   * appears over the page rather than pushing the header down, and that
+   * pressing it puts a keyboard user in the content.
+   */
   test('the first Tab is a skip link, and it lands in the content', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()

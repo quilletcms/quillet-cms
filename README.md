@@ -2396,11 +2396,14 @@ already have on :3000 or :5173 is used as it is, with whatever environment it
 was started with. Stop those first if you want the isolated database.
 
 `E2E_API_PORT` moves the API the suite starts off :3000 — for a machine where
-3000 is already taken (`E2E_API_PORT=3100 npm run e2e -w apps/dashboard`); the
-specs' own delivery reads and Vite's proxy follow it. That API is not meant to
-be reachable from anywhere but this machine: its session secret is filler and
-its rate limits are raised, so never run the suite on a port something forwards
-to the outside.
+3000 is already taken (`E2E_API_PORT=3100 npm run e2e -w apps/dashboard`). When
+it is set, the suite gives the API that `PORT` and an `ASSET_PUBLIC_URL` on the
+same origin, and Vite a `VITE_API_ORIGIN` pointing at it, over anything in the
+shell or the root `.env`; the specs' own delivery reads follow it too. When it
+is unset, none of the three is passed and the servers start with whatever the
+shell and `.env` say, as before. That API is not meant to be reachable from
+anywhere but this machine: its session secret is filler and its rate limits are
+raised, so never run the suite on a port something forwards to the outside.
 
 The worker's shared seed — two projects, an owner and an editor — is read-only
 and binds no folder to a component. A spec that needs the form view, a
