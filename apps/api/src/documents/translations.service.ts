@@ -160,11 +160,22 @@ export class TranslationsService {
 
   /** Both pointers of every row in one `$in`, numbers and bodies together. */
   async versionsFor(rows: readonly TranslationRow[]): Promise<Versions> {
-    const ids = rows.flatMap((row) =>
-      [row.currentVersionId, row.publishedVersionId].filter(
-        (id): id is Types.ObjectId => id !== null && id !== undefined,
-      ),
-    )
+    return this.versionsById(rows.flatMap((row) => [row.currentVersionId, row.publishedVersionId]))
+  }
+
+  /**
+   * Only the published pointer of every row, in one `$in` — for a reader that
+   * shows what is live and nothing else, so a draft body it would never look at
+   * is not loaded with it. No query at all when no row has one.
+   */
+  async publishedVersionsFor(rows: readonly TranslationRow[]): Promise<Versions> {
+    return this.versionsById(rows.map((row) => row.publishedVersionId))
+  }
+
+  private async versionsById(
+    pointers: readonly (Types.ObjectId | null | undefined)[],
+  ): Promise<Versions> {
+    const ids = pointers.filter((id): id is Types.ObjectId => id !== null && id !== undefined)
     const versions = ids.length
       ? await this.versions
           .find({ _id: { $in: ids } })

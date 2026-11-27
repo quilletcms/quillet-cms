@@ -437,6 +437,36 @@ describe('data lakes, end to end', () => {
       expect(wide).toBe(narrow)
     })
 
+    // A json copy has no preview, so its versions are never read: the one
+    // query a lake of published text copies spends on their bodies is the
+    // query a lake of published json copies does not make.
+    it('reads no version of a json copy, which it never previews', async () => {
+      const text = ['bodies/t0', 'bodies/t1']
+      const json = ['bodies/j0', 'bodies/j1']
+      await sync(app, cookie, slug, 'prod')
+        .bulk({
+          documents: [
+            ...text.map((key) => ({ key, type: 'text', content: key })),
+            ...json.map((key) => ({ key, type: 'json', content: { key } })),
+          ],
+        })
+        .expect(200)
+      await api.publish([...text, ...json].map((key) => ({ key, locale: 'en-US' }))).expect(200)
+      const lakeOver = (some: string[]) =>
+        Object.fromEntries(some.map((key, i) => [`f${i}`, { $ref: key }]))
+      await api
+        .put('_lakes/of-text', 'en-US', { type: 'json', content: lakeOver(text) })
+        .expect(200)
+      await api
+        .put('_lakes/of-json', 'en-US', { type: 'json', content: lakeOver(json) })
+        .expect(200)
+
+      await api.lakeFields('of-text').expect(200)
+      const ofText = await countQueries(app, () => api.lakeFields('of-text').expect(200))
+      const ofJson = await countQueries(app, () => api.lakeFields('of-json').expect(200))
+      expect(ofJson).toBe(ofText - 1)
+    })
+
     it('is readable by a viewer and a cli key, and by no delivery key', async () => {
       const viewer = await registerAndLogin(app)
       await request(app.getHttpServer())

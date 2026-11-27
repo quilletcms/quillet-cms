@@ -24,11 +24,11 @@ export const COULD_NOT_READ_LAKE = 'Could not read the data lake.'
  *
  * The lake is the draft head because that is what the editor is looking at;
  * each locale's state and preview are published-side, because what the page
- * has to say is what a site reading the lake would get. A fixed four queries
+ * has to say is what a site reading the lake would get. At most four queries
  * whatever the field count — the lake's row, its two versions, every copy's
- * rows, and their versions — through the same batched readers the
- * translations view uses, so a lake of a thousand fields is not a thousand
- * reads.
+ * rows, and the published versions of the ones it previews — through the
+ * same batched readers the translations view uses, so a lake of a thousand
+ * fields is not a thousand reads.
  */
 @Injectable()
 export class LakesService {
@@ -152,7 +152,13 @@ export class LakesService {
       ctx,
       entries.filter((entry) => entry.usable).map((entry) => entry.key),
     )
-    const versions = await this.translations.versionsFor(rows)
+    // Only what a preview is cut from: the published side of a text or md
+    // copy. A json copy is never previewed and a draft is never shown, and a
+    // lake of a thousand large json copies would otherwise load every one of
+    // them twice for nothing. The states are decided from the rows alone.
+    const versions = await this.translations.publishedVersionsFor(
+      rows.filter((row) => row.type === 'text' || row.type === 'md'),
+    )
 
     const byKey = new Map<string, Map<string, TranslationRow>>()
     for (const row of rows) {
