@@ -2758,6 +2758,34 @@ test('the delete confirmation for a data lake', async ({ page }) => {
   await axeIsClean(page)
 })
 
+test('the edit-title dialog for a data lake', async ({ page }) => {
+  const slug = await seedLakeProject(page.request)
+  await openLake(page, slug, 'checkout-errors')
+  await page.getByRole('button', { name: 'Data lake actions' }).click()
+  await page.getByRole('menuitem', { name: 'Edit title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit title' })
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Checkout errors')
+  await expect(dialog.getByRole('button', { name: 'Save title' })).toBeEnabled()
+  await settle(dialog)
+  await expectBoxToFit(page, dialog)
+  await shot(page, 'lakes-edit-title')
+  await axeIsClean(page)
+})
+
+test('the data lake actions menu with Edit title held back by a field edit', async ({ page }) => {
+  const slug = await seedLakeProject(page.request)
+  const table = await openLake(page, slug, 'checkout-errors')
+  await table.getByRole('textbox', { name: 'Field name for common/done' }).fill('finished')
+  await page.getByRole('button', { name: 'Data lake actions' }).click()
+  const menu = page.getByRole('menu')
+  const item = menu.getByRole('menuitem', { name: 'Edit title' })
+  await expect(item).toHaveAttribute('aria-disabled', 'true')
+  await expect(menu.getByText('Save or discard your field changes first.')).toBeVisible()
+  await settle(menu)
+  await shot(page, 'lakes-actions-title-held')
+  await axeIsClean(page)
+})
+
 test.describe('a copy in data lakes', () => {
   test('the Used by card with its lake', async ({ page }) => {
     const slug = await seedLakeProject(page.request)

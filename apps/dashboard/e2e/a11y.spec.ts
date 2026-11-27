@@ -689,6 +689,18 @@ test.describe('signed in', () => {
     await expectNoViolations(page)
   })
 
+  test('the data lake edit-title dialog has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await page.goto(`/p/${slug}/lakes/checkout-errors`)
+    await expect(page.getByRole('table', { name: 'Fields' })).toBeVisible()
+    await page.getByRole('button', { name: 'Data lake actions' }).click()
+    await page.getByRole('menuitem', { name: 'Edit title' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit title' })
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Checkout errors')
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
   test('the data lake publish confirmation has no WCAG A/AA violations', async ({ page }) => {
     const slug = await seedLakeProject(page.request)
     await page.goto(`/p/${slug}/lakes/checkout-errors`)
