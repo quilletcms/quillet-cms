@@ -7,6 +7,13 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Added
+
+- **Data lakes.** A document under `_lakes/<name>` maps field names to copies.
+  `GET /d/v1/:project/:env/lake/:name?locale=` serves it published and resolved into one
+  locale. `GET …/lakes/:name/fields` reports each field's state per locale. The generated types
+  gain `Lakes`, and `lakes` is a reserved component name; `__proto__` is refused as a field name.
+
 ## [1.3.0] - 2026-11-16
 
 An MCP server inside Quillet with OAuth sign-in, and a dashboard whose side columns close, whose
