@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { fx, type ReferencesView } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const REFERENCES = '/api/v1/projects/:project/envs/:env/references/*'
@@ -55,22 +55,23 @@ describe('the Used by panel', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent('Broke.')
     broken = false
     await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }))
-    // Answered at last, and the answer is "nothing": the card goes.
-    await waitFor(() => expect(panel).not.toBeInTheDocument())
+    // Answered at last, and the answer is "nothing" — which a copy's card
+    // says rather than going, because Add to data lake lives in it.
+    expect(await within(panel).findByText('Not in any data lake.')).toBeInTheDocument()
+    expect(within(panel).queryByRole('alert')).toBeNull()
   })
 
-  // A card only when the document is referenced (spec §5.3): "not referenced"
-  // on every instance in the project is a card most of them carry for nothing.
-  it('draws nothing once it knows nothing points at the document', async () => {
-    // Not `openHero`: the tree may have asked the same question first, and
-    // then there is never a card to find.
-    await renderRoute('/p/acme/content/landing/hero')
-    await screen.findByRole('complementary', { name: 'About this document' })
-    await waitFor(() =>
-      expect(screen.queryByRole('status', { name: 'Loading references' })).toBeNull(),
-    )
-    expect(screen.queryByRole('region', { name: 'Used by' })).toBeNull()
-    expect(screen.queryByText('Not referenced.')).toBeNull()
+  // A copy always gets the card, referenced or not (design §16 item 11):
+  // "Add to data lake" lives in it, so a copy nothing points at yet is exactly
+  // the one somebody is about to put in a lake.
+  it('for a copy nothing points at, shows only In data lakes, empty, with Add to data lake', async () => {
+    const { panel } = await openHero()
+
+    const lakes = await within(panel).findByRole('region', { name: 'In data lakes' })
+    expect(within(lakes).getByText('Not in any data lake.')).toBeInTheDocument()
+    expect(within(lakes).getByRole('button', { name: 'Add to data lake' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('region', { name: 'In documents' })).toBeNull()
+    expect(within(panel).queryByText('In documents')).toBeNull()
   })
 
   it('lists one row per place, grouped by the document it is in', async () => {
@@ -108,9 +109,69 @@ describe('the Used by panel', () => {
     expect(within(panel).getByText('and 13 more places')).toBeInTheDocument()
   })
 
+  it('lists each lake holding the copy with its field name, linking to the lake', async () => {
+    seedLakeWorld()
+    await renderRoute('/p/acme/content/common/done')
+    const panel = await screen.findByRole('region', { name: 'Used by' })
+    const lakes = await within(panel).findByRole('region', { name: 'In data lakes' })
+
+    const checkout = await within(lakes).findByRole('link', { name: 'checkout-errors' })
+    const buttons = within(lakes).getByRole('link', { name: 'common-buttons' })
+    expect(checkout).toHaveAttribute('href', '/p/acme/lakes/checkout-errors')
+    expect(buttons).toHaveAttribute('href', '/p/acme/lakes/common-buttons')
+    for (const link of [checkout, buttons]) {
+      expect(within(link.closest('li') as HTMLElement).getByText('as done')).toBeInTheDocument()
+    }
+    expect(within(lakes).queryByText('Not in any data lake.')).toBeNull()
+    // A lake is not a document to go and edit, so it is not listed as one.
+    expect(within(panel).queryByRole('region', { name: 'In documents' })).toBeNull()
+  })
+
+  it('lists the documents under In documents, apart from the lakes', async () => {
+    seedLakeWorld()
+    state.documents.set(
+      documentId('pages/checkout', 'en-US'),
+      fx.documentView({
+        key: 'pages/checkout',
+        title: null,
+        content: { confirm: { $ref: 'common/done' } },
+      }),
+    )
+    await renderRoute('/p/acme/content/common/done')
+    const panel = await screen.findByRole('region', { name: 'Used by' })
+
+    const documents = await within(panel).findByRole('region', { name: 'In documents' })
+    expect(within(documents).getByRole('link', { name: 'pages/checkout' })).toBeInTheDocument()
+    expect(within(documents).queryByRole('link', { name: 'checkout-errors' })).toBeNull()
+    const lakes = within(panel).getByRole('region', { name: 'In data lakes' })
+    expect(within(lakes).queryByRole('link', { name: 'pages/checkout' })).toBeNull()
+  })
+
+  it('is offered on a text copy', async () => {
+    seedLakeWorld()
+    await renderRoute('/p/acme/content/errors/card-declined')
+    const panel = await screen.findByRole('region', { name: 'Used by' })
+
+    const link = await within(panel).findByRole('link', { name: 'checkout-errors' })
+    expect(
+      within(link.closest('li') as HTMLElement).getByText('as cardDeclined'),
+    ).toBeInTheDocument()
+  })
+
   it('is not offered for a schema or for folder settings', async () => {
     await renderRoute('/p/acme/content/landing/_index')
     await waitFor(() => expect(screen.getByLabelText('Title')).toBeInTheDocument())
+    expect(screen.queryByRole('region', { name: 'Used by' })).toBeNull()
+  })
+
+  // `_lakes/<name>` is never an editor: the content route sends it to the
+  // lake's own page (Task 2), so there is no copy's panel to draw there.
+  it('is never drawn for a data lake, which opens on its own page', async () => {
+    seedLakeWorld()
+    const { router } = await renderRoute('/p/acme/content/_lakes/checkout-errors')
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/p/acme/lakes/checkout-errors'),
+    )
     expect(screen.queryByRole('region', { name: 'Used by' })).toBeNull()
   })
 })

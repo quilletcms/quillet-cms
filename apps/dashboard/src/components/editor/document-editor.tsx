@@ -18,7 +18,7 @@ import { copy } from '@/lib/copy'
 import { blockText } from '@/lib/insert-block'
 import { isObject } from '@/lib/json-schema-problems'
 import { locate } from '@/lib/json-locate'
-import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
+import { isCopyKey, isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
 import { useStoredOpen } from '@/lib/use-stored-choice'
@@ -153,6 +153,9 @@ export function DocumentEditor({
   // settings and a schema are rules rather than content, and nothing resolves
   // a `{ "$ref" }` in them.
   const referable = doc.type === 'json' && !isIndex && !isSchemaKey(doc.key)
+  // What a data lake can hold — Markdown and text included, which are the
+  // commonest thing in one — and so where Add to data lake is offered (§8.3).
+  const isCopy = isCopyKey(doc.key)
   // A schema and a folder's settings are rules rather than content: they are
   // written in the default locale and nothing merges a translation of them, so
   // a panel counting their locales would be counting a thing that does not
@@ -792,14 +795,16 @@ export function DocumentEditor({
             />
           ) : null}
 
-          {/* Draws itself only when something points here. */}
-          {referable ? (
+          {/* Draws itself only when something points here — except on a
+              copy, which always carries it: Add to data lake is in it. */}
+          {referable || isCopy ? (
             <UsedByPanel
               slug={slug}
               env={env}
               documentKey={doc.key}
               locale={doc.locale}
               defaultLocale={defaultLocale}
+              lakes={isCopy}
             />
           ) : null}
 

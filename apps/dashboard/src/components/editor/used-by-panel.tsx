@@ -1,15 +1,23 @@
-import { useMemo } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { getRouteApi, Link } from '@tanstack/react-router'
+import { projectQuery } from '@/api/hooks/projects'
 import { useReferences } from '@/api/hooks/references'
+import { AddToLakeDialog } from '@/components/lakes/add-to-lake-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
-import { folderOf } from '@/lib/key'
+import { Button } from '@/components/ui/button'
+import { copy } from '@/lib/copy'
+import { folderOf, lakeNameOf } from '@/lib/key'
+import { lakePath } from '@/lib/lakes'
 import { documentPath } from '@/lib/tree'
 import { SideCard } from './side-card'
 import type { components } from '@/api/schema'
 
 type ReferenceUse = components['schemas']['ReferenceUse']
+
+const shell = getRouteApi('/_app/p/$project')
 
 /**
  * How many places are listed before the panel starts counting them.
@@ -27,19 +35,40 @@ interface Referrer {
   paths: string[]
 }
 
+/** One data lake holding the copy, under one field name. */
+interface LakeUse {
+  name: string
+  field: string
+}
+
 /**
  * The referrers grouped by the document they are in, and how many places were
- * left out.
+ * left out — and, when `splitLakes`, the data lakes apart from them.
  *
  * Grouped, because the same page using a component in three slots is one
  * document to go and open and three places to fix once it is open — the link
  * is per document and the paths are under it.
+ *
+ * A lake is one entry per lake and field: the field name is what a site reads
+ * the copy as, which is the thing worth knowing about it. The cap is the
+ * documents' alone — a lake holding the copy is never one of "13 more".
  */
-function group(usedBy: ReferenceUse[]): { referrers: Referrer[]; more: number } {
+function group(
+  usedBy: ReferenceUse[],
+  splitLakes: boolean,
+): { referrers: Referrer[]; lakes: LakeUse[]; more: number } {
   const byDocument = new Map<string, Referrer>()
+  const byLake = new Map<string, LakeUse>()
   let shown = 0
+  let documents = 0
   for (const use of usedBy) {
-    if (shown >= MAX_PLACES) break
+    const lake = splitLakes ? lakeNameOf(use.key) : null
+    if (lake !== null) {
+      byLake.set(`${lake}\u0000${use.path}`, { name: lake, field: use.path })
+      continue
+    }
+    documents += 1
+    if (shown >= MAX_PLACES) continue
     // Keyed by locale too: a reference names none, so a document translated
     // into three locales points from all three, and each is its own link.
     const id = `${use.key}@${use.locale}`
@@ -48,7 +77,11 @@ function group(usedBy: ReferenceUse[]): { referrers: Referrer[]; more: number } 
     else byDocument.set(id, { key: use.key, locale: use.locale, paths: [use.path] })
     shown += 1
   }
-  return { referrers: [...byDocument.values()], more: usedBy.length - shown }
+  return {
+    referrers: [...byDocument.values()],
+    lakes: [...byLake.values()],
+    more: documents - shown,
+  }
 }
 
 interface UsedByPanelProps {
@@ -64,6 +97,12 @@ interface UsedByPanelProps {
    * tree's row actions share a single query.
    */
   defaultLocale: string
+  /**
+   * Whether the document is a copy, which a data lake can hold: the card is
+   * then drawn whatever points here, with the lakes as a group of their own
+   * and Add to data lake under them (§8.3, §16 item 11).
+   */
+  lakes: boolean
 }
 
 /**
@@ -83,12 +122,73 @@ interface UsedByPanelProps {
  * referenced" on every component instance is a card most documents carry for
  * nothing. Still drawn while the answer is on its way and when it failed —
  * neither is an answer, and an empty column there would read as one.
+ *
+ * A copy is the exception (`lakes`): it always has something to say, because
+ * Add to data lake is here — and a copy nothing holds yet is exactly the one
+ * somebody is about to put in a lake.
  */
-export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: UsedByPanelProps) {
+export function UsedByPanel({
+  slug,
+  env,
+  documentKey,
+  locale,
+  defaultLocale,
+  lakes: isCopy,
+}: UsedByPanelProps) {
   const query = useReferences(slug, env, documentKey, defaultLocale)
-  const { referrers, more } = useMemo(() => group(query.data?.usedBy ?? []), [query.data])
+  const { referrers, lakes, more } = useMemo(
+    () => group(query.data?.usedBy ?? [], isCopy),
+    [query.data, isCopy],
+  )
+  const lakesId = useId()
+  const documentsId = useId()
+  const [adding, setAdding] = useState(false)
+  // The shell has loaded the project already; the dialog wants the whole of it.
+  const project = useQuery({ ...projectQuery(slug), enabled: isCopy }).data
+  // The `?env=` the address carries, so a lake opens in the same environment.
+  const { env: urlEnv } = shell.useSearch()
 
-  if (query.isSuccess && referrers.length === 0) return null
+  if (!isCopy && query.isSuccess && referrers.length === 0) return null
+
+  const documentList: ReactNode = (
+    <>
+      <ul className="flex flex-col gap-2">
+        {referrers.map((referrer) => (
+          <li key={`${referrer.key}@${referrer.locale}`} className="flex min-w-0 flex-col">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Link
+                to={documentPath(slug, referrer.key)}
+                // The referrer's own locale, and the folder it lives in:
+                // following this is opening that document where it is,
+                // rather than landing on it with the tree folded shut.
+                search={(current) => ({
+                  ...current,
+                  locale: referrer.locale,
+                  prefix: folderOf(referrer.key),
+                })}
+                className="truncate text-sm hover:underline"
+              >
+                {referrer.key}
+              </Link>
+              {/* Only where it differs: a badge on every row saying the
+                  locale you are already in is noise. */}
+              {referrer.locale === locale ? null : (
+                <Badge variant="outline">{referrer.locale}</Badge>
+              )}
+            </span>
+            {referrer.paths.map((path) => (
+              <span key={path} className="truncate pl-2 font-mono text-xs text-muted-foreground">
+                {path}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {/* Places, because that is what the rows are: ten documents can hold
+          thirteen more slots between them. */}
+      {more > 0 ? <p className="text-xs text-muted-foreground">and {more} more places</p> : null}
+    </>
+  )
 
   return (
     <SideCard title="Used by" className="gap-2">
@@ -100,50 +200,67 @@ export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: U
           onRetry={() => void query.refetch()}
           className="px-3 py-6"
         />
+      ) : !isCopy ? (
+        documentList
       ) : (
         <>
-          <ul className="flex flex-col gap-2">
-            {referrers.map((referrer) => (
-              <li key={`${referrer.key}@${referrer.locale}`} className="flex min-w-0 flex-col">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Link
-                    to={documentPath(slug, referrer.key)}
-                    // The referrer's own locale, and the folder it lives in:
-                    // following this is opening that document where it is,
-                    // rather than landing on it with the tree folded shut.
-                    search={(current) => ({
-                      ...current,
-                      locale: referrer.locale,
-                      prefix: folderOf(referrer.key),
-                    })}
-                    className="truncate text-sm hover:underline"
+          <section aria-labelledby={lakesId} className="flex flex-col gap-2">
+            <h3 id={lakesId} className="text-xs font-medium text-muted-foreground">
+              {copy.lakes.inLakes}
+            </h3>
+            {lakes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{copy.lakes.notInLake}</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {lakes.map((lake) => (
+                  <li
+                    key={`${lake.name}\u0000${lake.field}`}
+                    className="flex min-w-0 items-baseline gap-1.5"
                   >
-                    {referrer.key}
-                  </Link>
-                  {/* Only where it differs: a badge on every row saying the
-                      locale you are already in is noise. */}
-                  {referrer.locale === locale ? null : (
-                    <Badge variant="outline">{referrer.locale}</Badge>
-                  )}
-                </span>
-                {referrer.paths.map((path) => (
-                  <span
-                    key={path}
-                    className="truncate pl-2 font-mono text-xs text-muted-foreground"
-                  >
-                    {path}
-                  </span>
+                    <Link
+                      to={lakePath(slug, lake.name)}
+                      search={{ env: urlEnv }}
+                      className="truncate text-sm hover:underline"
+                    >
+                      {lake.name}
+                    </Link>
+                    <span className="truncate font-mono text-xs text-muted-foreground">
+                      {copy.lakes.asField(lake.field)}
+                    </span>
+                  </li>
                 ))}
-              </li>
-            ))}
-          </ul>
-          {/* Places, because that is what the rows are: ten documents can hold
-              thirteen more slots between them. */}
-          {more > 0 ? (
-            <p className="text-xs text-muted-foreground">and {more} more places</p>
-          ) : null}
+              </ul>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setAdding(true)}
+            >
+              {copy.lakes.addToLake}
+            </Button>
+          </section>
+          {referrers.length === 0 ? null : (
+            <section aria-labelledby={documentsId} className="flex flex-col gap-2">
+              <h3 id={documentsId} className="text-xs font-medium text-muted-foreground">
+                {copy.lakes.inDocuments}
+              </h3>
+              {documentList}
+            </section>
+          )}
         </>
       )}
+      {isCopy && project ? (
+        <AddToLakeDialog
+          project={project}
+          env={env}
+          urlEnv={urlEnv}
+          copyKey={documentKey}
+          open={adding}
+          onOpenChange={setAdding}
+        />
+      ) : null}
     </SideCard>
   )
 }

@@ -1,4 +1,5 @@
 import { copy } from '@/lib/copy'
+import { lakeNameOf } from '@/lib/key'
 import type { components } from './schema'
 
 /** One file as the API describes it, the shape a refusal can carry whole. */
@@ -347,7 +348,37 @@ const NAMED_REFERRERS = 5
 export function inUseMessage(error: unknown): string {
   if (!isApiError(error)) return copy.somethingWentWrong
   if (error.usedBy.length === 0) return error.message
-  return `${error.message} ${nameKeys([...new Set(error.usedBy.map((use) => use.key))])}.`
+  return inUseRefusal([...new Set(error.usedBy.map((use) => use.key))], error.message)
+}
+
+/**
+ * The referrers of a refused delete or rename, as the sentence a person reads:
+ * `documentsSentence` and the documents named, then the data lakes named by
+ * name (design §8.3).
+ *
+ * Apart, because the two are fixed in different places — a document is
+ * opened and its reference edited, a lake's field is removed on the lake's
+ * page — and because "referenced by other documents; _lakes/checkout-errors"
+ * names a lake by a key nobody types. A key under `_lakes/` that names no lake
+ * (`_lakes/_index`, which cannot hold a reference anyway) is a document like
+ * any other. With no lake among `keys` this is the sentence it always was.
+ */
+export function inUseRefusal(keys: readonly string[], documentsSentence: string): string {
+  const documents: string[] = []
+  const lakes: string[] = []
+  for (const key of keys) {
+    const lake = lakeNameOf(key)
+    if (lake === null) documents.push(key)
+    else lakes.push(lake)
+  }
+  const parts: string[] = []
+  if (documents.length > 0 || lakes.length === 0) {
+    parts.push(
+      documents.length > 0 ? `${documentsSentence} ${nameKeys(documents)}.` : documentsSentence,
+    )
+  }
+  if (lakes.length > 0) parts.push(copy.lakes.inLakesRefusal(lakes))
+  return parts.join(' ')
 }
 
 /**
@@ -416,7 +447,7 @@ export function folderInUseMessage(error: unknown): string {
  * whole list belongs. Shared between `inUseMessage` and the gate on the row
  * actions, so a refusal reads the same however it was arrived at.
  */
-export function nameKeys(keys: string[]): string {
+export function nameKeys(keys: readonly string[]): string {
   const named = keys.slice(0, NAMED_REFERRERS)
   const rest = keys.length - named.length
   return `${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`

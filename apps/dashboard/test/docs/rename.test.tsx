@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
 import { chooseRowAction } from './row-actions'
 import { KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
@@ -314,5 +314,34 @@ describe('renaming a document something points at', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This document is referenced by other documents; remove those references first. pages/home.',
     )
+  })
+})
+
+describe('renaming a copy a data lake holds', () => {
+  it('refuses to rename a copy a lake holds, naming the lake', async () => {
+    seedLakeWorld()
+    const writes: string[] = []
+    const recordWrite = ({ request }: { request: Request }) => {
+      if (request.method === 'PUT') writes.push(new URL(request.url).pathname)
+    }
+    server.events.on('request:start', recordWrite)
+    try {
+      await renderRoute('/p/acme/content?prefix=errors%2F')
+      await chooseRowAction('card-declined', 'Rename (F2)')
+      const field = await screen.findByLabelText('New key')
+
+      expect(
+        await screen.findByText(
+          'This copy is in the data lake checkout-errors. Remove it from that data lake first.',
+        ),
+      ).toBeInTheDocument()
+      await userEvent.clear(field)
+      await userEvent.type(field, 'errors/declined')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled())
+      expect(writes.filter((path) => path.includes('errors/declined'))).toEqual([])
+      expect(state.documents.has(documentId('errors/card-declined', 'en-US'))).toBe(true)
+    } finally {
+      server.events.removeListener('request:start', recordWrite)
+    }
   })
 })

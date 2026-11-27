@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
 import { chooseRowAction, openRowMenu } from './row-actions'
 
@@ -141,5 +141,45 @@ describe('deleting a document something points at', () => {
     )
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
+  })
+})
+
+describe('deleting a copy a data lake holds', () => {
+  const IN_TWO_LAKES =
+    'This copy is in the data lakes checkout-errors, common-buttons. Remove it from these data lakes first.'
+
+  /** The delete dialog on `common/done`, which two lakes hold. */
+  async function openDoneDialog() {
+    await renderRoute('/p/acme/content?prefix=common%2F')
+    await chooseRowAction('done', 'Delete (Del)')
+    return screen.findByRole('dialog')
+  }
+
+  it('refuses to delete a copy a lake holds, naming the lakes', async () => {
+    seedLakeWorld()
+    const dialog = await openDoneDialog()
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(IN_TWO_LAKES)
+    expect(within(dialog).getByRole('button', { name: 'Delete document' })).toBeDisabled()
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await openRowMenu('done')
+    expect(screen.getByRole('menuitem', { name: 'Delete (Del)' })).toHaveAttribute(
+      'aria-description',
+      'In 2 data lakes',
+    )
+    expect(state.documents.has(documentId('common/done', 'en-US'))).toBe(true)
+  })
+
+  it('names the lake when the API refuses the delete', async () => {
+    seedLakeWorld()
+    nothingIsReferenced()
+    const dialog = await openDoneDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(IN_TWO_LAKES)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(state.documents.has(documentId('common/done', 'en-US'))).toBe(true)
   })
 })

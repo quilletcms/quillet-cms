@@ -1,3 +1,5 @@
+import { nameKeys } from '@/api/errors'
+
 /**
  * Strings that appear in more than one place.
  *
@@ -23,6 +25,11 @@ export const MAX_SCOPE_ENTRIES = 50
  */
 function grouped(value: number): string {
   return value.toLocaleString('en-US').replace(/,/g, ' ')
+}
+
+/** The `s` any count but one takes: `1 document`, `2 documents`. */
+function plural(count: number): string {
+  return count === 1 ? '' : 's'
 }
 
 /**
@@ -531,5 +538,37 @@ export const copy = {
       'Sites get null for these until the copies are published. Publishing the data lake now is still allowed.',
     checkingCopies: 'Checking which copies are published…',
     couldNotCheck: 'Could not check which copies are published. Publishing is still allowed.',
+    /** A copy's Used by panel (§8.3): its two groups, lakes first. */
+    inLakes: 'In data lakes',
+    inDocuments: 'In documents',
+    notInLake: 'Not in any data lake.',
+    /** After the lake's link: the field the copy is that lake's. */
+    asField: (field: string) => `as ${field}`,
+    addToLake: 'Add to data lake',
+    addToLakeDescription: (key: string) =>
+      `${key} becomes a field of the data lake you choose, saved as a draft of that data lake.`,
+    lakeSelect: 'Data lake',
+    noLakesYet: 'There are no data lakes in this environment yet.',
+    alreadyInLake: (names: readonly string[]) =>
+      `Already in this data lake as ${names.join(', ')}. It can be added again under another name.`,
+    addedToLake: (lake: string, field: string) =>
+      `Added to ${lake} as ${field}. The data lake has to be published before sites get it.`,
+    openLake: (lake: string) => `Open ${lake}`,
+    lakeMovedOn: 'This data lake changed while you were adding to it. Try again.',
+    /**
+     * Why a row's delete and rename are taken away. With no lake among the
+     * referrers it is the sentence the row has always said.
+     */
+    usedByReason: (documents: number, lakes: number) =>
+      documents && lakes
+        ? `Used by ${documents} document${plural(documents)} and ${lakes} data lake${plural(lakes)}`
+        : lakes
+          ? `In ${lakes} data lake${plural(lakes)}`
+          : `Used by ${documents} document${plural(documents)}`,
+    /** The lake half of an in-use refusal; `inUseRefusal` puts the documents' half first. */
+    inLakesRefusal: (names: string[]) =>
+      names.length === 1
+        ? `This copy is in the data lake ${names[0]}. Remove it from that data lake first.`
+        : `This copy is in the data lakes ${nameKeys(names)}. Remove it from these data lakes first.`,
   },
 } as const
