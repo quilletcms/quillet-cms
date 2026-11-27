@@ -629,6 +629,9 @@ describe("the editor's landmarks", () => {
       [3, expect.stringMatching(/inherited from en-US/)],
       [3, 'Translations'],
       [3, 'Used by'],
+      // A copy's card has its groups, nested under it.
+      [4, 'In data lakes'],
+      [4, 'In documents'],
       [3, 'Details'],
       [3, 'Publishing'],
       [3, 'Change note'],

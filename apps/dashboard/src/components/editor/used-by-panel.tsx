@@ -204,10 +204,11 @@ export function UsedByPanel({
         documentList
       ) : (
         <>
+          {/* h4: under the card's own h3, so the outline nests them. */}
           <section aria-labelledby={lakesId} className="flex flex-col gap-2">
-            <h3 id={lakesId} className="text-xs font-medium text-muted-foreground">
+            <h4 id={lakesId} className="text-xs font-medium text-muted-foreground">
               {copy.lakes.inLakes}
-            </h3>
+            </h4>
             {lakes.length === 0 ? (
               <p className="text-sm text-muted-foreground">{copy.lakes.notInLake}</p>
             ) : (
@@ -243,9 +244,9 @@ export function UsedByPanel({
           </section>
           {referrers.length === 0 ? null : (
             <section aria-labelledby={documentsId} className="flex flex-col gap-2">
-              <h3 id={documentsId} className="text-xs font-medium text-muted-foreground">
+              <h4 id={documentsId} className="text-xs font-medium text-muted-foreground">
                 {copy.lakes.inDocuments}
-              </h3>
+              </h4>
               {documentList}
             </section>
           )}
