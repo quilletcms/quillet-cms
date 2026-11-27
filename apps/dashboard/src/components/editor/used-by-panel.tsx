@@ -237,6 +237,10 @@ export function UsedByPanel({
               variant="outline"
               size="sm"
               className="w-fit"
+              // The dialog needs the whole project, so the button waits for
+              // it. The shell has normally loaded it already; a click before
+              // then would open nothing.
+              disabled={project === undefined}
               onClick={() => setAdding(true)}
             >
               {copy.lakes.addToLake}
