@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import request from 'supertest'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { LAKE_ONLY_PUBLISHED } from '../src/delivery/inputs'
 import { contentHash } from '../src/documents/content-hash'
@@ -184,6 +185,58 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     await api.put('_lakes/draft-only', 'en-US', { type: 'json', content: {} }).expect(200)
     await d.lake('draft-only').expect(404)
     for (const bad of ['Bad_Name', '_index', '.hidden']) await d.lake(bad).expect(404)
+  })
+
+  // The lake exists only in `staging`: a key for `prod` reads nothing of it,
+  // neither at `prod`'s own address nor at `staging`'s.
+  it('serves no lake of another environment to a key for this one', async () => {
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${slug}/environments`)
+      .set('Cookie', cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+    const staging = docs(app, cookie, slug, 'staging')
+    await staging.put('elsewhere/done', 'en-US', { type: 'text', content: 'Staged' }).expect(200)
+    await staging
+      .put('_lakes/staged-only', 'en-US', {
+        type: 'json',
+        content: { done: { $ref: 'elsewhere/done' } },
+      })
+      .expect(200)
+    await staging
+      .publish([
+        { key: 'elsewhere/done', locale: 'en-US' },
+        { key: '_lakes/staged-only', locale: 'en-US' },
+      ])
+      .expect(200)
+    // Served where it lives, so the refusals below are about the environment.
+    const stagingKey = await createKey(app, cookie, slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'staging',
+    })
+    const served = await delivery(
+      app,
+      slug,
+      'staging',
+      basicAuth(stagingKey.keyId, stagingKey.secret),
+    )
+      .lake('staged-only')
+      .expect(200)
+    expect(served.body.fields.done).toBe('Staged')
+
+    const own = await d.lake('staged-only').expect(404)
+    expect(own.body).not.toHaveProperty('fields')
+    const key = await createKey(app, cookie, slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'prod',
+    })
+    const theirs = await delivery(app, slug, 'staging', basicAuth(key.keyId, key.secret)).lake(
+      'staged-only',
+    )
+    expect(theirs.status).toBe(403)
+    expect(theirs.body).not.toHaveProperty('fields')
   })
 
   // The lake's cache entry is the one `content/_lakes/<name>?refs=0` would
@@ -450,6 +503,37 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       await assets(app, cookie, fx.slug).patch(mediaId, { alt: 'A wide blue field' }).expect(200)
       expect((await fx.d.lake('media')).body.fields.media.image.alt).toBe('A wide blue field')
       expect((await signing.lake('media')).body.fields.media.image.alt).toBe('A wide blue field')
+    })
+
+    /** A lake of its own over `common/done`, published, so retiring it touches no other test. */
+    async function ownLake(name: string): Promise<void> {
+      await fx.api
+        .put(`_lakes/${name}`, 'en-US', {
+          type: 'json',
+          content: { done: { $ref: 'common/done' } },
+        })
+        .expect(200)
+      await fx.api.publish([{ key: `_lakes/${name}`, locale: 'en-US' }]).expect(200)
+    }
+
+    it('retires the answer when the lake itself is unpublished', async () => {
+      await ownLake('retired')
+      expect((await warm('retired')).body.fields.done).toBe('Done')
+
+      await fx.api.unpublish([{ key: '_lakes/retired' }]).expect(200)
+
+      const res = await fx.d.lake('retired').expect(404)
+      expect(res.body).not.toHaveProperty('fields')
+    })
+
+    it('retires the answer when the lake itself is deleted', async () => {
+      await ownLake('deleted')
+      expect((await warm('deleted')).body.fields.done).toBe('Done')
+
+      await fx.api.del('_lakes/deleted', 'en-US').expect(204)
+
+      const res = await fx.d.lake('deleted').expect(404)
+      expect(res.body).not.toHaveProperty('fields')
     })
 
     it('answers a 1000-field lake from as many queries as a 2-field one, and refuses a 1001st', async () => {
