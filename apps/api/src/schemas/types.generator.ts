@@ -192,14 +192,15 @@ export async function generateTypes(
   // of noise in every consumer's repository, and the empty environment's answer
   // is asserted byte for byte.
   const declared = declarationsIn(sorted)
+  const { taken, lakes: lakesName } = reservedNames(sorted)
   const sections = [
     header(origin),
     REF,
     ...(declared.has('Link') ? [LINK] : []),
     ...(declared.has('Asset') ? [RESOLVED_ASSET, ASSET] : []),
-    await interfaces(sorted, names),
+    await interfaces(sorted, names, taken),
     rootInterface(sorted),
-    lakesInterface(lakes, sorted, names),
+    lakesInterface(lakesName, lakes, names),
   ]
   return `${sections.filter((section) => section !== '').join('\n\n')}\n`
 }
@@ -253,12 +254,16 @@ function header({ project, env }: TypesOrigin): string {
 }
 
 /** Everything the tool emits for the schemas themselves, root declaration aside. */
-async function interfaces(schemas: SchemaBody[], names: ReadonlySet<string>): Promise<string> {
+async function interfaces(
+  schemas: SchemaBody[],
+  names: ReadonlySet<string>,
+  taken: Set<string>,
+): Promise<string> {
   if (schemas.length === 0) return ''
 
   let generated: string
   try {
-    generated = await compile(wrap(schemas, names) as CompilerSchema, ROOT, OPTIONS)
+    generated = await compile(wrap(schemas, names, taken) as CompilerSchema, ROOT, OPTIONS)
   } catch (err) {
     throw await blame(schemas, names, err)
   }
@@ -276,30 +281,47 @@ async function interfaces(schemas: SchemaBody[], names: ReadonlySet<string>): Pr
 const ROOT_DECLARATION = new RegExp(`^export interface ${ROOT} \\{(?:\\}|[\\s\\S]*?^\\})\\n`, 'm')
 
 /**
- * The one document the tool is given: every schema under `$defs`, and a root
- * that references each of them so none is unreachable.
+ * Every name the file declares outside the tool's output, claimed before a
+ * single schema is prepared, and the name the lakes map takes among them.
  *
- * `required` lists every name so the map's properties are not optional — a
- * schema that exists is not a maybe.
+ * Claimed first because the tool names a declaration after the first thing
+ * that asks for the name and numbers everything after it, so a name reserved
+ * late is a name already taken. Every identifier the file declares for itself
+ * is in it, whether or not this environment made it emit one: a subschema that
+ * claimed `Link` from a set with no link field would be a name the next saved
+ * schema collides with.
+ *
+ * The lakes map is named in the same set as everything else, so a nested
+ * definition titled after it — `lakes`' own `$defs` entry `2` — is numbered
+ * past it rather than declared a second time under the same name.
  */
-function wrap(schemas: SchemaBody[], names: ReadonlySet<string>): Record<string, unknown> {
-  const $defs: Record<string, unknown> = {}
-  const properties: Record<string, unknown> = {}
-  // Claimed before a single schema is prepared: the tool names a declaration
-  // after the first thing that asks for the name and numbers everything after
-  // it, so a name reserved late is a name already taken.
-  // Every identifier the file declares for itself, whether or not this
-  // environment made it emit one: a subschema that claimed `Link` from a set
-  // with no link field would be a name the next saved schema collides with.
+function reservedNames(schemas: readonly SchemaBody[]): { taken: Set<string>; lakes: string } {
   const taken = new Set<string>([
     ROOT,
-    LAKES,
     'Ref',
     'Link',
     'Asset',
     'ResolvedAsset',
     ...schemas.map((schema) => typeNameOf(schema.name)),
   ])
+  return { taken, lakes: unique(LAKES, taken) }
+}
+
+/**
+ * The one document the tool is given: every schema under `$defs`, and a root
+ * that references each of them so none is unreachable.
+ *
+ * `required` lists every name so the map's properties are not optional — a
+ * schema that exists is not a maybe. `taken` is `reservedNames`' set, and
+ * every nested definition's name is added to it.
+ */
+function wrap(
+  schemas: SchemaBody[],
+  names: ReadonlySet<string>,
+  taken: Set<string> = reservedNames(schemas).taken,
+): Record<string, unknown> {
+  const $defs: Record<string, unknown> = {}
+  const properties: Record<string, unknown> = {}
   for (const { name, content } of schemas) {
     $defs[name] = prepare(name, content, names, taken)
     properties[name] = { $ref: pointerTo(name) }
@@ -528,15 +550,15 @@ function rootInterface(schemas: SchemaBody[]): string {
  * where this file declares that component, and `unknown` everywhere else — an
  * unbound copy is anything at all, and a name this file does not hold is a
  * type a consumer could not import.
+ *
+ * `name` is the one `reservedNames` chose: `Lakes`, or `Lakes2` beside a `lakes`
+ * component held over from before the name was reserved.
  */
 function lakesInterface(
+  name: string,
   lakes: readonly LakeTypeInput[],
-  schemas: readonly SchemaBody[],
   names: ReadonlySet<string>,
 ): string {
-  // Measured against the schemas' own type names, so a `lakes` component held
-  // over from before the name was reserved keeps `Lakes` and this is `Lakes2`.
-  const name = unique(LAKES, new Set(schemas.map((schema) => typeNameOf(schema.name))))
   if (lakes.length === 0) return `export interface ${name} {}`
 
   const sorted = [...lakes].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))

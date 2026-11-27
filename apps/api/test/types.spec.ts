@@ -149,6 +149,37 @@ describe('the type generator', () => {
     expect(await complaintsAbout(output)).toEqual([])
   })
 
+  // TypeScript merges two interfaces of one name without a word, so compiling
+  // is not the proof here: counting the declarations is.
+  it('never gives the lakes map a name a component’s nested definition also has', async () => {
+    const lakes = {
+      type: 'object',
+      properties: { item: { $ref: '#/$defs/2' } },
+      required: ['item'],
+      additionalProperties: false,
+      $defs: {
+        '2': {
+          type: 'object',
+          properties: { n: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+    }
+    const output = await generateTypes([{ name: 'lakes', content: lakes }], ORIGIN, [
+      { name: 'menu', fields: [{ name: 'label', type: 'md', schema: null }] },
+    ])
+
+    const declared = [...output.matchAll(/^export (?:interface|type) (\w+)/gm)].map((m) => m[1])
+    expect(declared.filter((name) => name === 'Lakes2')).toHaveLength(1)
+    expect(new Set(declared).size).toBe(declared.length)
+    const map = /^export interface (\w+) \{\n {2}menu:/m.exec(output)?.[1]
+    const nested = /^export interface Lakes \{\n[\s\S]*?^ {2}item: (\w+)$/m.exec(output)?.[1]
+    expect(map).toBeDefined()
+    expect(nested).toBeDefined()
+    expect(map).not.toBe(nested)
+    expect(await complaintsAbout(output)).toEqual([])
+  })
+
   it('emits one interface per schema, in name order, and a map of all of them', async () => {
     const output = await generateTypes(
       [
