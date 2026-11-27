@@ -835,7 +835,7 @@ test.describe('signed in', () => {
 
     // From the first control of the setup, Tab reaches the button that runs
     // the comparison — and Enter runs it, because it is a submit.
-    await setup.getByLabel('From').focus()
+    await setup.getByLabel('From', { exact: true }).focus()
     await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Compare')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('checkbox', { name: 'landing/hero (en-US)' })).toBeVisible()
@@ -843,7 +843,7 @@ test.describe('signed in', () => {
     // On through the filters and the Select menu to a row's own checkbox,
     // which Space ticks: a checkbox that could only be reached with a pointer
     // would make the whole table pointer-only.
-    await setup.getByLabel('From').focus()
+    await setup.getByLabel('From', { exact: true }).focus()
     await tabUntil(
       page,
       (active) => active.role === 'checkbox' && active.name === 'landing/hero (en-US)',
