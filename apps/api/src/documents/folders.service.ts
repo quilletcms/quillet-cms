@@ -13,6 +13,7 @@ import {
   parseKey,
   type ParsedKey,
 } from './key.util'
+import { isLakeKey } from './lake-key'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -43,10 +44,12 @@ export type SettingsSource = 'current' | 'published'
 /**
  * Whether a folder's `defaultSchema` can bind anything at this key.
  *
- * The two reserved folders are the exception, and for their own reasons: a
- * document under `_schemas/` *is* a schema, and one under `_singletons/` is
- * bound by its key or by nothing (§6.6). So a `defaultSchema` on
- * `_schemas/_index` or `_singletons/_index` is inert whatever it names.
+ * The three reserved folders are the exception, and for their own reasons: a
+ * document under `_schemas/` *is* a schema, one under `_singletons/` is bound
+ * by its key or by nothing (§6.6), and one under `_lakes/` is a map of
+ * references with no schema at all. So a `defaultSchema` on `_schemas/_index`,
+ * `_singletons/_index` or `_lakes/_index` — or one inherited from the root —
+ * is inert whatever it names.
  *
  * One predicate for the three questions that turn on it — what a document
  * inherits, whether an `_index` may name a singleton, and whether one counts
@@ -54,7 +57,7 @@ export type SettingsSource = 'current' | 'published'
  * ignores is how a document ends up frozen holding a value nothing reads.
  */
 export function folderDefaultsApplyTo(key: string): boolean {
-  return !isSchemaKey(key) && !isSingletonKey(key)
+  return !isSchemaKey(key) && !isSingletonKey(key) && !isLakeKey(key)
 }
 
 /** What a folder gets when no `_index` above it says otherwise. */

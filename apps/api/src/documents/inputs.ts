@@ -3,6 +3,7 @@ import { FieldValidationException } from '../common/errors/field-error'
 import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { validateSchemaDocument } from '../schemas/meta-validation'
+import { referenceField } from '../schemas/references'
 import {
   BAD_SCHEMA_KEY,
   BAD_SCHEMA_NAME,
@@ -27,6 +28,14 @@ import {
 } from '../schemas/singletons'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.util'
+import { LAKES_PREFIX, isLakeKey, lakeNameOf } from './lake-key'
+import {
+  BAD_LAKE_KEY,
+  LAKE_DEFAULT_LOCALE_ONLY,
+  LAKE_HAS_NO_SCHEMA,
+  LAKE_IS_JSON,
+  lakeShapeErrors,
+} from './lake-rules'
 
 /** The heading on every 422 the content routes raise. */
 export const COULD_NOT_SAVE = 'Could not save the document.'
@@ -217,6 +226,48 @@ export function assertSingletonKey(parsed: ParsedKey, input: { type: string }): 
   }
 }
 
+/**
+ * Everything a write to the reserved `_lakes/` folder has to satisfy (design
+ * §5.2): the key names one lake, the document is json, it is not a
+ * translation, it names no schema, and its body is a map of field names to
+ * bare references a lake may hold.
+ *
+ * All of it pure, so all of it is here — `sync/bulk` gets the same refusals
+ * per entry, re-keyed as `documents.N.…`. A no-op for the folder's own
+ * `_index`, exactly as `assertSchemaDocument` is: that is folder settings.
+ *
+ * `schema` is refused only when it names one: `null` is "inherit", and the
+ * folder's default is inert here (`folderDefaultsApplyTo`), so it binds
+ * nothing either way.
+ */
+export function assertLakeDocument(
+  parsed: ParsedKey,
+  locale: string,
+  project: ProjectDocument,
+  input: { type: string; content?: unknown; schema?: string | null },
+): void {
+  if (!isLakeKey(parsed.key) || parsed.isIndex) return
+  if (lakeNameOf(parsed.key) === null) {
+    throw new FieldValidationException({ key: BAD_LAKE_KEY }, COULD_NOT_SAVE)
+  }
+  if (input.type !== 'json') {
+    throw new FieldValidationException({ type: LAKE_IS_JSON }, COULD_NOT_SAVE)
+  }
+  if (locale !== project.defaultLocale) {
+    throw new FieldValidationException({ locale: LAKE_DEFAULT_LOCALE_ONLY }, COULD_NOT_SAVE)
+  }
+  if (input.schema !== undefined && input.schema !== null) {
+    throw new FieldValidationException({ schema: LAKE_HAS_NO_SCHEMA }, COULD_NOT_SAVE)
+  }
+
+  const errors = lakeShapeErrors(input.content)
+  if (errors === null) return
+  const fields = Object.fromEntries(
+    Object.entries(errors).map(([path, message]) => [referenceField(path), message]),
+  )
+  throw new FieldValidationException(fields, COULD_NOT_SAVE)
+}
+
 /** What a prefix that names no folder is told, wherever it is rejected. */
 export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/guides/.'
 
@@ -227,15 +278,15 @@ export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/gui
  * prefix can only ever name a folder a key could actually live in — and the
  * `$gte`/`$lt` range built from it cannot be steered outside the environment.
  *
- * `_schemas/` and `_singletons/` are the two folders that have to be named
- * rather than derived: the grammar refuses the bare segment on purpose, so
- * that nothing can be stored *at* it, and that is exactly what stops the folder
- * from being spellable as a prefix. Both are real folders with real documents
- * in them, so a listing, a sync scope and a delivery listing must all be able
- * to say so.
+ * `_schemas/`, `_singletons/` and `_lakes/` are the folders that have to be
+ * named rather than derived: the grammar refuses the bare segment on purpose,
+ * so that nothing can be stored *at* it, and that is exactly what stops the
+ * folder from being spellable as a prefix. All three are real folders with real
+ * documents in them, so a listing, a sync scope, a promotion scope and a
+ * delivery listing must all be able to say so.
  */
 export function isFolderPrefix(raw: string): boolean {
-  if (raw === SCHEMAS_PREFIX || raw === SINGLETONS_PREFIX) return true
+  if (raw === SCHEMAS_PREFIX || raw === SINGLETONS_PREFIX || raw === LAKES_PREFIX) return true
   return raw === '' || (raw.endsWith('/') && isValidKey(raw.slice(0, -1)))
 }
 

@@ -43,6 +43,29 @@ export const SCHEMAS_SEGMENT = '_schemas'
 export const SINGLETONS_SEGMENT = '_singletons'
 
 /**
+ * The reserved top-level folder that holds an environment's data lakes: json
+ * documents mapping field names to the copies a site reads together.
+ *
+ * The fourth hole in `SEGMENT`, reserved here for the reason the other three
+ * are. Like `_singletons/` it is a real folder a site reads from; what a lake
+ * may hold is `lake-rules`' business, and all this file does is let the key
+ * exist.
+ */
+export const LAKES_SEGMENT = '_lakes'
+
+/**
+ * The reserved root folders, each with what a key that *is* the bare folder is
+ * told. A table rather than a chain of ternaries, so a fourth folder is one
+ * row; a `Map` rather than an object literal, because `in` on an object would
+ * also find `constructor` and `toString` — both segments the grammar accepts.
+ */
+const RESERVED_ROOT_REFUSALS: ReadonlyMap<string, string> = new Map([
+  [SCHEMAS_SEGMENT, '"_schemas" is a folder; a schema lives at _schemas/<name>.'],
+  [SINGLETONS_SEGMENT, '"_singletons" is a folder; a singleton lives at _singletons/<name>.'],
+  [LAKES_SEGMENT, '"_lakes" is a folder; a data lake lives at _lakes/<name>.'],
+])
+
+/**
  * Every key sorts before this, and no key sorts after it: `SEGMENT` restricts
  * keys to lowercase ASCII, so one character above the whole range closes a
  * prefix scan without a regular expression. Here rather than beside either
@@ -155,14 +178,9 @@ export function parseKey(raw: string): ParsedKey {
     // Only at the root, and only as a folder: each of these is one place in an
     // environment rather than a name anything may take, and a document *called*
     // `_schemas` would be a schema folder nothing could ever be stored in.
-    if ((seg === SCHEMAS_SEGMENT || seg === SINGLETONS_SEGMENT) && i === 0) {
-      if (last) {
-        throw new InvalidKeyError(
-          seg === SCHEMAS_SEGMENT
-            ? '"_schemas" is a folder; a schema lives at _schemas/<name>.'
-            : '"_singletons" is a folder; a singleton lives at _singletons/<name>.',
-        )
-      }
+    const refusal = i === 0 ? RESERVED_ROOT_REFUSALS.get(seg) : undefined
+    if (refusal !== undefined) {
+      if (last) throw new InvalidKeyError(refusal)
       return
     }
     if (!SEGMENT.test(seg)) {

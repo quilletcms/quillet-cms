@@ -107,6 +107,7 @@ import {
 import {
   assertNotTooDeep,
   assertSchemaDocument,
+  assertLakeDocument,
   assertSingletonKey,
   COULD_NOT_SAVE,
   NO_SUCH_DOCUMENT,
@@ -321,6 +322,9 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   // already holds one — reads the environment, so it is
   // `assertUnderSingletons` inside the transaction.
   assertSingletonKey(parsed, input)
+  // The whole of the `_lakes/` rule (design §5.2): unlike a singleton's, none
+  // of it reads the environment, so none of it waits for the transaction.
+  assertLakeDocument(parsed, locale, ctx.project, input)
   return { parsed, locale, input }
 }
 
