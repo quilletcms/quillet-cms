@@ -464,13 +464,17 @@ test.describe('the used-by panel', () => {
   test('empty', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
     // The hero nothing points at — a real empty answer rather than a staged
-    // one — and no card for it: Used by is drawn only while something points
-    // here (spec §5.3). Waited for through the loading state going, so the
-    // absence is the answer rather than the moment before it.
+    // one. Since data lakes the card is drawn on every copy, because Add to
+    // data lake lives in it (data lakes spec §16.11): empty is its lakes group
+    // saying so, and no documents group at all. Waited for through the
+    // loading state going, so the answer is the answer rather than the moment
+    // before it.
     await page.goto(`/p/${slug}/content/heroes/summer`)
     await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
     await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
+    const usedBy = page.getByRole('region', { name: 'Used by' })
+    await expect(usedBy.getByText('Not in any data lake.')).toBeVisible()
+    await expect(usedBy.getByRole('region', { name: 'In documents' })).toHaveCount(0)
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-empty')
     await axeIsClean(page)
