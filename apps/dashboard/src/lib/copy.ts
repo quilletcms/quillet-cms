@@ -524,6 +524,8 @@ export const copy = {
     howToLoad: 'How to load',
     fixNamesFirst: 'Fix the field names first',
     conflictTitle: 'This data lake moved on',
+    couldNotSave: 'Could not save this data lake',
+    couldNotReload: 'Could not reload this data lake',
     conflictBody:
       'Someone saved this data lake after you opened it. Compare and resolve keeps both; Reload keeps theirs.',
     lakeActions: 'Data lake actions',

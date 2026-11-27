@@ -32,8 +32,10 @@ export interface LakeDraft {
   dirty: boolean
   /** Why each row cannot be saved, by row id: the browser's check, then the last save's 422. */
   problems: ReadonlyMap<string, string>
-  /** What the last save was refused for that no row can hold, or `null`. */
+  /** What the last save was refused for that no row can hold — or why a Reload failed — or `null`. */
   refusal: string | null
+  /** Which of the two `refusal` is about, so its banner can say which failed. */
+  refusalOf: 'save' | 'reload'
   saving: boolean
   conflict: boolean
   /** The body a save would send, as the conflict comparison prints it. */
@@ -107,6 +109,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   const [head, setHead] = useState(doc.contentHash)
   const [conflict, setConflict] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusalOf, setRefusalOf] = useState<'save' | 'reload'>('save')
   // What the API refused particular rows for, by row id, until the draft
   // changes: the server judged bytes that no longer exist once anything moves.
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(NONE)
@@ -176,6 +179,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     if (problems.size > 0) return
     setConflict(false)
     setRefusal(null)
+    setRefusalOf('save')
     const sent = fields
     try {
       const saved = await put.mutateAsync({
@@ -273,8 +277,8 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
    * head as it is now, and written into the cache on success so the page's
    * own `doc` moves with it.
    *
-   * Never rejects: a read that fails is said in the refusal banner, in the
-   * words a refused save gets, and the draft stays as it was. Not through
+   * Never rejects: a read that fails is said in the refusal banner, under a
+   * title of its own (`refusalOf`), and the draft stays as it was. Not through
    * `fetchQuery` for that reason — a failure there lands on the document
    * query the route draws from, which would swap the whole page, edits and
    * all, for an error state.
@@ -284,6 +288,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     try {
       latest = await readDocument(slug, env, doc.key, doc.locale)
     } catch (error) {
+      setRefusalOf('reload')
       setRefusal(bodyErrorMessage(error))
       return
     }
@@ -301,6 +306,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     dirty,
     problems,
     refusal,
+    refusalOf,
     saving: put.isPending,
     conflict,
     serialized,

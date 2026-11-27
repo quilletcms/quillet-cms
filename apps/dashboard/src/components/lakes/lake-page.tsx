@@ -391,7 +391,10 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
       />
 
       {draft.refusal === null ? null : (
-        <Banner tone="error" title="Could not save this data lake">
+        <Banner
+          tone="error"
+          title={draft.refusalOf === 'reload' ? copy.lakes.couldNotReload : copy.lakes.couldNotSave}
+        >
           {draft.refusal}
         </Banner>
       )}

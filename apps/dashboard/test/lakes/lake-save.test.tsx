@@ -132,6 +132,7 @@ describe('saving a data lake', () => {
       screen.getByText('content: A data lake holds at most 1000 fields.', { exact: false }),
     ).toBeInTheDocument()
     expect(screen.queryByText('cardDeclined: Points at a schema.', { exact: false })).toBeNull()
+    expect(screen.getByText(copy.lakes.couldNotSave)).toBeInTheDocument()
   })
 
   it('offers Compare and resolve or Reload when someone else saved first', async () => {
@@ -227,7 +228,9 @@ describe('saving a data lake', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard and reload' }))
 
     expect(await screen.findByText(BROKE)).toBeInTheDocument()
-    expect(screen.getByText('Could not save this data lake')).toBeInTheDocument()
+    // A read that failed, under a title that says so — not "Could not save".
+    expect(screen.getByText(copy.lakes.couldNotReload)).toBeInTheDocument()
+    expect(screen.queryByText(copy.lakes.couldNotSave)).toBeNull()
     expect(input('errors/card-declined')).toHaveValue('declined')
     expect(saveButton()).not.toHaveAttribute('aria-disabled')
   })
