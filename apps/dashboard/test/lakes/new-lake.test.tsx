@@ -7,7 +7,7 @@ import { NewLakeButton } from '@/components/lakes/new-lake-dialog'
 import { copy } from '@/lib/copy'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { seedLakeWorld } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute, renderWithRouter } from '../render'
 
 const DOCUMENTS = '/api/v1/projects/:project/envs/:env/documents'
@@ -37,6 +37,20 @@ function recordPuts(): RecordedPut[] {
   return puts
 }
 
+/** Every request for one lake's document, in order: method and locale. */
+function recordCalls(key: string): string[] {
+  const calls: string[] = []
+  const record = ({ request }: { request: Request }) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith(`/documents/${key}`)) {
+      calls.push(`${request.method} ${url.searchParams.get('locale')}`)
+    }
+  }
+  server.events.on('request:start', record)
+  onTestFinished(() => server.events.removeListener('request:start', record))
+  return calls
+}
+
 /** The list with the dialog open over it. */
 async function openDialog() {
   seedLakeWorld()
@@ -50,6 +64,7 @@ async function openDialog() {
 describe('New data lake', () => {
   it('creates an empty draft lake and opens it', async () => {
     const puts = recordPuts()
+    const calls = recordCalls('_lakes/faq-labels')
     const { user, router, dialog } = await openDialog()
     expect(dialog).toHaveAccessibleDescription(copy.lakes.newLakeDescription)
 
@@ -65,6 +80,52 @@ describe('New data lake', () => {
         body: { type: 'json', content: {}, title: 'FAQ labels', message: 'Created' },
       },
     ])
+    // Read fresh first, in the default locale — the 404 that let it go ahead.
+    expect(calls.slice(0, 2)).toEqual(['GET en-US', 'PUT en-US'])
+  })
+
+  it('refuses a name somebody took after the list loaded, and sends nothing', async () => {
+    const puts = recordPuts()
+    const { user, dialog } = await openDialog()
+    // Created in another tab, after this page's listing answered.
+    const theirs = fx.documentView({
+      key: '_lakes/faq-labels',
+      title: 'Theirs',
+      content: { done: { $ref: 'common/done' } },
+    })
+    state.documents.set(documentId(theirs.key, theirs.locale), theirs)
+
+    const name = within(dialog).getByLabelText('Name')
+    await user.type(name, 'faq-labels')
+    await user.click(within(dialog).getByRole('button', { name: 'Create data lake' }))
+
+    await waitFor(() =>
+      expect(name).toHaveAccessibleDescription(new RegExp(escape(copy.lakes.lakeNameTaken))),
+    )
+    expect(puts).toEqual([])
+    expect(screen.getByRole('dialog', { name: 'New data lake' })).toBeInTheDocument()
+    expect(state.documents.get(documentId(theirs.key, theirs.locale))?.content).toEqual({
+      done: { $ref: 'common/done' },
+    })
+  })
+
+  it('asks for the listing again as it opens', async () => {
+    seedLakeWorld()
+    const user = userEvent.setup()
+    let listings = 0
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url)
+      if (request.method === 'GET' && url.pathname.endsWith('/documents')) listings += 1
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
+    await renderRoute('/p/acme/lakes')
+    await screen.findByRole('table', { name: 'Data lakes' })
+    const before = listings
+
+    await user.click(screen.getByRole('button', { name: 'New data lake' }))
+    await screen.findByRole('dialog', { name: 'New data lake' })
+    await waitFor(() => expect(listings).toBeGreaterThan(before))
   })
 
   it('refuses a name outside the segment grammar, as typed', async () => {
@@ -108,6 +169,7 @@ describe('New data lake', () => {
           urlEnv={undefined}
           taken={taken}
           ready={ready}
+          refresh={() => undefined}
         />
       )
     }

@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { usePutDocument } from '@/api/hooks/documents'
+import { isApiError } from '@/api/errors'
+import { readDocument, usePutDocument } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -39,6 +40,12 @@ interface NewLakeButtonProps {
    * check.
    */
   ready: boolean
+  /**
+   * Asks for the listing again. Called as the dialog opens: the list page
+   * does not refetch while it stays open, so the names it read when it
+   * mounted can be an afternoon old.
+   */
+  refresh: () => void
 }
 
 /**
@@ -51,10 +58,16 @@ interface NewLakeButtonProps {
  * The lake starts empty — `{}` is a valid lake — and as a draft, because a
  * lake nobody has added a copy to yet has nothing for a site to load.
  */
-export function NewLakeButton({ project, env, urlEnv, taken, ready }: NewLakeButtonProps) {
+export function NewLakeButton({ project, env, urlEnv, taken, ready, refresh }: NewLakeButtonProps) {
   const [open, setOpen] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) refresh()
+      }}
+    >
       <DialogTrigger asChild>
         <Button>
           <Plus aria-hidden="true" />
@@ -90,7 +103,7 @@ function NewLakeForm({
   taken,
   ready,
   onDone,
-}: NewLakeButtonProps & { onDone: () => void }) {
+}: Omit<NewLakeButtonProps, 'refresh'> & { onDone: () => void }) {
   const navigate = useNavigate()
   const put = usePutDocument(project.slug, env)
 
@@ -116,6 +129,18 @@ function NewLakeForm({
     schema,
     defaultValues: { name: '', title: '' },
     mutate: async ({ name, title }) => {
+      // Read again, here, as Add to data lake does: the listing `taken` came
+      // from can predate a lake somebody created since, and the write below
+      // is unconditional — the API has no create-only write — so without this
+      // it would empty their lake. A 404 is the answer that lets it go ahead;
+      // anything else that fails is the form's to say.
+      try {
+        await readDocument(project.slug, env, lakeKeyOf(name), project.defaultLocale)
+        form.setError('name', { type: 'taken', message: copy.lakes.lakeNameTaken })
+        return null
+      } catch (error) {
+        if (!(isApiError(error) && error.status === 404)) throw error
+      }
       await put.mutateAsync({
         // In the project's default locale, and only there: a lake has no
         // translations of its own — its copies do.
@@ -131,6 +156,7 @@ function NewLakeForm({
       return name
     },
     onSuccess: (name) => {
+      if (name === null) return
       onDone()
       void navigate({ to: lakePath(project.slug, name), search: { env: urlEnv } })
     },

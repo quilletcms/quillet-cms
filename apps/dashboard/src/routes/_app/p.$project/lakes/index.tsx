@@ -38,7 +38,14 @@ function LakesPage() {
   useBreadcrumb([{ label: copy.lakes.title }])
 
   const newLake = (
-    <NewLakeButton project={project} env={env.key} urlEnv={urlEnv} taken={taken} ready={ready} />
+    <NewLakeButton
+      project={project}
+      env={env.key}
+      urlEnv={urlEnv}
+      taken={taken}
+      ready={ready}
+      refresh={lakes.refetch}
+    />
   )
 
   return (
