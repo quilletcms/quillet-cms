@@ -161,6 +161,16 @@ describe('quick open', () => {
     expect(router.state.location.search).toEqual({ env: 'staging' })
   })
 
+  it('offers the Data lakes section', async () => {
+    const { router } = await renderRoute('/p/acme/content')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const search = await dialog()
+    await userEvent.type(within(search).getByRole('combobox', { name: 'Search content' }), 'lakes')
+    expect(await within(search).findByRole('option', { name: 'Data lakes' })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/lakes'))
+  })
+
   // Below 640 px the header has no room for the button, so the account menu
   // carries it (spec §3.6).
   it('opens from the account menu for a narrow window', async () => {

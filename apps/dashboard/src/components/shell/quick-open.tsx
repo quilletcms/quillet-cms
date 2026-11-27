@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRightLeft, Boxes, FileText, Image, Search, Settings } from 'lucide-react'
+import { ArrowRightLeft, Boxes, Database, FileText, Image, Search, Settings } from 'lucide-react'
 import { useAllDocuments } from '@/api/hooks/documents'
 import { contentRows, order } from '@/components/content/content-rows'
 import {
@@ -43,6 +43,7 @@ const SECTIONS: {
   label: string
   to:
     | '/p/$project/content'
+    | '/p/$project/lakes'
     | '/p/$project/media'
     | '/p/$project/components'
     | '/p/$project/promote'
@@ -50,6 +51,7 @@ const SECTIONS: {
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>
 }[] = [
   { label: 'Content', to: '/p/$project/content', icon: FileText },
+  { label: 'Data lakes', to: '/p/$project/lakes', icon: Database },
   { label: 'Media', to: '/p/$project/media', icon: Image },
   { label: 'Components', to: '/p/$project/components', icon: Boxes },
   { label: 'Promote', to: '/p/$project/promote', icon: ArrowRightLeft },

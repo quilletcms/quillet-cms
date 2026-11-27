@@ -39,6 +39,12 @@ export function providerName(provider: string | undefined): 'GitHub' | 'Google' 
   return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : null
 }
 
+/**
+ * One sentence two groups say: a document's editor and a lake's list both mean
+ * "the head is ahead of what sites read", and the words must not drift apart.
+ */
+const UNPUBLISHED_CHANGES = 'Unpublished changes'
+
 export const copy = {
   signIn: 'Sign in',
   signOut: 'Sign out',
@@ -77,7 +83,7 @@ export const copy = {
   tryAgain: 'Try again',
   noTranslationYet: (locale: string) => `This document has no ${locale} translation yet.`,
   inheritedFrom: (locale: string) => `Inherited from ${locale}`,
-  unpublishedChanges: 'Unpublished changes',
+  unpublishedChanges: UNPUBLISHED_CHANGES,
   secretShownOnce:
     'Copy or download this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
   /**
@@ -433,6 +439,19 @@ export const copy = {
    * they broke rather than the whole rule at once.
    */
   lakes: {
+    title: 'Data lakes',
+    listDescription: 'Sets of copies a site loads as one file, in one request.',
+    emptyTitle: 'No data lakes yet',
+    emptyDescription:
+      'A data lake is a named set of copies — button labels, error messages — that a site loads for one locale in one request. Each copy is still written, translated and published on its own.',
+    newLake: 'New data lake',
+    loadingList: 'Loading data lakes',
+    /** The `changed` state on the list, in the editor's words rather than the index's one word. */
+    changed: UNPUBLISHED_CHANGES,
+    newLakeDescription: 'An empty data lake, saved as a draft. Add copies to it next.',
+    nameHelp: 'Sites load it by this name. It cannot be changed later.',
+    titleHelp: 'Optional — what this data lake is called in the dashboard.',
+    createLake: 'Create data lake',
     fieldNameEmpty: 'Name the field.',
     fieldNameGrammar:
       'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
