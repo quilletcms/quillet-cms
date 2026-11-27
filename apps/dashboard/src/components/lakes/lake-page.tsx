@@ -25,9 +25,10 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
-import { lakeLoadSnippet } from '@/lib/lakes'
+import { lakeLoadSnippet, unpublishedFields } from '@/lib/lakes'
 import { DeleteLake } from './delete-lake'
 import { FieldTable } from './field-table'
+import { UnpublishedNotice } from './unpublished-notice'
 import { useLakeDraft } from './use-lake-draft'
 import type { components } from '@/api/schema'
 
@@ -88,6 +89,26 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
     for (const field of fields.data.fields) byKey.set(field.key, field)
     return byKey
   }, [fields.data])
+
+  /**
+   * The fields a publish would deliver as `null` (§5.4), or `null` while the
+   * fields read has not answered. Read off the saved version, which is the
+   * one a publish sends: Publish is not offered over unsaved edits.
+   */
+  const empty = useMemo(
+    () => (fields.data ? unpublishedFields(fields.data.fields, project.defaultLocale) : null),
+    [fields.data, project.defaultLocale],
+  )
+  // Only when there is something to say, so a lake with every copy live gets
+  // the document editor's dialog with no empty box in it.
+  const publishNotice =
+    empty !== null && empty.length === 0 && !fields.isError ? undefined : (
+      <UnpublishedNotice
+        fields={empty}
+        failed={fields.isError}
+        defaultLocale={project.defaultLocale}
+      />
+    )
 
   /**
    * Which addresses keep the draft on screen: a locale switch is a view of
@@ -174,6 +195,11 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
           onPublishClosed={publish.reset}
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
+          publishTitle={copy.lakes.publishTitle}
+          publishNotice={publishNotice}
+          // A lake lives in the default locale only: the API counts every
+          // other locale as served by fallback, which for a lake is not news.
+          publishFallbacks={false}
         >
           <Separator orientation="vertical" className="h-6 w-px" />
           {save}

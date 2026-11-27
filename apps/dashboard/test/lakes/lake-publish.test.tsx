@@ -1,0 +1,113 @@
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { copy } from '@/lib/copy'
+import { server } from '../msw/server'
+import { seedLakeWorld } from '../msw/state'
+import { renderRoute } from '../render'
+
+const CHECKOUT = '/p/acme/lakes/checkout-errors'
+const BUTTONS = '/p/acme/lakes/common-buttons'
+
+const table = () => screen.findByRole('table', { name: 'Fields' })
+const input = (key: string) => screen.getByRole('textbox', { name: copy.lakes.fieldInput(key) })
+const publishButton = () => screen.getByRole('button', { name: 'Publish' })
+
+/** Every publish and unpublish the page sends, with the targets it named. */
+function recordPublishing() {
+  const sent: { path: string; body: unknown }[] = []
+  const record = async ({ request }: { request: Request }) => {
+    if (request.method !== 'POST') return
+    const path = new URL(request.url).pathname
+    if (!/\/(un)?publish$/.test(path)) return
+    sent.push({ path, body: await request.clone().json() })
+  }
+  server.events.on('request:start', record)
+  onTestFinished(() => server.events.removeListener('request:start', record))
+  return sent
+}
+
+async function openPublish() {
+  await userEvent.click(publishButton())
+  return screen.findByRole('dialog', { name: copy.lakes.publishTitle })
+}
+
+describe('publishing a data lake', () => {
+  it('lists the fields that will be delivered empty before publishing', async () => {
+    seedLakeWorld()
+    const sent = recordPublishing()
+    await renderRoute(CHECKOUT)
+    await table()
+
+    const dialog = await openPublish()
+    expect(await within(dialog).findByText('2 fields will be delivered empty:')).toBeInTheDocument()
+    const items = within(dialog)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+    expect(items).toEqual([
+      'expired — errors/expired, no such copy',
+      'retry — errors/retry, not published in the default locale',
+    ])
+    expect(within(dialog).getByText(copy.lakes.emptyFix)).toBeInTheDocument()
+    // A lake has no translations, so no locale "gets this version too".
+    await within(dialog).findByText('Version 2 goes live for readers.')
+    expect(within(dialog).queryByText(/Readers in/)).toBeNull()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Publish' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent).toEqual([
+      {
+        path: '/api/v1/projects/acme/envs/main/publish',
+        body: { documents: [{ key: '_lakes/checkout-errors', locale: 'en-US', version: 2 }] },
+      },
+    ])
+    expect(await screen.findByText('Published')).toBeInTheDocument()
+  })
+
+  it('says nothing about empty fields when every copy is published', async () => {
+    seedLakeWorld()
+    await renderRoute(BUTTONS)
+    await table()
+
+    const dialog = await openPublish()
+    await within(dialog).findByText(/goes live for readers|already live/)
+    // The fields read is what the notice waits on; once the table has values
+    // it has answered.
+    await waitFor(() => expect(within(dialog).queryByText(copy.lakes.checkingCopies)).toBeNull())
+    expect(within(dialog).queryByText(/delivered empty/)).toBeNull()
+  })
+
+  it('is not offered while the draft has unsaved edits', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+
+    await userEvent.clear(input('common/done'))
+    await userEvent.type(input('common/done'), 'finished')
+
+    expect(publishButton()).toHaveAccessibleDescription('Save first')
+    await userEvent.click(publishButton())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('unpublishes from the publishing menu', async () => {
+    seedLakeWorld()
+    const sent = recordPublishing()
+    await renderRoute(BUTTONS)
+    await table()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Unpublish this document?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          path: '/api/v1/projects/acme/envs/main/unpublish',
+          body: { documents: [{ key: '_lakes/common-buttons', locale: 'en-US' }] },
+        },
+      ]),
+    )
+  })
+})

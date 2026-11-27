@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { errorMessage, pathLedMessage } from '@/api/errors'
 import { usePublishImpact } from '@/api/hooks/publishing'
@@ -36,6 +37,21 @@ interface PublishDialogProps {
   onErrorCleared: () => void
   /** Given the version the summary showed — what the person actually reviewed. */
   onConfirm: (version: number) => void | Promise<void>
+  /** The question, for a caller whose document is something more particular. */
+  title?: string
+  /**
+   * What the caller knows that the summary does not, drawn above the lists and
+   * announced with them — a data lake's fields that will be delivered empty
+   * (design §5.4). Omitted, the dialog is exactly what it was without it.
+   */
+  notice?: ReactNode
+  /**
+   * Whether to say which locales are served this version by fallback. `false`
+   * for a document that is never translated — a data lake — where the API
+   * still counts every other locale as falling back, and the sentence would
+   * promise readers a translation story that does not exist.
+   */
+  fallbacks?: boolean
 }
 
 /**
@@ -71,6 +87,9 @@ export function PublishDialog({
   errorCode,
   onErrorCleared,
   onConfirm,
+  title = 'Publish this document?',
+  notice,
+  fallbacks = true,
 }: PublishDialogProps) {
   const impact = usePublishImpact(slug, env, document.key, document.locale, { enabled: open })
   const refused = (impact.data?.blockers.length ?? 0) > 0
@@ -87,16 +106,25 @@ export function PublishDialog({
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Publish this document?"
+      title={title}
       target={`${document.key} (${document.locale})`}
       description={
         impact.data ? (
-          <Summary impact={impact.data} />
+          <Summary impact={impact.data} fallbacks={fallbacks} />
         ) : impact.isError ? null : (
           'Checking what this changes…'
         )
       }
-      body={impact.data && hasLists ? <Lists slug={slug} impact={impact.data} /> : undefined}
+      body={
+        // One live region for the notice and the lists, so what the caller
+        // added is announced the way the API's answer is.
+        notice || (impact.data && hasLists) ? (
+          <div role="status">
+            {notice}
+            {impact.data && hasLists ? <Lists slug={slug} impact={impact.data} /> : null}
+          </div>
+        ) : undefined
+      }
       action={
         conflicted ? (
           <Button
@@ -140,7 +168,7 @@ export function PublishDialog({
  * the paragraph early. The lists live in `body` for that reason, and because
  * the links in them have to be reachable rather than read out as prose.
  */
-function Summary({ impact }: { impact: PublishImpactView }) {
+function Summary({ impact, fallbacks }: { impact: PublishImpactView; fallbacks: boolean }) {
   return (
     <>
       <span className="block">
@@ -148,7 +176,7 @@ function Summary({ impact }: { impact: PublishImpactView }) {
           ? `Version ${impact.version} is already live. Publishing again changes nothing.`
           : `Version ${impact.version} goes live for readers.`}
       </span>
-      {impact.fallbackLocales.length > 0 ? (
+      {fallbacks && impact.fallbackLocales.length > 0 ? (
         <span className="mt-2 block">
           {impact.fallbackLocales.length === 1
             ? `Readers in ${impact.fallbackLocales[0]} get this version too: that locale has no published translation of its own.`
@@ -168,10 +196,10 @@ function Summary({ impact }: { impact: PublishImpactView }) {
  * discarding the draft underneath, and a new tab is exactly that — the editor,
  * its unsaved guard and this very dialog are all still there afterwards.
  *
- * A live region of its own, because the sentences that introduce these lists
- * came out here with them. "Publishing would be refused:" is the reason the
- * Publish button is unavailable, and a reason only sighted people are given is
- * not a reason. Polite, matching the description's: it is the answer to a
+ * Inside a live region (the dialog's `body`), because the sentences that
+ * introduce these lists came out here with them. "Publishing would be
+ * refused:" is the reason the Publish button is unavailable, and a reason only
+ * sighted people are given is not a reason. Polite, matching the description's: it is the answer to a
  * question already being waited for.
  */
 function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
@@ -188,7 +216,7 @@ function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
       : null
 
   return (
-    <div role="status">
+    <>
       {count > 0 ? (
         <>
           <p>
@@ -229,7 +257,7 @@ function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
           </ul>
         </>
       ) : null}
-    </div>
+    </>
   )
 }
 

@@ -293,6 +293,26 @@ describe('the publish confirmation', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('takes a title, a notice and leaves out the fallback sentence when asked', async () => {
+    server.use(
+      http.get(IMPACT, () => HttpResponse.json(fx.publishImpact({ fallbackLocales: ['de-DE'] }))),
+    )
+    await controls({
+      publishTitle: 'Publish this data lake?',
+      publishNotice: <p>N</p>,
+      publishFallbacks: false,
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Publish this data lake?' })
+    expect(within(dialog).getByRole('heading', { name: 'Publish this data lake?' })).toBeVisible()
+    await within(dialog).findByText('Version 2 goes live for readers.')
+    const announced = within(dialog)
+      .getAllByRole('status')
+      .map((region) => region.textContent ?? '')
+    expect(announced).toContain('N')
+    expect(within(dialog).queryByText(/Readers in de-DE/)).toBeNull()
+  })
+
   it('still refuses to open while there are unsaved edits', async () => {
     await controls({ dirty: true })
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }))

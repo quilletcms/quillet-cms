@@ -69,6 +69,12 @@ interface PublishControlsProps {
    * (spec §5.3, §5.5), so both pass `false`.
    */
   status?: boolean
+  /** The publish confirmation's question; `PublishDialog`'s own when omitted. */
+  publishTitle?: string
+  /** Drawn first in the publish confirmation's lists — see `PublishDialog`'s `notice`. */
+  publishNotice?: ReactNode
+  /** Whether the publish confirmation names the locales served by fallback. */
+  publishFallbacks?: boolean
   /**
    * What goes between the publishing-actions menu and Publish: the editor's
    * divider and Save, so the row reads "…", then Save, then Publish, with the
@@ -116,6 +122,9 @@ export function PublishControls({
   onUnpublishClosed,
   defaultLocale,
   status = true,
+  publishTitle,
+  publishNotice,
+  publishFallbacks,
   children,
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
@@ -278,6 +287,9 @@ export function PublishControls({
         onConfirm={async (version) => {
           await onPublish(version)
         }}
+        title={publishTitle}
+        notice={publishNotice}
+        fallbacks={publishFallbacks}
       />
     </>
   )

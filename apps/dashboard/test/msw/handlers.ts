@@ -2480,7 +2480,11 @@ export const handlers: RequestHandler[] = [
     // the document each refusal is about.
     const problems: Record<string, string> = {}
     const blockers: PublishImpactView['blockers'] = []
-    for (const reference of referencesIn(document)) {
+    // Never for a data lake: the API refuses only a reference its schema typed,
+    // and a lake has no schema — a field whose copy is not live is delivered as
+    // `null` and the publish goes through (design §5.4).
+    const refusable = key.startsWith('_lakes/') ? [] : referencesIn(document)
+    for (const reference of refusable) {
       const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
       if (!target || target.publishedVersion === null) {
         const path = reference.path === '' ? 'content' : `content.${reference.path}`
