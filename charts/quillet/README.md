@@ -36,7 +36,7 @@ Then the values — this is the whole minimal file:
 # values.yaml
 image:
   repository: registry.digitalocean.com/acme/quillet
-  tag: '1.3.0'
+  tag: '1.4.0'
 ingress:
   enabled: true
   host: cms.example.com
@@ -67,7 +67,7 @@ so a host that disagrees with `config.baseUrl` shows up as a refused callback.
 ## Upgrade
 
 ```bash
-helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.3.0 --wait
+helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.4.0 --wait
 ```
 
 Every upgrade runs the index migration first, as a `pre-upgrade` hook
@@ -258,7 +258,7 @@ faces the internet with the delivery and management APIs only, and scales:
 
 ```yaml
 # public.yaml — helm install quillet-public ./charts/quillet -f public.yaml
-image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.3.0' }
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.4.0' }
 replicaCount: 6
 assets:
   backend: s3
@@ -277,7 +277,7 @@ internal ingress, and is where people sign in and approve assistants:
 
 ```yaml
 # internal.yaml — helm install quillet-internal ./charts/quillet -f internal.yaml
-image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.3.0' }
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.4.0' }
 assets:
   backend: s3
   s3: { endpoint: https://fra1.digitaloceanspaces.com, bucket: acme-quillet }

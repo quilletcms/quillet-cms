@@ -7,6 +7,12 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-28
+
+Data lakes: a named set of copies, each under a field name of the lake's own, loaded as one
+file in one locale — in the delivery API, the generated types and the dashboard. The 1.3.0
+image was never published, so this is the first image to carry what the 1.3.0 section lists.
+
 ### Added
 
 - **Data lakes.** A document under `_lakes/<name>` maps field names to copies.
