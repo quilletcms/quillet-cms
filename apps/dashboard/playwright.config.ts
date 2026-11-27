@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 import { readApiEnv } from './e2e/global-setup'
+import { API_ORIGIN, API_PORT } from './e2e/origin'
 
 /** The repository root: both dev servers are workspace scripts run from there. */
 const root = path.resolve(import.meta.dirname, '../..')
@@ -9,10 +10,11 @@ const root = path.resolve(import.meta.dirname, '../..')
  * The browser verification of the dashboard (spec §9.5).
  *
  * Against the real stack, deliberately: Mongo and Redis from `docker
- * compose`, the API on :3000, and the dashboard through Vite on :5173 with its
- * proxy carrying `/api` and `/d` to the API. Nothing here is mocked except the
- * two states that cannot be produced on demand — a request still in flight, and
- * one that failed — which `page.route` supplies per test.
+ * compose`, the API on :3000 (or on `E2E_API_PORT`, `e2e/origin.ts`), and the
+ * dashboard through Vite on :5173 with its proxy carrying `/api` and `/d` to
+ * the API. Nothing here is mocked except the two states that cannot be
+ * produced on demand — a request still in flight, and one that failed — which
+ * `page.route` supplies per test.
  *
  * Two projects rather than two viewport arguments, because the width is what
  * the screenshots are named after and what the layout assertions differ on:
@@ -56,8 +58,13 @@ export default defineConfig({
       // description of what the API needs to run a suite against.
       command: 'npm run dev -w apps/api',
       cwd: root,
-      env: readApiEnv(),
-      url: 'http://localhost:3000/readyz',
+      //
+      // `PORT` from `e2e/origin.ts`, which the specs read too. It wins over a
+      // `PORT` in the root `.env`: the dev script loads that file with
+      // `--env-file-if-exists`, and Node never overrides a variable the
+      // process was already given.
+      env: { ...readApiEnv(), PORT: API_PORT },
+      url: `${API_ORIGIN}/readyz`,
       // A dev server somebody already has open is the one they are watching the
       // logs of. Reused rather than fought with — see the README's warning
       // about which environment that server was started with. Not on CI, where
@@ -72,7 +79,9 @@ export default defineConfig({
       cwd: root,
       // The router devtools are a floating panel over the app: in every
       // screenshot, and audited by axe as though we had written them.
-      env: { VITE_DEVTOOLS: 'off' },
+      // `VITE_API_ORIGIN` is where `vite.config.ts` proxies `/api` and `/d`,
+      // so the dashboard talks to the API started above whatever its port.
+      env: { VITE_DEVTOOLS: 'off', VITE_API_ORIGIN: API_ORIGIN },
       url: 'http://localhost:5173',
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

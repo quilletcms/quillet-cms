@@ -2395,6 +2395,13 @@ The one thing to know: `reuseExistingServer` is on, so a dev server **you**
 already have on :3000 or :5173 is used as it is, with whatever environment it
 was started with. Stop those first if you want the isolated database.
 
+`E2E_API_PORT` moves the API the suite starts off :3000 — for a machine where
+3000 is already taken (`E2E_API_PORT=3100 npm run e2e -w apps/dashboard`); the
+specs' own delivery reads and Vite's proxy follow it. That API is not meant to
+be reachable from anywhere but this machine: its session secret is filler and
+its rate limits are raised, so never run the suite on a port something forwards
+to the outside.
+
 The worker's shared seed — two projects, an owner and an editor — is read-only
 and binds no folder to a component. A spec that needs the form view, a
 component's refusal or its instance count calls `bindLandingSchema(request,

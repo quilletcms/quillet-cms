@@ -11,6 +11,7 @@ import {
   type Page,
   type Route,
 } from '@playwright/test'
+import { API_ORIGIN } from './origin'
 
 /**
  * Where `shot` writes. Gitignored: a screenshot is the evidence a run produced,
@@ -268,7 +269,7 @@ export async function readDelivery(
   const query = locale === undefined ? '' : `?locale=${locale}`
   const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
   const response = await request.get(
-    `http://localhost:3000/d/v1/${slug}/${env}/content/${documentKey}${query}`,
+    `${API_ORIGIN}/d/v1/${slug}/${env}/content/${documentKey}${query}`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(response.status(), await detail(`deliver ${documentKey}`, response)).toBe(200)

@@ -1,4 +1,5 @@
 import { expect, expectPublished, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
+import { API_ORIGIN } from './origin'
 
 /**
  * One person, one project, from having no account to reading the result through
@@ -195,7 +196,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // --- Read it back the way a site would -----------------------------------
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
   const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/prod/content/landing/hero?locale=de-DE`,
+    `${API_ORIGIN}/d/v1/${slug}/prod/content/landing/hero?locale=de-DE`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(delivered.status(), await delivered.text()).toBe(200)
