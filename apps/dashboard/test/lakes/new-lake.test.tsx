@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http } from 'msw'
-import { useLakes } from '@/api/hooks/lakes'
+import { useTakenLakeNames } from '@/api/hooks/lakes'
 import { NewLakeButton } from '@/components/lakes/new-lake-dialog'
 import { copy } from '@/lib/copy'
 import { fx } from '../msw/fixtures'
@@ -100,17 +100,18 @@ describe('New data lake', () => {
     // button is mounted on its own here, fed by the same listing — held.
     server.use(http.get(DOCUMENTS, () => delay('infinite') as never))
     function Harness() {
-      const lakes = useLakes(fx.project.slug, 'main')
+      const { taken, ready } = useTakenLakeNames(fx.project.slug, 'main')
       return (
         <NewLakeButton
           project={fx.project}
           env="main"
           urlEnv={undefined}
-          taken={new Set(lakes.items.map((lake) => lake.name))}
-          ready={!lakes.isPending && !lakes.isError}
+          taken={taken}
+          ready={ready}
         />
       )
     }
+    const puts = recordPuts()
     const user = userEvent.setup()
     await renderWithRouter(<Harness />, '/p/acme/lakes')
 
@@ -118,6 +119,11 @@ describe('New data lake', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New data lake' })
     await user.type(within(dialog).getByLabelText('Name'), 'faq-labels')
     expect(within(dialog).getByRole('button', { name: 'Create data lake' })).toBeDisabled()
+
+    // Enter is the other way to submit, and must not get round the button.
+    await user.type(within(dialog).getByLabelText('Name'), '{Enter}')
+    expect(puts).toEqual([])
+    expect(screen.getByRole('dialog', { name: 'New data lake' })).toBeInTheDocument()
   })
 })
 

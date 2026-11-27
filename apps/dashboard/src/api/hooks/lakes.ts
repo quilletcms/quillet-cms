@@ -73,6 +73,22 @@ export function useLakes(slug: string, env: string) {
   }
 }
 
+/**
+ * The names New data lake must refuse, and whether they have been read.
+ *
+ * `ready` because an unread listing and an empty one are the same empty set,
+ * and a check that passes when it checked nothing is not a check. Memoised on
+ * the listing, so the dialog's own memo over `taken` holds across renders.
+ */
+export function useTakenLakeNames(
+  slug: string,
+  env: string,
+): { taken: ReadonlySet<string>; ready: boolean } {
+  const lakes = useLakes(slug, env)
+  const taken = useMemo(() => new Set(lakes.items.map((lake) => lake.name)), [lakes.items])
+  return { taken, ready: !lakes.isPending && !lakes.isError }
+}
+
 /** One lake's fields, as its current version holds them (§7). */
 export const lakeFieldsQuery = (slug: string, env: string, name: string) =>
   queryOptions({

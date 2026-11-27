@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
-import { useLakes } from '@/api/hooks/lakes'
+import { useLakes, useTakenLakeNames } from '@/api/hooks/lakes'
 import { LakesTable } from '@/components/lakes/lakes-table'
 import { NewLakeButton } from '@/components/lakes/new-lake-dialog'
 import { PageHeader } from '@/components/page-header'
@@ -34,17 +34,11 @@ function LakesPage() {
   const { project, env } = shell.useLoaderData()
   const { env: urlEnv } = shell.useSearch()
   const lakes = useLakes(project.slug, env.key)
+  const { taken, ready } = useTakenLakeNames(project.slug, env.key)
   useBreadcrumb([{ label: copy.lakes.title }])
 
-  const ready = !lakes.isPending && !lakes.isError
   const newLake = (
-    <NewLakeButton
-      project={project}
-      env={env.key}
-      urlEnv={urlEnv}
-      taken={new Set(lakes.items.map((lake) => lake.name))}
-      ready={ready}
-    />
+    <NewLakeButton project={project} env={env.key} urlEnv={urlEnv} taken={taken} ready={ready} />
   )
 
   return (
