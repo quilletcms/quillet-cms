@@ -403,6 +403,8 @@ describe('locale fallback resolution', () => {
     let fx: Fixture
     let warn: jest.SpyInstance
 
+    // A project, a dozen writes, a 50-document sync and a 50-key publish: under a
+    // full four-worker run this setup alone outlasts the ten-second default.
     beforeAll(async () => {
       fx = await fixture()
       await live(fx, 'landing/hero', 'en-US', 'json', {
@@ -462,7 +464,7 @@ describe('locale fallback resolution', () => {
         })
         .expect(200)
       await fx.api.publish(fiftyKeys.map((key) => ({ key, locale: 'en-US' }))).expect(200)
-    })
+    }, 30_000)
 
     // `docs/mixed` is two types in two locales, which `decide` says out loud.
     beforeEach(() => {
