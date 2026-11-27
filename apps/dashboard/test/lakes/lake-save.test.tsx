@@ -13,6 +13,7 @@ const CHECKOUT = '/p/acme/lakes/checkout-errors'
 const ONE = '/api/v1/projects/:project/envs/:env/documents/*'
 const LAKE_ID = documentId('_lakes/checkout-errors', 'en-US')
 const PANEL = 'Resolve the conflict'
+const BROKE = 'The document store is unreachable.'
 
 const table = () => screen.findByRole('table', { name: 'Fields' })
 const input = (key: string) => screen.getByRole('textbox', { name: copy.lakes.fieldInput(key) })
@@ -202,5 +203,32 @@ describe('saving a data lake', () => {
         .map((box) => (box as HTMLInputElement).value),
     ).toEqual(['done', 'cardDeclined', 'expired', 'retry', 'extra'])
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('says a Reload that could not read the lake, and keeps the edits', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+    theirsLanded({ ...STORED, extra: { $ref: 'common/done' } })
+
+    await retype('errors/card-declined', 'declined')
+    await userEvent.click(saveButton())
+    await screen.findByText(copy.lakes.conflictTitle)
+
+    server.use(
+      http.get(ONE, ({ request }) =>
+        new URL(request.url).pathname.endsWith('/_lakes/checkout-errors')
+          ? HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+          : undefined,
+      ),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard and reload' }))
+
+    expect(await screen.findByText(BROKE)).toBeInTheDocument()
+    expect(screen.getByText('Could not save this data lake')).toBeInTheDocument()
+    expect(input('errors/card-declined')).toHaveValue('declined')
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
   })
 })

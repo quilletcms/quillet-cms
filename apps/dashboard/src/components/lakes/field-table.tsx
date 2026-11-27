@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { copy } from '@/lib/copy'
 import { folderOf } from '@/lib/key'
-import { MAX_FIELD_NAME, servedFromDefault } from '@/lib/lakes'
+import { MAX_FIELD_NAME, servedIn } from '@/lib/lakes'
 import { documentPath } from '@/lib/tree'
 import { TranslationMarks } from './translation-marks'
 import type { DraftField } from './use-lake-draft'
@@ -49,11 +49,12 @@ const problemId = (id: string) => `${id}-problem`
 /**
  * What the Value column says for one field in one locale (design §8.2).
  *
- * The published preview where there is one, marked `↩` when it is the default
- * locale's standing in — with the words beside the mark for whoever cannot
- * see it. A json copy has no excerpt to give, and a locale with nothing to
- * serve says so in muted words rather than as a blank that reads as an empty
- * string.
+ * Served or not is decided from the states (`servedIn`), for every type: a
+ * locale with nothing to serve says so in muted words rather than as a blank
+ * that reads as an empty string. A served text copy shows its published
+ * preview; a json copy has no excerpt to give, so it says where to see it.
+ * Either is marked `↩` when it is the default locale's standing in — with the
+ * words beside the mark for whoever cannot see it.
  */
 function Value({
   field,
@@ -65,29 +66,33 @@ function Value({
   defaultLocale: string
 }) {
   if (!field.exists) return <span>{copy.lakes.noSuchCopy}</span>
-  const served = field.locales[locale]
-  if (served === undefined || served.state === 'missing') {
+  const served = servedIn(field, locale, defaultLocale)
+  const preview = field.locales[locale]?.preview
+  if (served === null || (field.type !== 'json' && preview === undefined)) {
     return <span className="text-muted-foreground">{copy.lakes.notPublished}</span>
   }
+  const marker =
+    served === 'default' ? (
+      <>
+        {' '}
+        <span aria-hidden="true" className="text-muted-foreground">
+          ↩
+        </span>
+        <span className="sr-only">{copy.lakes.inheritedValue(defaultLocale)}</span>
+      </>
+    ) : null
   if (field.type === 'json') {
-    return <span className="text-muted-foreground">{copy.lakes.jsonValue}</span>
+    return (
+      <span>
+        <span className="text-muted-foreground">{copy.lakes.jsonValue}</span>
+        {marker}
+      </span>
+    )
   }
-  if (served.preview === undefined) {
-    return <span className="text-muted-foreground">{copy.lakes.notPublished}</span>
-  }
-  const inherited = servedFromDefault(served.state, true, locale, defaultLocale)
   return (
     <span>
-      {served.preview}
-      {inherited ? (
-        <>
-          {' '}
-          <span aria-hidden="true" className="text-muted-foreground">
-            ↩
-          </span>
-          <span className="sr-only">{copy.lakes.inheritedValue(defaultLocale)}</span>
-        </>
-      ) : null}
+      {preview}
+      {marker}
     </span>
   )
 }

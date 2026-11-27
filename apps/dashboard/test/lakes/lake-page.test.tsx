@@ -5,8 +5,9 @@ import { http, HttpResponse } from 'msw'
 import type { LakeField } from '@/api/hooks/lakes'
 import { FieldTable } from '@/components/lakes/field-table'
 import { copy } from '@/lib/copy'
+import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { seedLakeWorld } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute, renderWithRouter } from '../render'
 
 const FIELDS = '/api/v1/projects/:project/envs/:env/lakes/:name/fields'
@@ -38,6 +39,35 @@ function recordWrites(): string[] {
   server.events.on('request:start', record)
   onTestFinished(() => server.events.removeListener('request:start', record))
   return sent
+}
+
+/**
+ * A lake of json copies beside the world's: `settings/limits`, drafted in the
+ * default locale only, and `settings/flags`, published there and in uk-UA.
+ */
+function seedJsonLake() {
+  seedLakeWorld()
+  const rows = [
+    fx.documentView({ key: 'settings/limits', locale: 'en-US', content: { max: 3 } }),
+    fx.documentView({
+      key: 'settings/flags',
+      locale: 'en-US',
+      content: { beta: true },
+      publishedVersion: 1,
+    }),
+    fx.documentView({
+      key: 'settings/flags',
+      locale: 'uk-UA',
+      content: { beta: false },
+      publishedVersion: 1,
+    }),
+    fx.documentView({
+      key: '_lakes/settings',
+      title: null,
+      content: { limits: { $ref: 'settings/limits' }, flags: { $ref: 'settings/flags' } },
+    }),
+  ]
+  for (const row of rows) state.documents.set(documentId(row.key, row.locale), row)
 }
 
 async function retype(key: string, name: string) {
@@ -106,6 +136,46 @@ describe('a data lake’s page', () => {
     const value = cell(rowOf('common/done'), 'Value')
     await waitFor(() => expect(value).toHaveTextContent('Done'))
     expect(value).toHaveTextContent('↩')
+  })
+
+  it('says a json copy with nothing served is not published, rather than pointing at its JSON', async () => {
+    seedJsonLake()
+    await renderRoute('/p/acme/lakes/settings')
+    await table()
+
+    const limits = cell(rowOf('settings/limits'), 'Value')
+    await waitFor(() => expect(limits).toHaveTextContent(copy.lakes.notPublished))
+    expect(limits).not.toHaveTextContent(copy.lakes.jsonValue)
+  })
+
+  it('marks a json value served from the default locale, and not one served in its own', async () => {
+    seedJsonLake()
+    const { router } = await renderRoute('/p/acme/lakes/settings?locale=de-DE')
+    await table()
+
+    const inherited = cell(rowOf('settings/flags'), 'Value')
+    await waitFor(() => expect(inherited).toHaveTextContent(copy.lakes.jsonValue))
+    expect(inherited).toHaveTextContent('↩')
+    expect(within(inherited).getByText(copy.lakes.inheritedValue('en-US'))).toHaveClass('sr-only')
+
+    await router.navigate({ to: '.', search: { locale: 'uk-UA' } })
+    const own = cell(rowOf('settings/flags'), 'Value')
+    await waitFor(() => expect(screen.getByLabelText(copy.lakes.locale)).toHaveValue('uk-UA'))
+    expect(own).toHaveTextContent(copy.lakes.jsonValue)
+    expect(own).not.toHaveTextContent('↩')
+    expect(within(own).queryByText(copy.lakes.inheritedValue('en-US'))).toBeNull()
+  })
+
+  it('names a field’s marks by its copy while its name is cleared', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+    await within(rowOf('common/done')).findByRole('list', { name: 'Translations of done' })
+
+    await userEvent.clear(input('common/done'))
+    expect(
+      within(rowOf('common/done')).getByRole('list', { name: 'Translations of common/done' }),
+    ).toBeInTheDocument()
   })
 
   it('reads an unknown ?locale= as the default locale', async () => {
@@ -227,6 +297,22 @@ describe('a data lake’s page', () => {
     expect(screen.queryByRole('menuitem', { name: copy.lakes.openCopy })).toBeNull()
   })
 
+  it('keeps the table when every row is removed from a lake that has fields saved', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+
+    for (const name of ['done', 'cardDeclined', 'expired', 'retry']) {
+      await userEvent.click(screen.getByRole('button', { name: copy.lakes.rowActions(name) }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: copy.lakes.removeField }))
+    }
+
+    expect(screen.getByText(copy.lakes.allRemoved)).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Fields' })).toBeInTheDocument()
+    expect(screen.queryByText(copy.lakes.emptyLakeTitle)).toBeNull()
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
+  })
+
   it('says a lake with no fields is empty, and offers Add copies', async () => {
     seedLakeWorld()
     await renderRoute('/p/acme/lakes/onboarding')
@@ -234,6 +320,7 @@ describe('a data lake’s page', () => {
     expect(await screen.findByText(copy.lakes.emptyLakeTitle)).toBeInTheDocument()
     expect(screen.getByText(copy.lakes.emptyLakeDescription)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: copy.lakes.addCopies })).toBeInTheDocument()
+    expect(screen.queryByText(copy.lakes.allRemoved)).toBeNull()
   })
 
   it('says a lake that is not there is not there', async () => {
@@ -305,6 +392,12 @@ describe('a data lake’s page', () => {
   it('keeps an unsaved edit out of another environment', async () => {
     seedLakeWorld()
     const writes = recordWrites()
+    const reads: string[] = []
+    const record = ({ request }: { request: Request }) => {
+      if (request.method === 'GET') reads.push(new URL(request.url).pathname)
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
     const { router } = await renderRoute(`${CHECKOUT}?env=main`)
     await table()
 
@@ -323,6 +416,7 @@ describe('a data lake’s page', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ env: 'staging' }))
     // Remounted from staging's read: the edit made on main is not on screen.
     await waitFor(() => expect(input('common/done')).toHaveValue('done'))
+    expect(reads).toContain('/api/v1/projects/acme/envs/staging/documents/_lakes/checkout-errors')
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
     expect(writes).toEqual([])
   })

@@ -141,21 +141,41 @@ export function localeStateLabel(
 }
 
 /**
- * Whether the value shown for `locale` is the default locale's.
+ * Whether the value delivery serves for `locale` is the default locale's.
  *
- * `inherited` always is. A `draft` is too when there is a preview to show,
- * because a translation with nothing published is served the default locale's
- * published version — and the preview is there exactly when that exists. The
- * default locale has nothing to fall back to.
+ * `inherited` always is. A `draft` is too when the default locale has a
+ * published version, because a translation with nothing published of its own
+ * is served that one. The default locale has nothing to fall back to.
  */
 export function servedFromDefault(
   state: LocaleState | undefined,
-  hasPreview: boolean,
+  defaultPublished: boolean,
   locale: string,
   defaultLocale: string,
 ): boolean {
   if (locale === defaultLocale) return false
-  return state === 'inherited' || (state === 'draft' && hasPreview)
+  return state === 'inherited' || (state === 'draft' && defaultPublished)
+}
+
+/**
+ * Whose version delivery serves for a field in `locale`: `own` for the
+ * locale's published one, `default` for the default locale's standing in, and
+ * `null` when it would serve `null`.
+ *
+ * Decided from the states alone, for every type of copy: a json copy has no
+ * preview to stand for "something is published", so a rule that looked for
+ * one would call a json value served when it is not, or the other way round.
+ */
+export function servedIn(
+  field: LakeField,
+  locale: string,
+  defaultLocale: string,
+): 'own' | 'default' | null {
+  if (!field.exists) return null
+  const state = field.locales[locale]?.state
+  if (state === 'published') return 'own'
+  const defaultPublished = field.locales[defaultLocale]?.state === 'published'
+  return servedFromDefault(state, defaultPublished, locale, defaultLocale) ? 'default' : null
 }
 
 /**

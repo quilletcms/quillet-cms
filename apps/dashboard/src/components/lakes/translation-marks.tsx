@@ -33,7 +33,12 @@ export function TranslationMarks({ field, locales, defaultLocale }: TranslationM
     )
   }
   return (
-    <ul aria-label={`Translations of ${field.name}`} className="flex flex-wrap gap-x-3 gap-y-1">
+    // Named by the copy while the field's name is cleared, as the row menu is:
+    // a list called "Translations of " is a list called nothing.
+    <ul
+      aria-label={`Translations of ${field.name === '' ? field.key : field.name}`}
+      className="flex flex-wrap gap-x-3 gap-y-1"
+    >
       {locales.map((locale) => {
         const state = field.locales[locale]?.state ?? 'missing'
         const label = localeStateLabel(state, locale, defaultLocale)

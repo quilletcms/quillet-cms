@@ -519,6 +519,8 @@ export const copy = {
     emptyLakeTitle: 'No copies in this data lake yet',
     emptyLakeDescription:
       'Add copies and give each a field name, then save and publish. A site then loads them all for one locale in one request.',
+    /** Every row removed from a lake that still has fields saved: not the onboarding state. */
+    allRemoved: 'No fields left. Save to empty this data lake, or add copies.',
     howToLoad: 'How to load',
     fixNamesFirst: 'Fix the field names first',
     conflictTitle: 'This data lake moved on',

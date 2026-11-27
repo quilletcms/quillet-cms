@@ -25,7 +25,7 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
-import { lakeLoadSnippet, unpublishedFields } from '@/lib/lakes'
+import { lakeLoadSnippet, readLakeBody, unpublishedFields } from '@/lib/lakes'
 import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
 import { FieldTable } from './field-table'
@@ -123,6 +123,10 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
     (search: Record<string, unknown>) => search.version === undefined && search.env === urlEnv,
     [urlEnv],
   )
+
+  // The saved version, not the draft: removing every row is an edit to save,
+  // and only a lake with nothing saved is one still to be started.
+  const savedEmpty = useMemo(() => readLakeBody(doc.content).length === 0, [doc.content])
 
   const resolving = comparing && draft.conflict
   const named = draft.problems.size === 0
@@ -348,26 +352,33 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
           }}
           onCancel={() => setComparing(false)}
         />
-      ) : draft.fields.length === 0 ? (
+      ) : draft.fields.length === 0 && savedEmpty ? (
         <EmptyState
           title={copy.lakes.emptyLakeTitle}
           description={copy.lakes.emptyLakeDescription}
         />
       ) : (
-        <FieldTable
-          slug={project.slug}
-          urlEnv={urlEnv}
-          locales={project.locales}
-          defaultLocale={project.defaultLocale}
-          locale={shown}
-          fields={draft.fields}
-          info={info}
-          infoError={fields.error}
-          onRetry={() => void fields.refetch()}
-          problems={draft.problems}
-          onRename={draft.rename}
-          onRemove={draft.remove}
-        />
+        <>
+          {/* Every row removed from a lake that still has fields saved: Save
+              is live, so this is a change to make, not a lake to start. */}
+          {draft.fields.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{copy.lakes.allRemoved}</p>
+          ) : null}
+          <FieldTable
+            slug={project.slug}
+            urlEnv={urlEnv}
+            locales={project.locales}
+            defaultLocale={project.defaultLocale}
+            locale={shown}
+            fields={draft.fields}
+            info={info}
+            infoError={fields.error}
+            onRetry={() => void fields.refetch()}
+            problems={draft.problems}
+            onRename={draft.rename}
+            onRemove={draft.remove}
+          />
+        </>
       )}
 
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm">

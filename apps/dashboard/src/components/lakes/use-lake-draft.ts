@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, bodyErrorMessage, isApiError } from '@/api/errors'
-import { documentQuery, usePutDocument } from '@/api/hooks/documents'
+import { documentQuery, readDocument, usePutDocument } from '@/api/hooks/documents'
 import { CONFLICT_CODE, UNPROCESSABLE } from '@/components/editor/use-document-draft'
 import {
   fieldNameProblem,
@@ -200,14 +200,25 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
 
   /**
    * Their version, in place of the draft. Lossy, so the page asks first while
-   * anything is unsaved. Read past the cache's staleness so it is the head as
-   * it is now, and written into it so the page's own `doc` moves with it.
+   * anything is unsaved. A plain read rather than the cache's, so it is the
+   * head as it is now, and written into the cache on success so the page's
+   * own `doc` moves with it.
+   *
+   * Never rejects: a read that fails is said in the refusal banner, in the
+   * words a refused save gets, and the draft stays as it was. Not through
+   * `fetchQuery` for that reason — a failure there lands on the document
+   * query the route draws from, which would swap the whole page, edits and
+   * all, for an error state.
    */
   async function reload() {
-    const latest = await queryClient.fetchQuery({
-      ...documentQuery(slug, env, doc.key, doc.locale),
-      staleTime: 0,
-    })
+    let latest: DocumentView
+    try {
+      latest = await readDocument(slug, env, doc.key, doc.locale)
+    } catch (error) {
+      setRefusal(bodyErrorMessage(error))
+      return
+    }
+    queryClient.setQueryData(documentQuery(slug, env, doc.key, doc.locale).queryKey, latest)
     reseed(latest.content, latest.contentHash)
   }
 

@@ -9,6 +9,7 @@ import {
   localeStateLabel,
   readLakeBody,
   servedFromDefault,
+  servedIn,
   suggestFieldName,
   unpublishedFields,
   writeLakeBody,
@@ -137,6 +138,27 @@ describe('a locale’s state', () => {
     expect(servedFromDefault(undefined, false, 'uk-UA', 'en-US')).toBe(false)
     // The default locale has nothing to fall back to.
     expect(servedFromDefault('draft', true, 'en-US', 'en-US')).toBe(false)
+  })
+
+  it('says whose version is served from the states alone, for a json copy as for text', () => {
+    const json = (locales: LakeField['locales']) => field({ type: 'json', locales })
+    // A draft in the default locale only: nothing anywhere.
+    const drafted = json({ 'en-US': { state: 'draft' }, 'de-DE': { state: 'missing' } })
+    expect(servedIn(drafted, 'en-US', 'en-US')).toBeNull()
+    expect(servedIn(drafted, 'de-DE', 'en-US')).toBeNull()
+    // Published in the default locale: its own there, the default's elsewhere —
+    // whether the other locale has no row or only a draft of its own.
+    const live = json({
+      'en-US': { state: 'published' },
+      'de-DE': { state: 'inherited' },
+      'uk-UA': { state: 'draft' },
+    })
+    expect(servedIn(live, 'en-US', 'en-US')).toBe('own')
+    expect(servedIn(live, 'de-DE', 'en-US')).toBe('default')
+    expect(servedIn(live, 'uk-UA', 'en-US')).toBe('default')
+    // A translation of its own, and a copy that is not there.
+    expect(servedIn(json({ 'de-DE': { state: 'published' } }), 'de-DE', 'en-US')).toBe('own')
+    expect(servedIn(field({ exists: false, locales: {} }), 'en-US', 'en-US')).toBeNull()
   })
 })
 
