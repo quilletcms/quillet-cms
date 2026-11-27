@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { renderHookWithProviders, renderRoute, renderWithProviders } from '../render'
 import { server } from '../msw/server'
-import { state } from '../msw/state'
+import { seedLakeWorld, state } from '../msw/state'
 import { PromoteResults } from '@/components/promote/promote-results'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -13,6 +13,7 @@ import {
   type PromoteEntry,
   type PromotionRun,
 } from '@/api/hooks/promotion'
+import { useLakeFields } from '@/api/hooks/lakes'
 import { copy } from '@/lib/copy'
 import type { CompareItem } from '../msw/fixtures'
 
@@ -209,6 +210,30 @@ describe('chunking a selection larger than one transaction', () => {
     await waitFor(() => expect(listed).toBe(2))
     await delay(20)
     expect(listed).toBe(2)
+  })
+
+  it('refetches every data lake’s fields in the target once a chunk lands', async () => {
+    // A promotion can write a copy any lake holds, and the copy does not know
+    // which lakes those are.
+    seedLakeWorld()
+    const chunks: PromoteEntry[][] = []
+    recordChunks(chunks)
+    let read = 0
+    const record = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname.endsWith('/lakes/checkout-errors/fields')) read += 1
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
+    const { result } = renderHookWithProviders(() => {
+      useLakeFields('acme', 'main', 'checkout-errors')
+      return usePromotionRun('acme', 'main')
+    })
+    await waitFor(() => expect(read).toBe(1))
+
+    await act(async () => {
+      await result.current.run({ from: 'staging', entries: entries(1), publish: false })
+    })
+    await waitFor(() => expect(read).toBe(2))
   })
 
   it('refetches the audit trail after a run that stopped, because the chunks before it landed', async () => {

@@ -263,6 +263,9 @@ export function usePromote(slug: string, env: string) {
       void client.invalidateQueries({ queryKey: ['compare', slug, env] })
       void client.invalidateQueries({ queryKey: ['document', slug, env] })
       void client.invalidateQueries({ queryKey: ['documents', slug, env] })
+      // A promotion writes copies and lakes into this environment, and every
+      // lake holding one of them draws a different table for it.
+      void client.invalidateQueries({ queryKey: ['lake-fields', slug, env] })
     },
   })
 }
