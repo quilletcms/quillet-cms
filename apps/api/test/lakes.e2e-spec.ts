@@ -20,6 +20,7 @@ import {
   delivery,
   docs,
   registerAndLogin,
+  seedDocument,
   sync,
   type DeliveryClient,
   type DocumentsClient,
@@ -61,8 +62,7 @@ describe('data lakes, end to end', () => {
     let api: DocumentsClient
     let pushing: SyncClient
 
-    // One project for the whole block: the tests read as one author's session,
-    // and the listing below counts on being the first write under `_lakes/`.
+    // One project for the whole block: the tests read as one author's session.
     beforeAll(async () => {
       cookie = (await registerAndLogin(app)).cookie
       const project = await createProject(app, cookie, {
@@ -88,10 +88,12 @@ describe('data lakes, end to end', () => {
           },
         })
         .expect(200)
+      // Whatever else the block has saved by now, the listing holds the lake and
+      // nothing from outside the folder.
       const listed = await api.list({ prefix: '_lakes/' }).expect(200)
-      expect(listed.body.items.map((i: { key: string }) => i.key)).toEqual([
-        '_lakes/checkout-errors',
-      ])
+      const keys: string[] = listed.body.items.map((i: { key: string }) => i.key)
+      expect(keys).toContain('_lakes/checkout-errors')
+      expect(keys.filter((key) => !key.startsWith('_lakes/'))).toEqual([])
     })
 
     it.each<[string, string, PutDocumentBody, Record<string, string>]>([
@@ -216,15 +218,15 @@ describe('data lakes, end to end', () => {
       return { cookie, slug: project.slug, api }
     }
 
-    let it_: Fixture
+    let shared: Fixture
     let published: DeliveryClient
 
     beforeAll(async () => {
-      it_ = await fixture()
-      await it_.api
+      shared = await fixture()
+      await shared.api
         .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
         .expect(200)
-      await it_.api
+      await shared.api
         .publish([
           { key: 'common/done', locale: 'en-US' },
           { key: 'common/done', locale: 'uk-UA' },
@@ -232,22 +234,22 @@ describe('data lakes, end to end', () => {
           { key: '_lakes/checkout-errors', locale: 'en-US' },
         ])
         .expect(200)
-      const key = await createKey(app, it_.cookie, it_.slug, {
+      const key = await createKey(app, shared.cookie, shared.slug, {
         kind: 'delivery',
         scopes: ['content:read'],
         env: 'prod',
       })
-      published = delivery(app, it_.slug, 'prod', basicAuth(key.keyId, key.secret))
+      published = delivery(app, shared.slug, 'prod', basicAuth(key.keyId, key.secret))
     })
 
     const workQueue = (view: string) =>
       request(app.getHttpServer())
-        .get(`/api/v1/projects/${it_.slug}/envs/prod/work-queue?view=${view}`)
-        .set('Cookie', it_.cookie)
+        .get(`/api/v1/projects/${shared.slug}/envs/prod/work-queue?view=${view}`)
+        .set('Cookie', shared.cookie)
     const translations = (key: string) =>
       request(app.getHttpServer())
-        .get(`/api/v1/projects/${it_.slug}/envs/prod/translations/${key}`)
-        .set('Cookie', it_.cookie)
+        .get(`/api/v1/projects/${shared.slug}/envs/prod/translations/${key}`)
+        .set('Cookie', shared.cookie)
 
     it('is never served as content, and never listed', async () => {
       await published.content('_lakes/checkout-errors').expect(404)
@@ -283,6 +285,8 @@ describe('data lakes, end to end', () => {
   describe('the fields route', () => {
     let cookie: string[]
     let slug: string
+    let projectId: string
+    let envId: string
     let api: DocumentsClient
 
     /** A text copy longer than a preview, so the cut can be seen. */
@@ -294,6 +298,8 @@ describe('data lakes, end to end', () => {
       cookie = (await registerAndLogin(app)).cookie
       const fx = await seedLakeProject(app, cookie)
       slug = fx.slug
+      projectId = fx.projectId
+      envId = fx.envId
       api = fx.api
       await api.put('errors/expired', 'en-US', { type: 'text', content: 'Expired' }).expect(200)
       await api.put('long/one', 'en-US', { type: 'text', content: LONG }).expect(200)
@@ -378,9 +384,34 @@ describe('data lakes, end to end', () => {
     })
 
     it('answers 404 for an unknown lake and 422 for a bad name', async () => {
-      await api.lakeFields('nope').expect(404)
-      expect((await api.lakeFields('Bad_Name').expect(422)).body.fields).toEqual({
-        name: BAD_LAKE_NAME,
+      expect((await api.lakeFields('nope').expect(404)).body.message).toBe('No such document.')
+      const bad = await api.lakeFields('Bad_Name').expect(422)
+      expect(bad.body.message).toBe('Could not read the data lake.')
+      expect(bad.body.fields).toEqual({ name: BAD_LAKE_NAME })
+    })
+
+    it('reads a stored lake that breaks the rules with the bad entries left out, not a 500', async () => {
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: '_lakes/broken',
+        content: {
+          ok: { $ref: 'common/done' },
+          'Bad-Name': { $ref: 'common/done' },
+          text: 'Done',
+          reserved: { $ref: '_schemas/hero' },
+        },
+      })
+      const res = await api.lakeFields('broken').expect(200)
+      expect(res.body.fields.map((f: { name: string }) => f.name)).toEqual(['ok', 'reserved'])
+      expect(res.body.fields[0]).toMatchObject({ key: 'common/done', exists: true })
+      expect(res.body.fields[1]).toEqual({
+        name: 'reserved',
+        key: '_schemas/hero',
+        exists: false,
+        type: null,
+        title: null,
+        locales: {},
       })
     })
 
