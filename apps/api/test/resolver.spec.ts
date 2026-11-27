@@ -3,7 +3,14 @@ import { contentHash } from '../src/documents/content-hash'
 import { DEFAULT_REF_DEPTH } from '../src/documents/resolved'
 import { ResolverService, type ResolveContext } from '../src/documents/resolver.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
-import { createProject, docs, registerAndLogin, type DocumentsClient } from './helpers/factory'
+import {
+  createProject,
+  docs,
+  registerAndLogin,
+  sync,
+  type DocumentsClient,
+} from './helpers/factory'
+import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
 
 /** Long enough that two publishes land in different milliseconds. */
@@ -28,6 +35,8 @@ describe('locale fallback resolution', () => {
   /** A project with `en-US` as its default and `de-DE` and `fr-FR` alongside it. */
   type Fixture = {
     api: DocumentsClient
+    /** The owner's session, for the routes `api` does not cover. */
+    cookie: string[]
     ctx: ResolveContext
     /** `resolve` bound to this project, defaulting to "what is live now". */
     resolve: (
@@ -59,6 +68,7 @@ describe('locale fallback resolution', () => {
 
     return {
       api,
+      cookie,
       ctx,
       // The depth is explicit because `resolve` has no default: these fixtures
       // hold no references, so the number only has to be a legal one. The
@@ -376,6 +386,155 @@ describe('locale fallback resolution', () => {
     it('stays quiet when the two locales agree', async () => {
       await fx.resolve('mixed/page', 'en-US')
       expect(warn).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('resolving many keys at once', () => {
+    /** A component whose `sku` is one value across every locale. */
+    const PART = {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        sku: { type: 'string', 'x-quillet': { translatable: false } },
+      },
+      additionalProperties: false,
+    }
+    const fiftyKeys = Array.from({ length: 50 }, (_, i) => `bulk/k${i}`)
+    let fx: Fixture
+    let warn: jest.SpyInstance
+
+    beforeAll(async () => {
+      fx = await fixture()
+      await live(fx, 'landing/hero', 'en-US', 'json', {
+        title: 'Hello',
+        body: 'Text',
+        hero: { headline: 'Big', sub: 'Small' },
+      })
+      await live(fx, 'landing/hero', 'de-DE', 'json', {
+        title: 'Hallo',
+        hero: { headline: 'Gross' },
+      })
+      await live(fx, 'landing/de-only', 'de-DE', 'json', { title: 'Nur Deutsch' })
+      await live(fx, 'docs/intro', 'en-US', 'md', '# Intro')
+      await live(fx, 'docs/mixed', 'en-US', 'text', 'Plain')
+      await live(fx, 'docs/mixed', 'de-DE', 'md', '# Gemischt')
+
+      await fx.api.put('_schemas/part', 'en-US', { type: 'json', content: PART }).expect(200)
+      await fx.api.publish([{ key: '_schemas/part' }]).expect(200)
+      await fx.api
+        .put('components/shared', 'en-US', {
+          type: 'json',
+          schema: 'part',
+          content: { title: 'Widget', sku: 'A1' },
+        })
+        .expect(200)
+      // Bound by the default locale's row: the translation names no schema.
+      await fx.api
+        .put('components/shared', 'de-DE', { type: 'json', content: { title: 'Teil' } })
+        .expect(200)
+      // Bound by its folder, which is the one binding only the folder read sees.
+      await fx.api
+        .put('shelf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'part' } })
+        .expect(200)
+      await fx.api
+        .put('shelf/lamp', 'en-US', { type: 'json', content: { title: 'Lamp', sku: 'L1' } })
+        .expect(200)
+      await fx.api
+        .put('shelf/lamp', 'de-DE', { type: 'json', content: { title: 'Lampe' } })
+        .expect(200)
+      await fx.api
+        .publish([
+          { key: 'components/shared', locale: 'en-US' },
+          { key: 'components/shared', locale: 'de-DE' },
+          { key: 'shelf/lamp', locale: 'en-US' },
+          { key: 'shelf/lamp', locale: 'de-DE' },
+        ])
+        .expect(200)
+
+      await sync(app, fx.cookie, fx.ctx.projectSlug, 'prod')
+        .bulk({
+          documents: fiftyKeys.map((key, i) => ({
+            key,
+            locale: 'en-US',
+            type: 'text',
+            content: `Copy ${i}`,
+          })),
+        })
+        .expect(200)
+      await fx.api.publish(fiftyKeys.map((key) => ({ key, locale: 'en-US' }))).expect(200)
+    })
+
+    // `docs/mixed` is two types in two locales, which `decide` says out loud.
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    })
+    afterEach(() => {
+      warn.mockRestore()
+    })
+
+    it('answers each key exactly as resolve() does at refs=0', async () => {
+      const keys = [
+        'landing/hero',
+        'landing/de-only',
+        'docs/intro',
+        'docs/mixed',
+        'components/shared',
+        'shelf/lamp',
+        'nothing/here',
+      ]
+      for (const locale of ['en-US', 'de-DE']) {
+        const many = await resolver.resolvePublishedMany(fx.ctx, keys, locale)
+        for (const key of keys) {
+          expect(many.get(key) ?? null).toEqual(
+            await resolver.resolve(fx.ctx, key, locale, null, 0, 'published'),
+          )
+        }
+      }
+    })
+
+    it('applies the shared paths of the component the key is bound to', async () => {
+      const many = await resolver.resolvePublishedMany(
+        fx.ctx,
+        ['components/shared', 'shelf/lamp'],
+        'de-DE',
+      )
+      // `sku` comes from the default locale and is not a fallback: it is shared.
+      expect(many.get('components/shared')?.content).toEqual({ title: 'Teil', sku: 'A1' })
+      expect(many.get('components/shared')?._meta.fallbacks).toEqual([])
+      expect(many.get('shelf/lamp')?.content).toEqual({ title: 'Lampe', sku: 'L1' })
+      expect(many.get('shelf/lamp')?._meta.fallbacks).toEqual([])
+    })
+
+    it('answers a key asked twice once, and a key that is nothing with null', async () => {
+      const many = await resolver.resolvePublishedMany(
+        fx.ctx,
+        ['docs/intro', 'docs/intro', 'nothing/here'],
+        'de-DE',
+      )
+      expect([...many.keys()]).toEqual(['docs/intro', 'nothing/here'])
+      expect(many.get('nothing/here')).toBeNull()
+    })
+
+    it('asks Mongo the same number of times for 2 keys as for 50', async () => {
+      const two = await countQueries(app, () =>
+        resolver.resolvePublishedMany(fx.ctx, ['bulk/k0', 'bulk/k1'], 'de-DE'),
+      )
+      const fifty = await countQueries(app, () =>
+        resolver.resolvePublishedMany(fx.ctx, fiftyKeys, 'de-DE'),
+      )
+      expect(fifty).toBe(two)
+      expect(two).toBeLessThanOrEqual(4)
+      // A hook that never fired would pass both of the above with nothing
+      // counted: these copies are text in one locale, so a row read and a
+      // version read, and no schema or folder to ask.
+      expect(two).toBe(2)
+    })
+
+    it('reads a draft never', async () => {
+      await fx.api.put('docs/intro', 'en-US', { type: 'md', content: '# Draft' }).expect(200)
+      const many = await resolver.resolvePublishedMany(fx.ctx, ['docs/intro'], 'en-US')
+      expect(many.get('docs/intro')?.content).not.toBe('# Draft')
+      expect(many.get('docs/intro')?.content).toBe('# Intro')
     })
   })
 })
