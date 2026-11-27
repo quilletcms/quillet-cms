@@ -5,7 +5,7 @@ import { singletonKeyOf } from '../schemas/singletons'
 import { defaultLocaleBindings } from './bases'
 import { scopeOf, type ContentContext } from './context'
 import { INDEX_KEY } from './key.util'
-import type { FoldersService } from './folders.service'
+import { FOLDERS_WITHOUT_DEFAULTS, type FoldersService } from './folders.service'
 import type { DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from './views'
 
@@ -396,9 +396,7 @@ export async function countBoundTo(
         // reserved folders bind by their key or by nothing: the keys
         // `effectiveSettingsFor` nulls `defaultSchema` for.
         { key: { $not: INDEX_KEY } },
-        { key: { $not: /^_schemas\// } },
-        { key: { $not: /^_singletons\// } },
-        { key: { $not: /^_lakes\// } },
+        ...FOLDERS_WITHOUT_DEFAULTS.map((prefix) => ({ key: { $not: under(prefix) } })),
         ...(keyBound.length > 0 ? [{ key: { $nin: keyBound } }] : []),
         { $or: inherits },
       ],
