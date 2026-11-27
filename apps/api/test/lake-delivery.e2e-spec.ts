@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { LAKE_ONLY_PUBLISHED } from '../src/delivery/inputs'
+import { TOO_MANY_LAKE_FIELDS } from '../src/documents/lake-rules'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
@@ -13,9 +15,11 @@ import {
   docs,
   registerAndLogin,
   seedDocument,
+  sync,
   type DeliveryClient,
   type DocumentsClient,
 } from './helpers/factory'
+import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
 
 /** The design's own lake (§6.2). */
@@ -28,6 +32,86 @@ const CHECKOUT_ERRORS = {
 /** Two fields filled from one json copy. */
 const LANDING = { hero: { $ref: 'copy/hero' }, again: { $ref: 'copy/hero' } }
 
+/** One project holding the fixture lakes, and the clients a suite reads it through. */
+type Fixture = {
+  slug: string
+  projectId: string
+  envId: string
+  api: DocumentsClient
+  /** A delivery key with `content:read` and nothing else. */
+  d: DeliveryClient
+}
+
+/**
+ * A project with `checkout-errors` and `landing` published, the copies they
+ * hold, and a delivery key — the fixture every suite in this file starts from.
+ */
+async function seedProject(app: INestApplication, cookie: string[]): Promise<Fixture> {
+  const project = await createProject(app, cookie, {
+    defaultLocale: 'en-US',
+    locales: ['en-US', 'uk-UA', 'de-DE'],
+  })
+  const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
+  const api = docs(app, cookie, project.slug, 'prod')
+
+  await api.put('common/done', 'en-US', { type: 'text', content: 'Done' }).expect(200)
+  await api.put('common/done', 'uk-UA', { type: 'text', content: 'Готово' }).expect(200)
+  await api
+    .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
+    .expect(200)
+  await api
+    .put('copy/hero', 'en-US', { type: 'json', content: { title: 'Hello', sub: 'Small' } })
+    .expect(200)
+  await api.put('copy/hero', 'uk-UA', { type: 'json', content: { title: 'Привіт' } }).expect(200)
+  await api
+    .put('_lakes/checkout-errors', 'en-US', { type: 'json', content: CHECKOUT_ERRORS })
+    .expect(200)
+  await api.put('_lakes/landing', 'en-US', { type: 'json', content: LANDING }).expect(200)
+  await api
+    .publish([
+      { key: 'common/done', locale: 'en-US' },
+      { key: 'common/done', locale: 'uk-UA' },
+      { key: 'errors/card-declined', locale: 'en-US' },
+      { key: 'copy/hero', locale: 'en-US' },
+      { key: 'copy/hero', locale: 'uk-UA' },
+      { key: '_lakes/checkout-errors', locale: 'en-US' },
+      { key: '_lakes/landing', locale: 'en-US' },
+    ])
+    .expect(200)
+
+  const key = await createKey(app, cookie, project.slug, {
+    kind: 'delivery',
+    scopes: ['content:read'],
+    env: 'prod',
+  })
+  const d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
+  return { slug: project.slug, projectId: project.id, envId, api, d }
+}
+
+/**
+ * The `media` lake: one field filled from a json copy holding a private asset.
+ * Returns the asset's id.
+ */
+async function seedMedia(app: INestApplication, cookie: string[], fx: Fixture): Promise<string> {
+  const asset = await assets(app, cookie, fx.slug)
+    .upload('wide.png', { visibility: 'private' })
+    .expect(201)
+  const id = asset.body.id as string
+  await fx.api
+    .put('copy/media', 'en-US', { type: 'json', content: { image: { $asset: id } } })
+    .expect(200)
+  await fx.api
+    .put('_lakes/media', 'en-US', { type: 'json', content: { media: { $ref: 'copy/media' } } })
+    .expect(200)
+  await fx.api
+    .publish([
+      { key: 'copy/media', locale: 'en-US' },
+      { key: '_lakes/media', locale: 'en-US' },
+    ])
+    .expect(200)
+  return id
+}
+
 describe('GET /d/v1/:project/:env/lake/:name', () => {
   let harness: TestApp
   let app: INestApplication
@@ -37,51 +121,18 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
   let envId: string
   let api: DocumentsClient
   let d: DeliveryClient
+  let fixture: Fixture
 
   beforeAll(async () => {
     harness = await withTestApp()
     app = harness.app
     cookie = (await registerAndLogin(app)).cookie
-    const project = await createProject(app, cookie, {
-      defaultLocale: 'en-US',
-      locales: ['en-US', 'uk-UA', 'de-DE'],
-    })
-    slug = project.slug
-    projectId = project.id
-    envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
-    api = docs(app, cookie, slug, 'prod')
-
-    await api.put('common/done', 'en-US', { type: 'text', content: 'Done' }).expect(200)
-    await api.put('common/done', 'uk-UA', { type: 'text', content: 'Готово' }).expect(200)
-    await api
-      .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
-      .expect(200)
-    await api
-      .put('copy/hero', 'en-US', { type: 'json', content: { title: 'Hello', sub: 'Small' } })
-      .expect(200)
-    await api.put('copy/hero', 'uk-UA', { type: 'json', content: { title: 'Привіт' } }).expect(200)
-    await api
-      .put('_lakes/checkout-errors', 'en-US', { type: 'json', content: CHECKOUT_ERRORS })
-      .expect(200)
-    await api.put('_lakes/landing', 'en-US', { type: 'json', content: LANDING }).expect(200)
-    await api
-      .publish([
-        { key: 'common/done', locale: 'en-US' },
-        { key: 'common/done', locale: 'uk-UA' },
-        { key: 'errors/card-declined', locale: 'en-US' },
-        { key: 'copy/hero', locale: 'en-US' },
-        { key: 'copy/hero', locale: 'uk-UA' },
-        { key: '_lakes/checkout-errors', locale: 'en-US' },
-        { key: '_lakes/landing', locale: 'en-US' },
-      ])
-      .expect(200)
-
-    const key = await createKey(app, cookie, slug, {
-      kind: 'delivery',
-      scopes: ['content:read'],
-      env: 'prod',
-    })
-    d = delivery(app, slug, 'prod', basicAuth(key.keyId, key.secret))
+    fixture = await seedProject(app, cookie)
+    slug = fixture.slug
+    projectId = fixture.projectId
+    envId = fixture.envId
+    api = fixture.api
+    d = fixture.d
   }, 60_000)
 
   afterAll(async () => {
@@ -249,22 +300,7 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
   })
 
   it('signs a private asset only for a key holding assets:private, cached apart', async () => {
-    const asset = await assets(app, cookie, slug)
-      .upload('wide.png', { visibility: 'private' })
-      .expect(201)
-    const id = asset.body.id as string
-    await api
-      .put('copy/media', 'en-US', { type: 'json', content: { image: { $asset: id } } })
-      .expect(200)
-    await api
-      .put('_lakes/media', 'en-US', { type: 'json', content: { media: { $ref: 'copy/media' } } })
-      .expect(200)
-    await api
-      .publish([
-        { key: 'copy/media', locale: 'en-US' },
-        { key: '_lakes/media', locale: 'en-US' },
-      ])
-      .expect(200)
+    const id = await seedMedia(app, cookie, fixture)
 
     const scoped = await createKey(app, cookie, slug, {
       kind: 'delivery',
@@ -285,5 +321,173 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       expect(signed.body.fields.media.image.url).toMatch(/[?&]sig=/)
       expect(signed.body._meta.assets).toEqual([{ path: 'media.image', id }])
     }
+  })
+
+  describe('caching', () => {
+    // A project of its own: the tests above leave drafts on the shared one,
+    // and these pin the versions and the copy each read should see.
+    let fx: Fixture
+    let mediaId: string
+    let cache: DeliveryCacheService
+
+    beforeAll(async () => {
+      fx = await seedProject(app, cookie)
+      mediaId = await seedMedia(app, cookie, fx)
+      cache = app.get(DeliveryCacheService)
+    }, 60_000)
+
+    /** Saves and publishes one text copy. */
+    async function live(key: string, locale: string, content: string): Promise<void> {
+      await fx.api.put(key, locale, { type: 'text', content }).expect(200)
+      await fx.api.publish([{ key, locale }]).expect(200)
+    }
+
+    /**
+     * Reads the lake and proves the answer is now in Redis, so the read after a
+     * change is the cache's to get wrong rather than a fresh resolution.
+     */
+    async function warm(name: string, locale = 'en-US') {
+      const res = await fx.d.lake(name, { locale }).expect(200)
+      const key = cache.lakeKey(fx.projectId, fx.envId, name, locale, false)
+      expect(await harness.redis.exists(key)).toBe(1)
+      return res
+    }
+
+    it('changes when a copy in it is published, with no action on the lake', async () => {
+      expect((await warm('checkout-errors', 'uk-UA')).body.fields.done).toBe('Готово')
+      await live('common/done', 'uk-UA', 'Гаразд')
+      const res = await fx.d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields.done).toBe('Гаразд')
+      expect(res.body._meta.version).toBe(1)
+
+      // And back, which is a second publish of the same copy and the value the
+      // tests below expect it to hold.
+      await live('common/done', 'uk-UA', 'Готово')
+      expect((await fx.d.lake('checkout-errors', { locale: 'uk-UA' })).body.fields.done).toBe(
+        'Готово',
+      )
+    })
+
+    it('changes when a copy in it is unpublished', async () => {
+      expect((await warm('checkout-errors', 'uk-UA')).body.fields.cardDeclined).toBe(
+        'Card declined',
+      )
+      await fx.api.unpublish([{ key: 'errors/card-declined' }]).expect(200)
+      const res = await fx.d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields.cardDeclined).toBeNull()
+      expect(res.body._meta.fields.cardDeclined).toEqual({
+        key: 'errors/card-declined',
+        missing: true,
+      })
+    })
+
+    it('changes when the lake itself is published again', async () => {
+      const before = await warm('checkout-errors', 'uk-UA')
+      expect(before.body.fields).not.toHaveProperty('extra')
+      expect(before.body._meta.version).toBe(1)
+      await fx.api
+        .put('_lakes/checkout-errors', 'en-US', {
+          type: 'json',
+          content: { ...CHECKOUT_ERRORS, extra: { $ref: 'common/done' } },
+        })
+        .expect(200)
+      await fx.api.publish([{ key: '_lakes/checkout-errors', locale: 'en-US' }]).expect(200)
+
+      const after = await fx.d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)
+      expect(after.body.fields.extra).toBe('Готово')
+      expect(after.body._meta.version).toBe(2)
+      expect(after.headers.etag).not.toBe(before.headers.etag)
+    })
+
+    it('changes when a copy that did not exist is created and published', async () => {
+      expect((await warm('checkout-errors', 'uk-UA')).body.fields.expired).toBeNull()
+      await live('errors/expired', 'en-US', 'Expired')
+      const res = await fx.d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields.expired).toBe('Expired')
+      expect(res.body._meta.fields.expired).toMatchObject({
+        key: 'errors/expired',
+        locale: 'en-US',
+        version: 1,
+      })
+    })
+
+    it('changes when an asset inside a json copy is described differently', async () => {
+      const before = await warm('media')
+      expect(before.body.fields.media.image.id).toBe(mediaId)
+      expect(before.body.fields.media.image.alt).not.toBe('A wide blue field')
+      await assets(app, cookie, fx.slug).patch(mediaId, { alt: 'A wide blue field' }).expect(200)
+      expect((await fx.d.lake('media')).body.fields.media.image.alt).toBe('A wide blue field')
+    })
+
+    it('answers a 1000-field lake from as many queries as a 2-field one, and refuses a 1001st', async () => {
+      // Its own project, so nothing else in this file waits on a thousand
+      // copies or reads past them.
+      const project = await createProject(app, cookie, {
+        defaultLocale: 'en-US',
+        locales: ['en-US', 'uk-UA'],
+      })
+      const api = docs(app, cookie, project.slug, 'prod')
+      const keys = Array.from({ length: 1000 }, (_, i) => `bulk/k${i}`)
+      // Pushed rather than saved one by one: the bulk route takes 500 at a
+      // time, and publish 200.
+      const pushing = sync(app, cookie, project.slug, 'prod')
+      for (let start = 0; start < keys.length; start += 500) {
+        await pushing
+          .bulk({
+            documents: keys.slice(start, start + 500).map((key, i) => ({
+              key,
+              locale: 'en-US',
+              type: 'text',
+              content: `Copy ${start + i}`,
+            })),
+          })
+          .expect(200)
+      }
+      for (let start = 0; start < keys.length; start += 200) {
+        await api
+          .publish(keys.slice(start, start + 200).map((key) => ({ key, locale: 'en-US' })))
+          .expect(200)
+      }
+      const lakeOf = (count: number) =>
+        Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [`f${i}`, { $ref: `bulk/k${i}` }]),
+        )
+      await api.put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1000) }).expect(200)
+      await api.put('_lakes/small', 'en-US', { type: 'json', content: lakeOf(2) }).expect(200)
+      await api
+        .publish([
+          { key: '_lakes/big', locale: 'en-US' },
+          { key: '_lakes/small', locale: 'en-US' },
+        ])
+        .expect(200)
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const big = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
+
+      // Warms the key guard and the project's lookups, in the default locale,
+      // so neither counted read below finds its own answer cached.
+      await big.lake('small').expect(200)
+      const smallCount = await countQueries(app, () =>
+        big.lake('small', { locale: 'uk-UA' }).expect(200),
+      )
+      const bigCount = await countQueries(app, () =>
+        big.lake('big', { locale: 'uk-UA' }).expect(200),
+      )
+      expect(bigCount).toBe(smallCount)
+      expect(smallCount).toBeGreaterThan(0)
+
+      const res = await big.lake('big', { locale: 'uk-UA' }).expect(200)
+      expect(Object.keys(res.body.fields)).toHaveLength(1000)
+      expect(res.body.fields.f999).toBe('Copy 999')
+      expect(res.body._meta.fields.f999).toMatchObject({ key: 'bulk/k999', fallbacks: ['*'] })
+
+      const refused = await api
+        .put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1001) })
+        .expect(422)
+      expect(refused.body.fields).toEqual({ content: TOO_MANY_LAKE_FIELDS })
+    }, 180_000)
   })
 })
