@@ -542,6 +542,45 @@ export type TranslationsView = {
   locales: TranslationStatus[]
 }
 
+/**
+ * What one locale of a lake's copy is, as the lake page draws it (§7).
+ *
+ * Published-side, unlike `TranslationStatus`: the question is what a site
+ * reading the lake gets in this locale, so `draft` and `inherited` are about
+ * which published version delivery would fall back to, not about completeness.
+ */
+export const LAKE_FIELD_STATES = ['published', 'draft', 'inherited', 'missing'] as const
+
+export type LakeFieldState = (typeof LAKE_FIELD_STATES)[number]
+
+/** `LakeFieldLocale`: one locale of one field. */
+export type LakeFieldLocale = {
+  state: LakeFieldState
+  /** What delivery would serve, cut to 120; absent for json, and wherever delivery answers null. */
+  preview?: string
+}
+
+/** `LakeFieldView`: one field of a lake, and its copy in every project locale. */
+export type LakeFieldView = {
+  name: string
+  key: string
+  /** Any live row of the copy, in any locale. */
+  exists: boolean
+  /** From the default locale's row, otherwise the first; `null` when the copy does not exist. */
+  type: 'json' | 'md' | 'text' | null
+  title: string | null
+  /** Every project locale when the copy exists; `{}` when it does not. */
+  locales: Record<string, LakeFieldLocale>
+}
+
+/** `LakeFieldsView`: the lake's current version, its fields in body order. */
+export type LakeFieldsView = {
+  name: string
+  version: number
+  publishedVersion: number | null
+  fields: LakeFieldView[]
+}
+
 /** One entry of a document's history. Immutable, so there is nothing to hide. */
 export type DocumentVersionView = {
   number: number

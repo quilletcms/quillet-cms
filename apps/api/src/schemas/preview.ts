@@ -41,8 +41,20 @@ export function previewOf(content: unknown, field: string | null): string | null
   if (field === null) return null
   if (content === null || typeof content !== 'object' || Array.isArray(content)) return null
   const value = (content as Record<string, unknown>)[field]
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
+  return typeof value === 'string' ? excerptOf(value) : null
+}
+
+/**
+ * `text` trimmed and cut to `PREVIEW_LIMIT` code points, or `null` when
+ * nothing visible is left.
+ *
+ * The cut `previewOf` makes, for a caller that already holds the string — a
+ * data lake's field row previews a text or Markdown copy's whole body. One
+ * rule for both, so every label the API cuts is cut the same way, by the
+ * character a person sees rather than by UTF-16 unit.
+ */
+export function excerptOf(text: string): string | null {
+  const trimmed = text.trim()
   if (trimmed === '') return null
   const characters = [...trimmed]
   return characters.length > PREVIEW_LIMIT ? characters.slice(0, PREVIEW_LIMIT).join('') : trimmed

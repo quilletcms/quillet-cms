@@ -15,6 +15,8 @@ import { DerivedFieldsService } from './derived-fields'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
+import { LakesController } from './lakes.controller'
+import { LakesService } from './lakes.service'
 import { PublishImpactService } from './publish-impact.service'
 import { PublishingController } from './publishing.controller'
 import { PublishingService } from './publishing.service'
@@ -70,11 +72,12 @@ import { WorkQueueService } from './work-queue.service'
   // binding and so needs `FoldersService`. The import between the two modules
   // already runs this way; declaring them there instead would need a
   // `forwardRef`, which is a cycle with a decorator on it.
-  controllers: [DocumentsController, PublishingController, SchemasController],
+  controllers: [DocumentsController, LakesController, PublishingController, SchemasController],
   providers: [
     FoldersService,
     DerivedFieldsService,
     DocumentsService,
+    LakesService,
     DocumentsQueryService,
     PublishImpactService,
     PublishingService,

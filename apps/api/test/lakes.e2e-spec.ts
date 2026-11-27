@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common'
 import {
   BAD_FIELD_NAME,
   BAD_LAKE_KEY,
+  BAD_LAKE_NAME,
   LAKE_DEFAULT_LOCALE_ONLY,
   LAKE_FIELD_IS_REFERENCE,
   LAKE_HAS_NO_SCHEMA,
@@ -24,6 +25,8 @@ import {
   type PutDocumentBody,
   type SyncClient,
 } from './helpers/factory'
+import { seedLakeProject } from './helpers/lakes'
+import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
 
 /** A component a folder can default to, so the default has something to bind. */
@@ -258,6 +261,156 @@ describe('data lakes, end to end', () => {
       expect(res.body.usedBy).toContainEqual(
         expect.objectContaining({ key: '_lakes/checkout-errors' }),
       )
+    })
+  })
+
+  describe('the fields route', () => {
+    let cookie: string[]
+    let slug: string
+    let api: DocumentsClient
+
+    /** A text copy longer than a preview, so the cut can be seen. */
+    const LONG = 'x'.repeat(150)
+
+    // The shared fixture, plus `errors/expired` as an en-US draft and a long
+    // copy in `landing`. The tests run in order: two of them save on top.
+    beforeAll(async () => {
+      cookie = (await registerAndLogin(app)).cookie
+      const fx = await seedLakeProject(app, cookie)
+      slug = fx.slug
+      api = fx.api
+      await api.put('errors/expired', 'en-US', { type: 'text', content: 'Expired' }).expect(200)
+      await api.put('long/one', 'en-US', { type: 'text', content: LONG }).expect(200)
+      await api.publish([{ key: 'long/one', locale: 'en-US' }]).expect(200)
+      await api
+        .put('_lakes/landing', 'en-US', {
+          type: 'json',
+          content: {
+            hero: { $ref: 'copy/hero' },
+            again: { $ref: 'copy/hero' },
+            long: { $ref: 'long/one' },
+          },
+        })
+        .expect(200)
+    }, 60_000)
+
+    it('answers each field’s four states, per project locale', async () => {
+      const res = await api.lakeFields('checkout-errors').expect(200)
+      expect(res.body).toMatchObject({ name: 'checkout-errors', version: 1, publishedVersion: 1 })
+      const [done, card, expired] = res.body.fields
+      expect(done).toEqual({
+        name: 'done',
+        key: 'common/done',
+        exists: true,
+        type: 'text',
+        title: null,
+        locales: {
+          'en-US': { state: 'published', preview: 'Done' },
+          'uk-UA': { state: 'published', preview: 'Готово' },
+          'de-DE': { state: 'inherited', preview: 'Done' },
+        },
+      })
+      expect(card.locales['uk-UA']).toEqual({ state: 'inherited', preview: 'Card declined' })
+      expect(expired.locales).toEqual({
+        'en-US': { state: 'draft' },
+        'uk-UA': { state: 'missing' },
+        'de-DE': { state: 'missing' },
+      })
+    })
+
+    it('says draft for a translation saved but not published, previewing what delivery serves', async () => {
+      await api
+        .put('errors/card-declined', 'uk-UA', { type: 'text', content: 'Картку відхилено' })
+        .expect(200)
+      const card = (await api.lakeFields('checkout-errors').expect(200)).body.fields[1]
+      expect(card.locales['uk-UA']).toEqual({ state: 'draft', preview: 'Card declined' })
+    })
+
+    it('reads the draft head of the lake, and marks a copy that does not exist', async () => {
+      await api
+        .put('_lakes/checkout-errors', 'en-US', {
+          type: 'json',
+          content: { gone: { $ref: 'no/such' } },
+        })
+        .expect(200)
+      const res = await api.lakeFields('checkout-errors').expect(200)
+      expect(res.body).toMatchObject({ version: 2, publishedVersion: 1 })
+      expect(res.body.fields).toEqual([
+        { name: 'gone', key: 'no/such', exists: false, type: null, title: null, locales: {} },
+      ])
+    })
+
+    it('omits the preview of a json copy and cuts a long one to 120', async () => {
+      const res = await api.lakeFields('landing').expect(200)
+      expect(res.body).toMatchObject({ version: 2, publishedVersion: 1 })
+      const [hero, again, long] = res.body.fields
+      expect(hero).toEqual({
+        name: 'hero',
+        key: 'copy/hero',
+        exists: true,
+        type: 'json',
+        title: null,
+        locales: {
+          'en-US': { state: 'published' },
+          'uk-UA': { state: 'published' },
+          'de-DE': { state: 'inherited' },
+        },
+      })
+      expect(again).toEqual({ ...hero, name: 'again' })
+      expect(long.locales['en-US']).toEqual({ state: 'published', preview: 'x'.repeat(120) })
+      expect(long.locales['de-DE']).toEqual({ state: 'inherited', preview: 'x'.repeat(120) })
+    })
+
+    it('answers 404 for an unknown lake and 422 for a bad name', async () => {
+      await api.lakeFields('nope').expect(404)
+      expect((await api.lakeFields('Bad_Name').expect(422)).body.fields).toEqual({
+        name: BAD_LAKE_NAME,
+      })
+    })
+
+    it('reads a lake of thirty copies from the queries a lake of two takes', async () => {
+      const keys = Array.from({ length: 30 }, (_, i) => `wide/k${i}`)
+      await sync(app, cookie, slug, 'prod')
+        .bulk({
+          documents: keys.map((key) => ({ key, type: 'text', content: key })),
+        })
+        .expect(200)
+      const lakeOver = (some: string[]) =>
+        Object.fromEntries(some.map((key, i) => [`f${i}`, { $ref: key }]))
+      await api
+        .put('_lakes/narrow', 'en-US', { type: 'json', content: lakeOver(keys.slice(0, 2)) })
+        .expect(200)
+      await api.put('_lakes/wide', 'en-US', { type: 'json', content: lakeOver(keys) }).expect(200)
+
+      // One call first, so whatever the guards cache is warm for both counts.
+      await api.lakeFields('narrow').expect(200)
+      const narrow = await countQueries(app, () => api.lakeFields('narrow').expect(200))
+      const wide = await countQueries(app, () => api.lakeFields('wide').expect(200))
+      expect(wide).toBe(narrow)
+    })
+
+    it('is readable by a viewer and a cli key, and by no delivery key', async () => {
+      const viewer = await registerAndLogin(app)
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/members`)
+        .set('Cookie', cookie)
+        .send({ email: viewer.user.email, role: 'viewer' })
+        .expect(201)
+      await docs(app, viewer.cookie, slug, 'prod').lakeFields('landing').expect(200)
+
+      const cli = await createKey(app, cookie, slug, { kind: 'cli', scopes: ['content:read'] })
+      await docs(app, basicAuth(cli.keyId, cli.secret), slug, 'prod')
+        .lakeFields('landing')
+        .expect(200)
+
+      const key = await createKey(app, cookie, slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      await docs(app, basicAuth(key.keyId, key.secret), slug, 'prod')
+        .lakeFields('landing')
+        .expect(403)
     })
   })
 })

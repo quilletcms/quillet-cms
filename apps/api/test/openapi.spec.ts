@@ -46,6 +46,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/compare',
   '/api/v1/projects/{project}/envs/{env}/documents',
   '/api/v1/projects/{project}/envs/{env}/documents/{key}',
+  '/api/v1/projects/{project}/envs/{env}/lakes/{name}/fields',
   '/api/v1/projects/{project}/envs/{env}/preview-tokens',
   '/api/v1/projects/{project}/envs/{env}/promote',
   '/api/v1/projects/{project}/envs/{env}/promotions',

@@ -12,6 +12,7 @@ import {
 import {
   documentPageSchema,
   documentViewSchema,
+  lakeFieldsViewSchema,
   publishResponseSchema,
   referencesViewSchema,
   versionPageSchema,
@@ -420,6 +421,21 @@ describe('the documented response shapes', () => {
     expect(lake.body._meta.fields.gone).toEqual({ key: 'docs/never-written', missing: true })
     expect(lake.body._meta.fields.intro.version).toBeGreaterThan(0)
     expectMatches(resolvedLakeSchema, lake.body)
+  })
+
+  it('answers the lake fields route as `LakeFieldsView`', async () => {
+    // One copy that exists and one that does not, so both shapes of
+    // `LakeFieldView` are checked.
+    const saved = await content.put('_lakes/field-shapes', 'en-US', {
+      type: 'json',
+      content: { intro: { $ref: 'docs/guides/intro' }, gone: { $ref: 'docs/never-written' } },
+    })
+    expect(saved.status).toBe(200)
+
+    const fields = await content.lakeFields('field-shapes')
+    expect(fields.status).toBe(200)
+    expect(fields.body.fields.map((f: { exists: boolean }) => f.exists)).toEqual([true, false])
+    expectMatches(lakeFieldsViewSchema, fields.body)
   })
 
   it('answers the rebuild as `SearchReindexView` describes', async () => {

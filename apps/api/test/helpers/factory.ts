@@ -403,6 +403,8 @@ export type DocumentsClient = {
   versions: (key: string, locale?: string, params?: VersionsQuery) => request.Test
   publish: (entries: PublishEntry[]) => request.Test
   unpublish: (entries: PublishEntry[]) => request.Test
+  /** `name` is the lake's name — the segment after `_lakes/`, not the key. */
+  lakeFields: (name: string) => request.Test
 }
 
 /**
@@ -436,6 +438,7 @@ export function docs(
       send('get', `${base}/versions/${key}${query({ locale, ...params })}`),
     publish: (entries) => post(`${base}/publish`, { documents: entries }),
     unpublish: (entries) => post(`${base}/unpublish`, { documents: entries }),
+    lakeFields: (name) => send('get', `${base}/lakes/${name}/fields`),
   }
 }
 

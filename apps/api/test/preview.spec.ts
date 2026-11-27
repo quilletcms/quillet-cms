@@ -1,4 +1,4 @@
-import { PREVIEW_LIMIT, previewFieldOf, previewOf } from '../src/schemas/preview'
+import { PREVIEW_LIMIT, excerptOf, previewFieldOf, previewOf } from '../src/schemas/preview'
 
 describe('previewFieldOf', () => {
   it('reads the root setting and nothing else', () => {
@@ -68,5 +68,13 @@ describe('previewOf', () => {
     expect(
       /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut ?? ''),
     ).toBe(false)
+  })
+})
+
+describe('excerptOf', () => {
+  it('cuts an excerpt by code point', () => {
+    const text = 'a'.repeat(119) + '😀' + 'tail'
+    expect(excerptOf(text)).toBe('a'.repeat(119) + '😀')
+    expect(excerptOf('   ')).toBeNull()
   })
 })

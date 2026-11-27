@@ -5,7 +5,6 @@ import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { LAKE_ONLY_PUBLISHED } from '../src/delivery/inputs'
 import { TOO_MANY_LAKE_FIELDS } from '../src/documents/lake-rules'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
-import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   assets,
   basicAuth,
@@ -19,80 +18,19 @@ import {
   type DeliveryClient,
   type DocumentsClient,
 } from './helpers/factory'
+import { CHECKOUT_ERRORS, seedLakeProject, type LakeFixture } from './helpers/lakes'
 import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
-
-/** The design's own lake (§6.2). */
-const CHECKOUT_ERRORS = {
-  done: { $ref: 'common/done' },
-  cardDeclined: { $ref: 'errors/card-declined' },
-  expired: { $ref: 'errors/expired' },
-}
-
-/** Two fields filled from one json copy. */
-const LANDING = { hero: { $ref: 'copy/hero' }, again: { $ref: 'copy/hero' } }
-
-/** One project holding the fixture lakes, and the clients a suite reads it through. */
-type Fixture = {
-  slug: string
-  projectId: string
-  envId: string
-  api: DocumentsClient
-  /** A delivery key with `content:read` and nothing else. */
-  d: DeliveryClient
-}
-
-/**
- * A project with `checkout-errors` and `landing` published, the copies they
- * hold, and a delivery key — the fixture every suite in this file starts from.
- */
-async function seedProject(app: INestApplication, cookie: string[]): Promise<Fixture> {
-  const project = await createProject(app, cookie, {
-    defaultLocale: 'en-US',
-    locales: ['en-US', 'uk-UA', 'de-DE'],
-  })
-  const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
-  const api = docs(app, cookie, project.slug, 'prod')
-
-  await api.put('common/done', 'en-US', { type: 'text', content: 'Done' }).expect(200)
-  await api.put('common/done', 'uk-UA', { type: 'text', content: 'Готово' }).expect(200)
-  await api
-    .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
-    .expect(200)
-  await api
-    .put('copy/hero', 'en-US', { type: 'json', content: { title: 'Hello', sub: 'Small' } })
-    .expect(200)
-  await api.put('copy/hero', 'uk-UA', { type: 'json', content: { title: 'Привіт' } }).expect(200)
-  await api
-    .put('_lakes/checkout-errors', 'en-US', { type: 'json', content: CHECKOUT_ERRORS })
-    .expect(200)
-  await api.put('_lakes/landing', 'en-US', { type: 'json', content: LANDING }).expect(200)
-  await api
-    .publish([
-      { key: 'common/done', locale: 'en-US' },
-      { key: 'common/done', locale: 'uk-UA' },
-      { key: 'errors/card-declined', locale: 'en-US' },
-      { key: 'copy/hero', locale: 'en-US' },
-      { key: 'copy/hero', locale: 'uk-UA' },
-      { key: '_lakes/checkout-errors', locale: 'en-US' },
-      { key: '_lakes/landing', locale: 'en-US' },
-    ])
-    .expect(200)
-
-  const key = await createKey(app, cookie, project.slug, {
-    kind: 'delivery',
-    scopes: ['content:read'],
-    env: 'prod',
-  })
-  const d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
-  return { slug: project.slug, projectId: project.id, envId, api, d }
-}
 
 /**
  * The `media` lake: one field filled from a json copy holding a private asset.
  * Returns the asset's id.
  */
-async function seedMedia(app: INestApplication, cookie: string[], fx: Fixture): Promise<string> {
+async function seedMedia(
+  app: INestApplication,
+  cookie: string[],
+  fx: LakeFixture,
+): Promise<string> {
   const asset = await assets(app, cookie, fx.slug)
     .upload('wide.png', { visibility: 'private' })
     .expect(201)
@@ -121,13 +59,13 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
   let envId: string
   let api: DocumentsClient
   let d: DeliveryClient
-  let fixture: Fixture
+  let fixture: LakeFixture
 
   beforeAll(async () => {
     harness = await withTestApp()
     app = harness.app
     cookie = (await registerAndLogin(app)).cookie
-    fixture = await seedProject(app, cookie)
+    fixture = await seedLakeProject(app, cookie)
     slug = fixture.slug
     projectId = fixture.projectId
     envId = fixture.envId
@@ -326,12 +264,12 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
   describe('caching', () => {
     // A project of its own: the tests above leave drafts on the shared one,
     // and these pin the versions and the copy each read should see.
-    let fx: Fixture
+    let fx: LakeFixture
     let mediaId: string
     let cache: DeliveryCacheService
 
     beforeAll(async () => {
-      fx = await seedProject(app, cookie)
+      fx = await seedLakeProject(app, cookie)
       mediaId = await seedMedia(app, cookie, fx)
       cache = app.get(DeliveryCacheService)
     }, 60_000)
