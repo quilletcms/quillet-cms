@@ -28,9 +28,18 @@ export const FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 /** The longest a field name may be. */
 export const MAX_FIELD_NAME_LENGTH = 64
 
+/**
+ * The one name the pattern allows that cannot be a field: delivery builds its
+ * answer as plain objects, where assigning `__proto__` sets a prototype instead
+ * of adding a field, so the field would vanish without a word.
+ */
+const RESERVED_FIELD = '__proto__'
+
 /** Whether `name` can be a field of a lake. */
 export function isFieldName(name: string): boolean {
-  return name.length <= MAX_FIELD_NAME_LENGTH && FIELD_NAME_PATTERN.test(name)
+  return (
+    name !== RESERVED_FIELD && name.length <= MAX_FIELD_NAME_LENGTH && FIELD_NAME_PATTERN.test(name)
+  )
 }
 
 /** What a key under `_lakes/` that names no one lake is told. */
@@ -53,6 +62,12 @@ export const TOO_MANY_LAKE_FIELDS = `A data lake holds at most ${MAX_LAKE_FIELDS
 
 /** What a field whose name `isFieldName` refuses is told. */
 export const BAD_FIELD_NAME = `Start with a letter or an underscore, then use letters, numbers and underscores — at most ${MAX_FIELD_NAME_LENGTH} characters.`
+
+/**
+ * What a field named `__proto__` is told: the pattern allows the name, so
+ * `BAD_FIELD_NAME` would tell the author to do what they already did.
+ */
+export const RESERVED_FIELD_NAME = '"__proto__" is reserved; choose another field name.'
 
 /** What a field whose value is anything but a bare reference is told. */
 export const LAKE_FIELD_IS_REFERENCE =
@@ -104,18 +119,22 @@ export function lakeShapeErrors(body: unknown): Record<string, string> | null {
   if (entries === null) return { '': LAKE_IS_OBJECT }
   if (entries.length > MAX_LAKE_FIELDS) return { '': TOO_MANY_LAKE_FIELDS }
 
-  const errors: Record<string, string> = {}
+  // Collected as entries, not assigned: `errors['__proto__'] = …` would set a
+  // prototype, and the refusal for that very name would vanish.
+  const errors: [string, string][] = []
   for (const [name, value] of entries) {
-    if (!isFieldName(name)) {
-      errors[name] = BAD_FIELD_NAME
+    if (name === RESERVED_FIELD) {
+      errors.push([name, RESERVED_FIELD_NAME])
+    } else if (!isFieldName(name)) {
+      errors.push([name, BAD_FIELD_NAME])
     } else if (!isReference(value)) {
-      errors[name] = LAKE_FIELD_IS_REFERENCE
+      errors.push([name, LAKE_FIELD_IS_REFERENCE])
     } else {
       const error = heldKeyError(value.$ref)
-      if (error !== null) errors[name] = error
+      if (error !== null) errors.push([name, error])
     }
   }
-  return Object.keys(errors).length > 0 ? errors : null
+  return errors.length > 0 ? Object.fromEntries(errors) : null
 }
 
 /** One field of a stored lake, as every reader sees it. */

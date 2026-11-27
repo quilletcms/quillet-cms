@@ -2,6 +2,7 @@ import {
   BAD_FIELD_NAME,
   LAKE_FIELD_IS_REFERENCE,
   LAKE_IS_OBJECT,
+  RESERVED_FIELD_NAME,
   TOO_MANY_LAKE_FIELDS,
   isFieldName,
   lakeCannotHold,
@@ -19,6 +20,7 @@ describe('lake rules', () => {
     ['', false],
     ['a'.repeat(64), true],
     ['a'.repeat(65), false],
+    ['__proto__', false],
   ])('isFieldName(%s) is %s', (name, ok) => {
     expect(isFieldName(name)).toBe(ok)
   })
@@ -76,5 +78,18 @@ describe('lake rules', () => {
       { name: 'a', key: '_schemas/hero', usable: false },
     ])
     expect(readLakeFields('nope')).toEqual([])
+  })
+
+  describe('__proto__', () => {
+    // JSON.parse makes `__proto__` an own property, as a request body would.
+    const body = (): unknown => JSON.parse('{"__proto__":{"$ref":"a/b"},"ok":{"$ref":"a/b"}}')
+
+    it('is refused by its own name with a sentence that says why', () => {
+      expect(lakeShapeErrors(body())).toEqual({ ['__proto__']: RESERVED_FIELD_NAME })
+    })
+
+    it('is dropped by a reader', () => {
+      expect(readLakeFields(body())).toEqual([{ name: 'ok', key: 'a/b', usable: true }])
+    })
   })
 })

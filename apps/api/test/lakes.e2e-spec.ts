@@ -7,6 +7,7 @@ import {
   LAKE_FIELD_IS_REFERENCE,
   LAKE_HAS_NO_SCHEMA,
   LAKE_IS_JSON,
+  RESERVED_FIELD_NAME,
   TOO_MANY_LAKE_FIELDS,
   lakeCannotHold,
 } from '../src/documents/lake-rules'
@@ -55,17 +56,20 @@ describe('data lakes, end to end', () => {
   })
 
   describe('writing a data lake', () => {
+    let cookie: string[]
+    let slug: string
     let api: DocumentsClient
     let pushing: SyncClient
 
     // One project for the whole block: the tests read as one author's session,
     // and the listing below counts on being the first write under `_lakes/`.
     beforeAll(async () => {
-      const { cookie } = await registerAndLogin(app)
+      cookie = (await registerAndLogin(app)).cookie
       const project = await createProject(app, cookie, {
         defaultLocale: 'en-US',
         locales: ['en-US', 'uk-UA', 'de-DE'],
       })
+      slug = project.slug
       api = docs(app, cookie, project.slug, 'prod')
       pushing = sync(app, cookie, project.slug, 'prod')
       await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
@@ -121,6 +125,18 @@ describe('data lakes, end to end', () => {
     ])('refuses %s in %s with a 422 naming the field', async (key, locale, body, fields) => {
       const res = await api.put(key, locale, body).expect(422)
       expect(res.body.fields).toEqual(fields)
+    })
+
+    // Sent as raw JSON: an object literal in the test would set a prototype,
+    // and the body would arrive without the field it is about.
+    it('refuses a field named __proto__, by its own name', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/api/v1/projects/${slug}/envs/prod/documents/_lakes/proto?locale=en-US`)
+        .set('Cookie', cookie)
+        .set('Content-Type', 'application/json')
+        .send('{"type":"json","content":{"__proto__":{"$ref":"a/b"},"ok":{"$ref":"a/b"}}}')
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.__proto__': RESERVED_FIELD_NAME })
     })
 
     it('refuses the 1001st field and accepts the 1000th', async () => {
