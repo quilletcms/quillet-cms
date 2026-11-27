@@ -166,8 +166,9 @@ function childrenOf(node: object): unknown[] {
  * translation, and the body is a JSON Schema this API can safely compile.
  *
  * Here rather than in the service so `sync/bulk` gets all of it per entry,
- * re-keyed as `documents.N.…` by the batch's own reindexing. The one rule that
- * is missing is the type-name collision, which needs to read the environment.
+ * re-keyed as `documents.N.…` by the batch's own reindexing. The two rules that
+ * are missing need to read the environment: the type-name collision, and a
+ * reserved name (`assertNameNotReserved`), which is refused only on creation.
  */
 export function assertSchemaDocument(
   parsed: ParsedKey,
@@ -181,18 +182,6 @@ export function assertSchemaDocument(
   if (name === null) {
     throw new FieldValidationException({ key: BAD_SCHEMA_KEY }, COULD_NOT_SAVE)
   }
-  // By the *type name* each would generate rather than by the name as written:
-  // `resolvedasset` and `resolved-asset` both become `ResolvedAsset`, so a name
-  // compared literally would be reserved in one spelling and free in the other
-  // — and the free one shadows the generator's own declaration in the
-  // consumer's project. The collision rule this API already applies to two
-  // authors' names (`assertTypeNameFree`), applied to the generator's.
-  const shadowsGenerated = RESERVED_SCHEMA_NAMES.some(
-    (candidate) => typeNameKeyOf(candidate) === typeNameKeyOf(name),
-  )
-  if (shadowsGenerated) {
-    throw new FieldValidationException({ key: reservedSchemaName(name) }, COULD_NOT_SAVE)
-  }
   if (input.type !== 'json') {
     throw new FieldValidationException({ type: SCHEMA_IS_JSON }, COULD_NOT_SAVE)
   }
@@ -202,6 +191,35 @@ export function assertSchemaDocument(
 
   const fields = validateSchemaDocument(input.content)
   if (fields) throw new FieldValidationException(fields, COULD_NOT_SAVE)
+}
+
+/**
+ * Refuses a schema name the type generator needs for itself — when the write
+ * would create the schema, and only then.
+ *
+ * `exists` is whether `_schemas/<name>` is live in this environment, which is
+ * why this runs in `writeInSession` once the row has been read rather than in
+ * `assertSchemaDocument`; a deleted row counts as absent, so a revive is a
+ * create, as under `_singletons/`. A name that became reserved after a
+ * component took it does not strand that component (design §16): every save
+ * of it, a push and a promotion carrying it included, was refused, while the
+ * generator already gives way to it (`Lakes2`).
+ *
+ * By the *type name* each would generate rather than by the name as written:
+ * `resolvedasset` and `resolved-asset` both become `ResolvedAsset`, so a name
+ * compared literally would be reserved in one spelling and free in the other
+ * — and the free one shadows the generator's own declaration in the
+ * consumer's project. The collision rule this API already applies to two
+ * authors' names (`assertTypeNameFree`), applied to the generator's.
+ */
+export function assertNameNotReserved(name: string, exists: boolean): void {
+  if (exists) return
+  const shadowsGenerated = RESERVED_SCHEMA_NAMES.some(
+    (candidate) => typeNameKeyOf(candidate) === typeNameKeyOf(name),
+  )
+  if (shadowsGenerated) {
+    throw new FieldValidationException({ key: reservedSchemaName(name) }, COULD_NOT_SAVE)
+  }
 }
 
 /**

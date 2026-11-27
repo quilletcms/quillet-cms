@@ -9,6 +9,7 @@ import {
   createProject,
   docs,
   registerAndLogin,
+  sync,
   type DocumentsClient,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
@@ -284,6 +285,58 @@ describe('the types endpoint', () => {
       .expect(422)
 
     expect(res.body.fields).toEqual({ key: '"lakes" is reserved for the generated types.' })
+  })
+
+  /**
+   * An environment holding a `lakes` component from before the name was
+   * reserved. No route creates one any more, so it is saved under another name
+   * and renamed past them, as an environment upgraded in place would hold it.
+   */
+  async function withOldLakesComponent(): Promise<Fixture> {
+    const it = await fixture()
+    await it.api.put('_schemas/old-lakes', 'en-US', { type: 'json', content: CTA }).expect(200)
+    await app
+      .get<Model<DocumentDocument>>(getModelToken(Document.name))
+      .updateMany(
+        { projectId: new Types.ObjectId(it.projectId), key: '_schemas/old-lakes' },
+        { key: '_schemas/lakes' },
+      )
+    return it
+  }
+
+  it('keeps a `lakes` component made before the name was reserved editable', async () => {
+    const it = await withOldLakesComponent()
+
+    await it.api.put('_schemas/lakes', 'en-US', { type: 'json', content: HERO_V2 }).expect(200)
+    await it.api.publish([{ key: '_schemas/lakes' }]).expect(200)
+
+    const res = await types(it).expect(200)
+    expect(res.text).toContain('export interface Lakes {')
+    expect(res.text).toContain('subtitle?: string')
+    expect(res.text).toContain('export interface Schemas {\n  lakes: Lakes\n}')
+    expect(res.text).toContain('export interface Lakes2 {}')
+  })
+
+  it('keeps it editable through sync/bulk too, and refuses a push that creates one', async () => {
+    const it = await withOldLakesComponent()
+    const cli = sync(app, it.cookie, it.slug, 'prod')
+
+    const saved = await cli
+      .bulk({
+        documents: [{ key: '_schemas/lakes', locale: 'en-US', type: 'json', content: HERO_V2 }],
+      })
+      .expect(200)
+    expect(saved.body.results).toEqual([
+      expect.objectContaining({ key: '_schemas/lakes', status: 'updated' }),
+    ])
+
+    const fresh = await fixture()
+    const refused = await sync(app, fresh.cookie, fresh.slug, 'prod')
+      .bulk({ documents: [{ key: '_schemas/lakes', locale: 'en-US', type: 'json', content: CTA }] })
+      .expect(422)
+    expect(refused.body.fields).toEqual({
+      'documents.0.key': '"lakes" is reserved for the generated types.',
+    })
   })
 
   it('types the published lakes, and the drafts only when asked', async () => {

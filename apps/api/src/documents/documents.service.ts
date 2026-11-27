@@ -106,6 +106,7 @@ import {
 } from './folders.service'
 import {
   assertNotTooDeep,
+  assertNameNotReserved,
   assertSchemaDocument,
   assertLakeDocument,
   assertSingletonKey,
@@ -773,7 +774,12 @@ export class DocumentsService {
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
     const definesSchema = schemaNameOf(parsed.key)
-    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, batch)
+    if (definesSchema !== null) {
+      // On creation only: a component that took the name before it was
+      // reserved stays editable, so the answer depends on the row just read.
+      assertNameNotReserved(definesSchema, document !== null && document.deletedAt === null)
+      await this.assertTypeNameFree(session, ctx, definesSchema, batch)
+    }
 
     await this.assertSchemaBindable(session, ctx, parsed, input, batch)
 
