@@ -1442,6 +1442,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/d/v1/{project}/{env}/lake/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a published data lake
+         * @description The data lake `_lakes/{name}` resolved into one locale: `fields` maps each field name to its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale — in the order the lake stores them. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields`; a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 1000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered.
+         */
+        get: operations["delivery.lake"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/d/v1/{project}/{env}/list": {
         parameters: {
             query?: never;
@@ -2109,6 +2129,15 @@ export interface components {
              */
             revokedAt: string | null;
         };
+        /** @description Either resolved — `locale`, `version` and `fallbacks` together describe the copy served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one document — or `{ key, missing: true }`, meaning the field holds `null`: the copy has nothing published in the locale asked for or the default one, does not exist, or is not a key a lake can hold. */
+        LakeFieldMeta: {
+            key: string;
+            locale?: string;
+            version?: number;
+            fallbacks?: string[];
+            /** @enum {boolean} */
+            missing?: true;
+        };
         /** @description The process is up and serving. */
         Liveness: {
             /** @enum {string} */
@@ -2510,6 +2539,31 @@ export interface components {
             type: "json" | "md" | "text";
             content: unknown;
             _meta: components["schemas"]["ResolvedMeta"];
+        };
+        /** @description A published data lake resolved into one locale: each field holds its copy’s content exactly as `content/<key>?locale=&refs=0` serves it, or null, in the order the lake stores them. */
+        ResolvedLake: {
+            name: string;
+            locale: string;
+            fields: {
+                [key: string]: unknown;
+            };
+            _meta: components["schemas"]["ResolvedLakeMeta"];
+        };
+        /** @description The lake’s published version and instant, the hash the ETag is taken from, and per field the copy, locale and version that answered. `assets` covers `{ "$asset" }` pointers in json copies only. */
+        ResolvedLakeMeta: {
+            version: number;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            publishedAt: string;
+            contentHash: string;
+            fields: {
+                [key: string]: components["schemas"]["LakeFieldMeta"];
+            };
+            assets: components["schemas"]["ResolvedAssetReference"][];
+            /** @enum {boolean} */
+            assetsTruncated?: true;
         };
         /** @description Which locale the body came from, and which fields were filled in behind it. Nothing in the merged body itself says which is which. */
         ResolvedMeta: {
@@ -9369,6 +9423,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedDocument"];
+                };
+            };
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */
+            304: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "delivery.lake": {
+        parameters: {
+            query?: {
+                /** @description The locale to resolve into. Defaults to the project’s default. */
+                locale?: string;
+                /** @description Refused: a data lake is served as published only. */
+                preview?: string;
+                /** @description Refused: a data lake is served as published only. */
+                at?: string;
+            };
+            header?: {
+                /** @description One or more ETags this client already holds, or `*`. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description A data lake’s name — the segment after `_lakes/`, never the whole key. */
+                name: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data lake, resolved into the requested locale. */
+            200: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedLake"];
                 };
             };
             /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */

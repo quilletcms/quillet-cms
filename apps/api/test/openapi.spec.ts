@@ -85,6 +85,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/webhooks/{id}/test',
   '/d/v1/{project}/assets/{id}',
   '/d/v1/{project}/{env}/content/{key}',
+  '/d/v1/{project}/{env}/lake/{name}',
   '/d/v1/{project}/{env}/list',
   '/d/v1/{project}/{env}/search',
   '/healthz',
@@ -215,12 +216,12 @@ describe('the OpenAPI contract', () => {
       ).toBe(`${where}: ${ok.join(',')}`)
       found.push(where)
     }
-    // The four delivery reads — one document, one listing, one search and the
-    // asset bytes — plus the types module and the locale catalogue, so a route
-    // that silently stopped documenting its 304 cannot pass this by having no
-    // 304 at all.
-    expect(found).toHaveLength(6)
-    expect(found.filter((where) => where.includes('/d/v1/')).length).toBe(4)
+    // The five delivery reads — one document, one data lake, one listing, one
+    // search and the asset bytes — plus the types module and the locale
+    // catalogue, so a route that silently stopped documenting its 304 cannot
+    // pass this by having no 304 at all.
+    expect(found).toHaveLength(7)
+    expect(found.filter((where) => where.includes('/d/v1/')).length).toBe(5)
   })
 
   /**

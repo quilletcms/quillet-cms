@@ -1,4 +1,5 @@
 import type { FolderSettings } from '../documents/folder-settings'
+import type { ResolvedAssetReference } from '../documents/resolved'
 
 /**
  * One live document as a navigation entry: everything needed to draw a link,
@@ -184,4 +185,39 @@ export type SearchResultView = {
   /** The size of the merged window — 200 entries per locale — and exact for everything reachable. */
   total: number
   _meta: { q: string; locale: string; limit: number; offset: number }
+}
+
+/**
+ * Where one field of a data lake came from: the copy, the locale that
+ * answered, its version and what the default locale filled in — or `missing`,
+ * when the field holds `null` because the copy has nothing published or cannot
+ * be held at all.
+ *
+ * `fallbacks` is `_meta.fallbacks`' encoding on a single document: dotted
+ * paths, or `['*']` when the whole copy came from the default locale. `locale`
+ * is that document's `_meta.resolvedLocale`, named as the design names it.
+ */
+export type LakeFieldMeta =
+  | { key: string; locale: string; version: number; fallbacks: string[] }
+  | { key: string; missing: true }
+
+/** What `GET /lake/:name` answers. */
+export type ResolvedLake = {
+  name: string
+  /** The locale asked for, after defaulting. */
+  locale: string
+  /** Each field's copy as `content/<key>?refs=0` serves it, or `null`, in body order. */
+  fields: Record<string, unknown>
+  _meta: {
+    /** The lake document's published version, not any copy's. */
+    version: number
+    /** ISO 8601. */
+    publishedAt: string
+    /** `contentHash({ name, locale, fields })` after asset inlining: the ETag's source. */
+    contentHash: string
+    fields: Record<string, LakeFieldMeta>
+    /** Paths relative to `fields`: `hero.image`. */
+    assets: ResolvedAssetReference[]
+    assetsTruncated?: true
+  }
 }

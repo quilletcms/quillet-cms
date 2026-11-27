@@ -472,9 +472,19 @@ export type DeliverySearchQuery = {
   at?: string
 }
 
+/** The parameters the delivery `lake` route understands. */
+export type DeliveryLakeQuery = {
+  locale?: string
+  /** Refused, and here so a suite can prove it is. */
+  preview?: string
+  at?: string
+}
+
 /** Every delivery route of one environment, bound to one key. */
 export type DeliveryClient = {
   content: (key: string, params?: DeliveryContentQuery) => request.Test
+  /** `name` is the lake's name — the segment after `_lakes/`, not the key. */
+  lake: (name: string, params?: DeliveryLakeQuery) => request.Test
   list: (params?: DeliveryListQuery) => request.Test
   search: (params?: DeliverySearchQuery) => request.Test
 }
@@ -499,6 +509,7 @@ export function delivery(
 
   return {
     content: (key, params = {}) => get(`${base}/content/${key}${query({ ...params })}`),
+    lake: (name, params = {}) => get(`${base}/lake/${name}${query({ ...params })}`),
     list: (params = {}) => get(`${base}/list${query({ ...params })}`),
     search: (params = {}) => get(`${base}/search${query({ ...params })}`),
   }

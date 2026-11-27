@@ -9,7 +9,7 @@ import {
   resolveLocale,
 } from '../documents/inputs'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
-import { isLakeKey } from '../documents/lake-key'
+import { isLakeKey, isValidLakeName } from '../documents/lake-key'
 import { DEFAULT_REF_DEPTH, MAX_REF_DEPTH } from '../documents/resolved'
 import { isSchemaKey } from '../schemas/schema-key'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
@@ -21,6 +21,9 @@ export const COULD_NOT_SEARCH = 'Could not search the content.'
 
 /** What a search asking for a draft or an instant is told (§6.5). */
 export const SEARCH_ONLY_PUBLISHED = 'Search covers published content only.'
+
+/** What a data lake read asking for a draft or an instant is told. */
+export const LAKE_ONLY_PUBLISHED = 'A data lake is served as published only.'
 
 /** The most results one request may ask for. */
 export const MAX_SEARCH_LIMIT = 50
@@ -237,6 +240,21 @@ export const searchQuerySchema = z.object({
     }),
 })
 
+export const lakeQuerySchema = z.object({
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'The locale to resolve into. Defaults to the project’s default.' }),
+  preview: z
+    .string()
+    .optional()
+    .meta({ description: 'Refused: a data lake is served as published only.' }),
+  at: z
+    .string()
+    .optional()
+    .meta({ description: 'Refused: a data lake is served as published only.' }),
+})
+
 /** `?locale=&at=`, checked against the project. */
 export function parseContentQuery(project: ProjectDocument, raw: unknown): ContentQuery {
   const parsed = contentQuerySchema.safeParse(raw)
@@ -333,6 +351,45 @@ export function parseSearchQuery(project: ProjectDocument, raw: unknown): Search
     limit: parsed.data.limit,
     offset: parsed.data.offset,
   }
+}
+
+/**
+ * `?locale=` for a data lake, checked against the project.
+ *
+ * `preview` and `at` are refused before anything is parsed, exactly as
+ * `parseSearchQuery` refuses them and for its reasons: a lake is many copies
+ * served as one, a preview token opens one document's draft and not every copy
+ * a lake happens to hold, and a pinned read would be a timeline walk per copy
+ * that nothing could cache. Read off the raw query so a repeated parameter gets
+ * this sentence too, and an empty one is read as absent.
+ */
+export function parseLakeQuery(project: ProjectDocument, raw: unknown): { locale: string } {
+  const given = raw as Record<string, unknown> | null | undefined
+  for (const name of ['preview', 'at'] as const) {
+    const value = given?.[name]
+    if (value !== undefined && value !== '') {
+      throw new FieldValidationException({ [name]: LAKE_ONLY_PUBLISHED }, COULD_NOT_READ)
+    }
+  }
+
+  const parsed = lakeQuerySchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_READ)
+  }
+  return { locale: resolveLocale(project, parsed.data.locale, COULD_NOT_READ) }
+}
+
+/**
+ * A lake's name out of the path, or a 404.
+ *
+ * The 404 every malformed key gets on this surface, for the reason `NOT_FOUND`
+ * gives: describing the grammar of a name to the public would describe how to
+ * go looking for the lakes nobody linked to. `_index` is the folder's settings
+ * and is refused with the rest.
+ */
+export function parseLakeName(raw: string): string {
+  if (!isValidLakeName(raw)) throw new NotFoundException(NOT_FOUND)
+  return raw
 }
 
 /**
