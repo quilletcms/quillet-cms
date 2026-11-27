@@ -56,6 +56,15 @@ const ROOT = 'Schemas'
  */
 const LAKES = 'Lakes'
 
+/**
+ * The version of the text this generator writes, folded into the types route's
+ * ETag; bumped whenever the emitted text changes for unchanged inputs, so a
+ * client holding the old file is never answered 304 after an upgrade.
+ *
+ * `2` is the file that ends in a `Lakes` map; the file before it had none.
+ */
+export const TYPES_FORMAT_VERSION = 2
+
 /** The reference type every `x-quillet.ref` property is written in terms of. */
 const REF = 'export type Ref<T> = { $ref: string } | T'
 

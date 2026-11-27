@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
+import { TYPES_FORMAT_VERSION } from '../src/schemas/types.generator'
 import {
   basicAuth,
   createKey,
@@ -235,6 +237,29 @@ describe('the types endpoint', () => {
     const moved = await types(it).set('If-None-Match', etag).expect(200)
     expect(moved.headers.etag).not.toBe(etag)
     expect(moved.text).toContain('subtitle?: string')
+  })
+
+  // The tag before the `Lakes` map was `mode` and each `\n<name>:<versionId>`;
+  // for an environment with no lakes that is still every input there is, so a
+  // tag that did not also name the file's format would answer the old file 304.
+  it('folds the format of the file into the tag, so an upgrade is never answered 304', async () => {
+    const it = await published()
+    const rows = await app
+      .get<Model<DocumentDocument>>(getModelToken(Document.name))
+      .find({ projectId: new Types.ObjectId(it.projectId), key: /^_schemas\// })
+      .sort({ key: 1 })
+      .lean()
+    const inputs = rows.map(
+      (row) => `\n${row.key.slice('_schemas/'.length)}:${String(row.publishedVersionId)}`,
+    )
+    const tag = (...parts: string[]) =>
+      `W/"${createHash('sha256').update(parts.join('')).digest('hex')}"`
+
+    const res = await types(it).expect(200)
+
+    expect(inputs).toHaveLength(2)
+    expect(res.headers.etag).not.toBe(tag('published', ...inputs))
+    expect(res.headers.etag).toBe(tag('published', ...inputs, `\nformat:${TYPES_FORMAT_VERSION}`))
   })
 
   it('emits the doc comment, the _component literals, the union and Link', async () => {

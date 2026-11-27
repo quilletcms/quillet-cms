@@ -19,6 +19,7 @@ import { SchemasService } from './schemas.service'
 import {
   generateTypes,
   TypeGenerationError,
+  TYPES_FORMAT_VERSION,
   type LakeTypeInput,
   type SchemaBody,
 } from './types.generator'
@@ -194,9 +195,10 @@ export class TypesController {
    * Every schema and lake of the environment in the mode asked for, and the
    * tag for them.
    *
-   * The tag is over `(name, versionId)` rather than over the file, so it is
-   * settled before the generator runs and a conditional request costs a couple
-   * of reads instead of a compile. The mode goes into the hash as well: the
+   * The tag is over `(name, versionId)` and the generator's
+   * `TYPES_FORMAT_VERSION` rather than over the file, so it is settled before
+   * the generator runs and a conditional request costs a couple of reads
+   * instead of a compile. The mode goes into the hash as well: the
    * drafts and what is live are two different answers at one URL, and a client
    * holding one must never be told the other is what it has.
    *
@@ -228,6 +230,10 @@ export class TypesController {
     // follows its copy, which no schema version records.
     const lakes = await this.lakes.typeInputs(ctx, mode)
     fingerprint.update(lakes.fingerprint)
+    // Always, and last: the text is a function of these inputs *and* of the
+    // generator, so a tag over the inputs alone would answer a client holding
+    // the file an older generator wrote 304 for ever.
+    fingerprint.update(`\nformat:${TYPES_FORMAT_VERSION}`)
 
     return { schemas, lakes: lakes.lakes, etag: `W/"${fingerprint.digest('hex')}"` }
   }
