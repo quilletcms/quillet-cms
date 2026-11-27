@@ -495,6 +495,8 @@ export const copy = {
       `Showing ${shown} of ${total}. Type to narrow the list.`,
     alreadyIn: (names: readonly string[]) => `In this data lake as ${names.join(', ')}`,
     fieldNames: 'Field names',
+    /** A pick's own way out of the batch, for one the search has hidden from the list. */
+    removePick: (key: string) => `Remove ${key}`,
     /** The picker's confirm button; with nothing chosen it is the dialog's own name, disabled. */
     addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${n} cop${n === 1 ? 'y' : 'ies'}`),
     roomFor: (n: number, max: number) => `A data lake holds at most ${max} fields; ${n} more fit.`,

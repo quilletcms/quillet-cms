@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
 import { matching, nameOf } from '@/components/schema-form/ref-candidates'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -48,16 +49,40 @@ interface AddCopiesDialogProps {
  * by the page's Save, like any other edit to it.
  */
 export function AddCopiesDialog({ open, onOpenChange, ...props }: AddCopiesDialogProps) {
+  // Whether anything is ticked, told up by the form: a batch is work, and a
+  // click that strays past the dialog's edge must not throw it away. Escape
+  // and Cancel still close it — those are asked for.
+  const [picking, setPicking] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setPicking(false)
+        onOpenChange(next)
+      }}
+    >
+      <DialogContent
+        className="sm:max-w-lg"
+        onInteractOutside={(event) => {
+          if (picking) event.preventDefault()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{copy.lakes.addCopies}</DialogTitle>
           <DialogDescription>{copy.lakes.addCopiesDescription}</DialogDescription>
         </DialogHeader>
         {/* Unmounted with the dialog, so every opening starts with nothing
             ticked rather than from an abandoned batch. */}
-        {open ? <AddCopiesForm {...props} onDone={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <AddCopiesForm
+            {...props}
+            onPicking={setPicking}
+            onDone={() => {
+              setPicking(false)
+              onOpenChange(false)
+            }}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   )
@@ -69,8 +94,12 @@ function AddCopiesForm({
   defaultLocale,
   fields,
   onAdd,
+  onPicking,
   onDone,
-}: Omit<AddCopiesDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+}: Omit<AddCopiesDialogProps, 'open' | 'onOpenChange'> & {
+  onPicking: (picking: boolean) => void
+  onDone: () => void
+}) {
   const copies = useCopyCandidates(slug, env, defaultLocale)
   const baseId = useId()
   const [typed, setTyped] = useState('')
@@ -80,6 +109,17 @@ function AddCopiesForm({
    * pick never renames a later one (Review Focus 2).
    */
   const [picks, setPicks] = useState<LakeEntry[]>([])
+
+  const picking = picks.length > 0
+  useEffect(() => onPicking(picking), [picking, onPicking])
+
+  /**
+   * Where focus goes once a pick is removed by its button, which goes with
+   * it: the next pick's button, the previous one's, or the search box when no
+   * pick is left — never `<body>` inside a dialog. A pick's key in a box of
+   * its own, because a copy may be called `search` too.
+   */
+  const focusAfterRemove = useRef<{ key: string } | 'search' | null>(null)
 
   const draftNames = useMemo(() => new Set(fields.map((field) => field.name)), [fields])
 
@@ -124,12 +164,27 @@ function AddCopiesForm({
     })
   }
 
+  function removePick(key: string) {
+    const at = picks.findIndex((pick) => pick.key === key)
+    const next = picks[at + 1] ?? picks[at - 1]
+    focusAfterRemove.current = next === undefined ? 'search' : { key: next.key }
+    toggle(key, false)
+  }
+
   function rename(key: string, name: string) {
     setPicks((current) => current.map((pick) => (pick.key === key ? { ...pick, name } : pick)))
   }
 
   const optionId = (index: number) => `${baseId}-option-${index}`
   const problemId = (index: number) => `${baseId}-problem-${index}`
+  const removeId = (key: string) => `${baseId}-remove-${key}`
+  const searchId = `${baseId}-search`
+  useEffect(() => {
+    const target = focusAfterRemove.current
+    if (target === null) return
+    focusAfterRemove.current = null
+    document.getElementById(target === 'search' ? searchId : removeId(target.key))?.focus()
+  })
 
   let list: ReactNode
   if (copies.isError) {
@@ -210,11 +265,11 @@ function AddCopiesForm({
       }}
     >
       <div className="flex flex-col gap-2">
-        <label htmlFor={`${baseId}-search`} className="font-medium">
+        <label htmlFor={searchId} className="font-medium">
           {copy.lakes.searchCopies}
         </label>
         <Input
-          id={`${baseId}-search`}
+          id={searchId}
           autoComplete="off"
           spellCheck={false}
           value={typed}
@@ -240,16 +295,31 @@ function AddCopiesForm({
             return (
               <div key={pick.key} className="flex flex-col gap-1">
                 <span className="truncate font-mono text-xs text-muted-foreground">{pick.key}</span>
-                <Input
-                  value={pick.name}
-                  onChange={(event) => rename(pick.key, event.target.value)}
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-label={copy.lakes.fieldInput(pick.key)}
-                  aria-invalid={problem !== null || undefined}
-                  aria-describedby={problem === null ? undefined : problemId(index)}
-                  className="font-mono"
-                />
+                <div className="flex items-center gap-1">
+                  <Input
+                    value={pick.name}
+                    onChange={(event) => rename(pick.key, event.target.value)}
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label={copy.lakes.fieldInput(pick.key)}
+                    aria-invalid={problem !== null || undefined}
+                    aria-describedby={problem === null ? undefined : problemId(index)}
+                    className="font-mono"
+                  />
+                  {/* Here as well as on the list's box: a search that no
+                      longer matches a pick hides its box, and the pick would
+                      otherwise be one nobody could take back. */}
+                  <Button
+                    id={removeId(pick.key)}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={copy.lakes.removePick(pick.key)}
+                    onClick={() => removePick(pick.key)}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
                 {problem === null ? null : (
                   <p id={problemId(index)} className="text-xs text-destructive">
                     {problem}

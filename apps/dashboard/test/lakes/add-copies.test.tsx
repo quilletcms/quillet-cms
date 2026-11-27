@@ -84,6 +84,10 @@ const box = (key: string) =>
 const nameInput = (dialog: HTMLElement, key: string) =>
   within(dialog).getByRole('textbox', { name: copy.lakes.fieldInput(key) })
 
+/** A click on the dimmed page around the dialog — its overlay, which is what a pointer lands on there. */
+const clickOutside = () =>
+  userEvent.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!)
+
 describe('Add copies', () => {
   it('offers every copy by title and key, and none of the rules or lakes', async () => {
     seed()
@@ -145,6 +149,67 @@ describe('Add copies', () => {
     expect(
       screen.getByRole('textbox', { name: copy.lakes.fieldInput('buttons/done') }),
     ).toHaveValue('okButton')
+  })
+
+  it('takes back a pick the search has hidden, by its own button', async () => {
+    seed()
+    const dialog = await openPicker()
+    await group()
+    await userEvent.click(box('buttons/done'))
+    await userEvent.click(box('errors/404'))
+
+    // The search no longer matches buttons/done: its box is gone from the list.
+    await userEvent.type(within(dialog).getByLabelText(copy.lakes.searchCopies), '404')
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByRole('group', { name: copy.lakes.copiesList })).queryByRole(
+          'checkbox',
+          { name: /buttons\/done$/ },
+        ),
+      ).toBeNull(),
+    )
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: copy.lakes.removePick('buttons/done') }),
+    )
+
+    expect(
+      within(dialog).queryByRole('textbox', { name: copy.lakes.fieldInput('buttons/done') }),
+    ).toBeNull()
+    expect(nameInput(dialog, 'errors/404')).toBeInTheDocument()
+    // Focus on the pick that is left, not on `<body>`.
+    expect(
+      within(dialog).getByRole('button', { name: copy.lakes.removePick('errors/404') }),
+    ).toHaveFocus()
+    expect(within(dialog).getByRole('button', { name: copy.lakes.addN(1) })).toBeEnabled()
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: copy.lakes.removePick('errors/404') }),
+    )
+    expect(within(dialog).getByLabelText(copy.lakes.searchCopies)).toHaveFocus()
+  })
+
+  it('is not closed by a click outside it while anything is ticked', async () => {
+    seed()
+    const dialog = await openPicker()
+    await group()
+
+    await userEvent.click(box('buttons/done'))
+    await clickOutside()
+    expect(screen.getByRole('dialog', { name: copy.lakes.addCopies })).toBeInTheDocument()
+    expect(nameInput(dialog, 'buttons/done')).toBeInTheDocument()
+
+    // Escape is asked for, and still closes it.
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('is closed by a click outside it with nothing ticked', async () => {
+    seed()
+    await openPicker()
+    await group()
+
+    await clickOutside()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('narrows by title or key as typed', async () => {
