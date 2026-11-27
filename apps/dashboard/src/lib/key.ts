@@ -175,8 +175,13 @@ export function singletonKeyOf(name: string): string {
 }
 
 /**
- * Whether this key is a data lake: the reserved folder first, and exactly one
- * segment after it, which is the lake's name.
+ * Whether this key sits directly under `_lakes/`: a lake, or the folder's own
+ * `_index` settings.
+ *
+ * Deliberately both, because it is what every "not content" filter asks
+ * (spec §5.3) and neither is content. It is *not* "is this a lake":
+ * `_lakes/_index` is folder settings, as the API stores it, and the question
+ * "is this a lake" is `lakeNameOf(key) !== null`.
  */
 export function isLakeKey(key: string): boolean {
   const segments = key.split('/')
@@ -188,9 +193,15 @@ export function lakeKeyOf(name: string): string {
   return `${LAKES_SEGMENT}/${name}`
 }
 
-/** The name of the data lake this key is, or `null` for any other key. */
+/**
+ * The name of the data lake this key is, or `null` for any other key —
+ * `_lakes/_index` among them, which is the folder's settings and not a lake
+ * called `_index` (the API's `lakeNameOf` says the same).
+ */
 export function lakeNameOf(key: string): string | null {
-  return isLakeKey(key) ? key.slice(LAKES_SEGMENT.length + 1) : null
+  if (!isLakeKey(key)) return null
+  const name = key.slice(LAKES_SEGMENT.length + 1)
+  return isValidLakeName(name) ? name : null
 }
 
 /**

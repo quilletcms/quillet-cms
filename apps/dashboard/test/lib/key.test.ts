@@ -164,6 +164,14 @@ describe('the data lake folder', () => {
     expect(lakeKeyOf('onboarding')).toBe('_lakes/onboarding')
   })
 
+  it('reads _lakes/_index as the folder’s settings, not a lake called _index', () => {
+    // Under the folder, so every "not content" filter still drops it…
+    expect(isLakeKey('_lakes/_index')).toBe(true)
+    // …but no lake: the API stores it as folder settings and names no lake.
+    expect(lakeNameOf('_lakes/_index')).toBeNull()
+    expect(isValidLakeName('_index')).toBe(false)
+  })
+
   it('knows a lake name is one segment', () => {
     expect(isValidLakeName('checkout-errors')).toBe(true)
     for (const bad of ['', 'Checkout', '-x', '_x', 'a/b', '.hidden']) {

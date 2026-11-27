@@ -94,6 +94,18 @@ describe('the document editor', () => {
     expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
   })
 
+  it('opens the lakes folder’s _index in the editor, as the settings it is', async () => {
+    seedLakeWorld()
+    state.documents.set(
+      documentId('_lakes/_index', 'en-US'),
+      fx.documentView({ key: '_lakes/_index', title: 'Lakes', content: { title: 'Lakes' } }),
+    )
+    const { router } = await renderRoute('/p/acme/content/_lakes/_index?env=staging')
+
+    expect(router.state.location.pathname).toBe('/p/acme/content/_lakes/_index')
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+
   it('refuses to save text that is not JSON, and says where it stopped being JSON', async () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })

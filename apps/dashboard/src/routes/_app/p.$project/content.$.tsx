@@ -81,17 +81,18 @@ export const Route = createFileRoute('/_app/p/$project/content/$')({
   /**
    * A lake key opens on the lake's own page, never in this editor (data lakes
    * spec §5.3): its body is structure, and the editor would offer to edit it
-   * as content. Only the environment goes with it — a lake is default-locale
-   * only, and a version names one of this editor's views.
+   * as content. `_lakes/_index` is no lake — `lakeNameOf` says `null` — so the
+   * folder's settings open here like any other `_index`. Only the environment
+   * goes with it — a lake is default-locale only, and a version names one of
+   * this editor's views.
    *
    * By `href` because the lake page's route is built from a name the router
    * has no typed path for here; `lakePath` is the one spelling of it.
    */
-  beforeLoad: ({ params, location }) => {
+  beforeLoad: ({ params, search: { env } }) => {
     const name = lakeNameOf(params._splat ?? '')
     if (name === null) return
-    const { env } = location.search as { env?: unknown }
-    const query = typeof env === 'string' && env !== '' ? `?env=${encodeURIComponent(env)}` : ''
+    const query = env ? `?env=${encodeURIComponent(env)}` : ''
     throw redirect({ href: `${lakePath(params.project, name)}${query}`, replace: true })
   },
   component: DocumentPage,

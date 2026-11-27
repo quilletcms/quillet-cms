@@ -54,6 +54,17 @@ describe('the lake listing', () => {
     })
     expect(result.current.items[2]).toMatchObject({ title: null, publishedVersion: null })
   })
+
+  it('does not list the folder’s own _index as a lake', async () => {
+    seedLake('_index', { title: 'Lakes' })
+    const { result } = renderHookWithProviders(() => useLakes('acme', 'main'))
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.items.map((item) => item.name)).toEqual([
+      'checkout-errors',
+      'common-buttons',
+      'onboarding',
+    ])
+  })
 })
 
 describe('the fields route', () => {
@@ -100,15 +111,16 @@ describe('the fields route', () => {
   })
 
   it('refuses a name no lake could have', async () => {
-    await expect(
-      api.GET(FIELDS, { params: { path: { ...acme, name: 'Bad' } } }),
-    ).rejects.toMatchObject({
-      status: 422,
-      message: 'Could not read the data lake.',
-      fields: {
-        name: 'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or number.',
-      },
-    })
+    // `_index` among them: `_lakes/_index` is the folder's settings.
+    for (const name of ['Bad', '_index']) {
+      await expect(api.GET(FIELDS, { params: { path: { ...acme, name } } })).rejects.toMatchObject({
+        status: 422,
+        message: 'Could not read the data lake.',
+        fields: {
+          name: 'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or number.',
+        },
+      })
+    }
   })
 
   it('reports a key a lake cannot hold as no copy, even where a row has that key', async () => {
