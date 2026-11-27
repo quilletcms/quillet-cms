@@ -25,7 +25,7 @@ import {
   type PutDocumentBody,
   type SyncClient,
 } from './helpers/factory'
-import { seedLakeProject } from './helpers/lakes'
+import { seedLakeProject, type LakeFixture } from './helpers/lakes'
 import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
 
@@ -411,6 +411,143 @@ describe('data lakes, end to end', () => {
       await docs(app, basicAuth(key.keyId, key.secret), slug, 'prod')
         .lakeFields('landing')
         .expect(403)
+    })
+  })
+
+  // §10: a lake is a document, so what keys on documents and their references
+  // works for it with no lake code. One proof each, on the shared fixture. The
+  // tests run in order: the reuse test adds `_lakes/buttons`, and the delete
+  // test, last, empties every lake holding `common/done`.
+  describe('what travels for free', () => {
+    let cookie: string[]
+    let fx: LakeFixture
+
+    beforeAll(async () => {
+      cookie = (await registerAndLogin(app)).cookie
+      fx = await seedLakeProject(app, cookie)
+    }, 60_000)
+
+    /** The "Used by" read. */
+    const references = (key: string) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/projects/${fx.slug}/envs/prod/references/${key}`)
+        .set('Cookie', cookie)
+    /** What a publish of one document in one locale would change. */
+    const impact = (key: string, locale: string) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/projects/${fx.slug}/envs/prod/publish-impact/${key}?locale=${locale}`)
+        .set('Cookie', cookie)
+    /** The request the translations suite's review helper sends. */
+    const review = (key: string, locale: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${fx.slug}/envs/prod/translations/${key}/review?locale=${locale}`)
+        .set('Cookie', cookie)
+        .send({ sourceVersion: 1, version: 1 })
+
+    it('lists a lake as a referrer, with the field name as the path', async () => {
+      const res = await references('common/done').expect(200)
+      expect(res.body.usedBy).toContainEqual(
+        expect.objectContaining({ key: '_lakes/checkout-errors', path: 'done' }),
+      )
+    })
+
+    it('names the published lakes a copy’s publish will change', async () => {
+      const res = await impact('common/done', 'uk-UA').expect(200)
+      expect(res.body.affects).toContainEqual({ key: '_lakes/checkout-errors', locale: 'uk-UA' })
+    })
+
+    it('answers the review route 404 for a lake, as for a document that is not there', async () => {
+      const unknown = await review('pages/nowhere', 'uk-UA').expect(404)
+      const lake = await review('_lakes/checkout-errors', 'uk-UA').expect(404)
+      expect(lake.body).toEqual(unknown.body)
+      expect(lake.body).toEqual({ error: 'not_found', message: 'No such document.' })
+    })
+
+    // Success criterion 3.
+    it('serves one copy in two lakes under two names, and still on its own', async () => {
+      await fx.api
+        .put('_lakes/buttons', 'en-US', { type: 'json', content: { ok: { $ref: 'common/done' } } })
+        .expect(200)
+      await fx.api.publish([{ key: '_lakes/buttons', locale: 'en-US' }]).expect(200)
+      expect((await fx.d.lake('buttons', { locale: 'uk-UA' }).expect(200)).body.fields.ok).toBe(
+        'Готово',
+      )
+      expect(
+        (await fx.d.lake('checkout-errors', { locale: 'uk-UA' }).expect(200)).body.fields.done,
+      ).toBe('Готово')
+      expect(
+        (await fx.d.content('common/done', { locale: 'uk-UA' }).expect(200)).body.content,
+      ).toBe('Готово')
+    })
+
+    it('refuses to delete a copy a draft lake holds, naming the lake', async () => {
+      await fx.api
+        .put('_lakes/draft-holder', 'en-US', {
+          type: 'json',
+          content: { x: { $ref: 'common/done' } },
+        })
+        .expect(200)
+      const res = await fx.api.del('common/done').expect(409)
+      expect(res.body).toMatchObject({
+        error: 'in_use',
+        usedBy: expect.arrayContaining([{ key: '_lakes/draft-holder', locale: 'en-US' }]),
+      })
+
+      // The guard reads each lake's current version, so emptying the drafts —
+      // published or not — is what frees the copy.
+      for (const holder of ['_lakes/draft-holder', '_lakes/checkout-errors', '_lakes/buttons']) {
+        await fx.api.put(holder, 'en-US', { type: 'json', content: {} }).expect(200)
+      }
+      await fx.api.del('common/done').expect(204)
+    })
+
+    it('treats a published _lakes/_index as folder settings, listing nothing under it', async () => {
+      // Its own project, so the folder settings touch no other lake.
+      const project = await createProject(app, cookie, {
+        defaultLocale: 'en-US',
+        locales: ['en-US', 'uk-UA'],
+      })
+      const api = docs(app, cookie, project.slug, 'prod')
+      await api
+        .put('_lakes/_index', 'en-US', { type: 'json', content: { title: 'Lakes', order: 9 } })
+        .expect(200)
+      await api
+        .put('_schemas/_index', 'en-US', { type: 'json', content: { title: 'Schemas', order: 9 } })
+        .expect(200)
+      await api
+        .publish([
+          { key: '_lakes/_index', locale: 'en-US' },
+          { key: '_schemas/_index', locale: 'en-US' },
+        ])
+        .expect(200)
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
+
+      const lakes = await d.list({ prefix: '_lakes/' }).expect(200)
+      expect(lakes.body.items).toEqual([])
+      expect(JSON.stringify(lakes.body.folders)).not.toContain('_lakes/')
+      // The folder's own settings still come back as `folder`, exactly as
+      // `_schemas/_index` does today: the reserved folder is described, its documents are not.
+      const folder = { title: 'Lakes', description: null, order: 9 }
+      expect(lakes.body).toEqual({
+        prefix: '_lakes/',
+        locale: 'en-US',
+        folder,
+        folders: [],
+        items: [],
+      })
+      const schemas = await d.list({ prefix: '_schemas/' }).expect(200)
+      expect(schemas.body).toEqual({
+        prefix: '_schemas/',
+        locale: 'en-US',
+        folder: { ...folder, title: 'Schemas' },
+        folders: [],
+        items: [],
+      })
     })
   })
 })

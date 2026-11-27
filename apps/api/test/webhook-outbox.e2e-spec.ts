@@ -290,4 +290,26 @@ describe('the webhook outbox', () => {
     expect(row.payload.occurredAt.toISOString()).toBe(published.body.results[0].publishedAt)
     expect(row.nextAttemptAt).toEqual(row.payload.occurredAt)
   })
+
+  // A lake is a document (design §10): no lake code, the document events.
+  it('writes content.published and content.deleted rows for a data lake like any document', async () => {
+    const naming = (key: string, rows: { payload: { data: unknown } }[]) =>
+      rows.filter((row) =>
+        (row.payload.data as { items: { key: string }[] }).items.some((i) => i.key === key),
+      )
+    await content
+      .put('_lakes/buttons', 'en-US', { type: 'json', content: { ok: { $ref: 'common/done' } } })
+      .expect(200)
+    await content.publish([{ key: '_lakes/buttons', locale: 'en-US' }]).expect(200)
+    await content.del('_lakes/buttons', 'en-US').expect(204)
+
+    const published = naming('_lakes/buttons', await rowsFor(onProd, 'content.published'))
+    expect(published.map((row) => row.payload.data)).toEqual([
+      { items: [{ key: '_lakes/buttons', locale: 'en-US', version: 1 }] },
+    ])
+    const deleted = naming('_lakes/buttons', await rowsFor(onProd, 'content.deleted'))
+    expect(deleted.map((row) => row.payload.data)).toEqual([
+      { items: [{ key: '_lakes/buttons', locale: 'en-US', wasPublished: true }] },
+    ])
+  })
 })
