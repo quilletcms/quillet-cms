@@ -12,6 +12,7 @@ import {
   lakeCannotHold,
 } from '../src/documents/lake-rules'
 import request from 'supertest'
+import { SOURCE_NOT_REVIEWED } from '../src/documents/translations.service'
 import { RESERVED_REFERENCE } from '../src/schemas/references'
 import {
   basicAuth,
@@ -498,16 +499,30 @@ describe('data lakes, end to end', () => {
       )
     })
 
-    it('names the published lakes a copy’s publish will change', async () => {
+    it('names the published lakes a copy’s publish will change, and no draft-only lake', async () => {
+      await fx.api
+        .put('_lakes/draft-only', 'en-US', {
+          type: 'json',
+          content: { d: { $ref: 'common/done' } },
+        })
+        .expect(200)
       const res = await impact('common/done', 'uk-UA').expect(200)
       expect(res.body.affects).toContainEqual({ key: '_lakes/checkout-errors', locale: 'uk-UA' })
+      // `affects` reads published bodies: a lake never published changes nothing.
+      expect(res.body.affects).not.toContainEqual(
+        expect.objectContaining({ key: '_lakes/draft-only' }),
+      )
+      // Gone again, so the delete test below meets only the holders it sets up.
+      await fx.api.del('_lakes/draft-only', 'en-US').expect(204)
     })
 
-    it('answers the review route 404 for a lake, as for a document that is not there', async () => {
-      const unknown = await review('pages/nowhere', 'uk-UA').expect(404)
-      const lake = await review('_lakes/checkout-errors', 'uk-UA').expect(404)
-      expect(lake.body).toEqual(unknown.body)
+    // In the default locale, where a lake does exist: an ordinary document is
+    // refused there as the source locale, so only the lake rule can answer 404.
+    it('answers the review route 404 for a lake, where a document gets the source-locale refusal', async () => {
+      const lake = await review('_lakes/checkout-errors', 'en-US').expect(404)
       expect(lake.body).toEqual({ error: 'not_found', message: 'No such document.' })
+      const document = await review('copy/hero', 'en-US').expect(422)
+      expect(document.body.fields).toEqual({ locale: SOURCE_NOT_REVIEWED })
     })
 
     // Success criterion 3.
@@ -534,27 +549,33 @@ describe('data lakes, end to end', () => {
           content: { x: { $ref: 'common/done' } },
         })
         .expect(200)
+      // The published holders emptied first, so the draft is all that is left.
+      for (const holder of ['_lakes/checkout-errors', '_lakes/buttons']) {
+        await fx.api.put(holder, 'en-US', { type: 'json', content: {} }).expect(200)
+      }
       const res = await fx.api.del('common/done').expect(409)
       expect(res.body).toMatchObject({
         error: 'in_use',
-        usedBy: expect.arrayContaining([{ key: '_lakes/draft-holder', locale: 'en-US' }]),
+        usedBy: [{ key: '_lakes/draft-holder', locale: 'en-US' }],
       })
 
-      // The guard reads each lake's current version, so emptying the drafts —
-      // published or not — is what frees the copy.
-      for (const holder of ['_lakes/draft-holder', '_lakes/checkout-errors', '_lakes/buttons']) {
-        await fx.api.put(holder, 'en-US', { type: 'json', content: {} }).expect(200)
-      }
+      // The guard reads the lake's current version, so saving the field away frees the copy.
+      await fx.api.put('_lakes/draft-holder', 'en-US', { type: 'json', content: {} }).expect(200)
       await fx.api.del('common/done').expect(204)
     })
 
     it('treats a published _lakes/_index as folder settings, listing nothing under it', async () => {
-      // Its own project, so the folder settings touch no other lake.
+      // Its own project, so the folder settings touch no other lake. A real
+      // lake beside the settings, so there is something the listing must drop.
       const project = await createProject(app, cookie, {
         defaultLocale: 'en-US',
         locales: ['en-US', 'uk-UA'],
       })
       const api = docs(app, cookie, project.slug, 'prod')
+      await api.put('c/a', 'en-US', { type: 'text', content: 'A' }).expect(200)
+      await api
+        .put('_lakes/x', 'en-US', { type: 'json', content: { a: { $ref: 'c/a' } } })
+        .expect(200)
       await api
         .put('_lakes/_index', 'en-US', { type: 'json', content: { title: 'Lakes', order: 9 } })
         .expect(200)
@@ -563,6 +584,8 @@ describe('data lakes, end to end', () => {
         .expect(200)
       await api
         .publish([
+          { key: 'c/a', locale: 'en-US' },
+          { key: '_lakes/x', locale: 'en-US' },
           { key: '_lakes/_index', locale: 'en-US' },
           { key: '_schemas/_index', locale: 'en-US' },
         ])
@@ -574,9 +597,11 @@ describe('data lakes, end to end', () => {
       })
       const d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
 
+      // A leaked lake would show as an item here, and as a `_lakes/` folder at the root.
       const lakes = await d.list({ prefix: '_lakes/' }).expect(200)
       expect(lakes.body.items).toEqual([])
-      expect(JSON.stringify(lakes.body.folders)).not.toContain('_lakes/')
+      const root = await d.list().expect(200)
+      expect(JSON.stringify(root.body.folders)).not.toContain('_lakes')
       // The folder's own settings still come back as `folder`, exactly as
       // `_schemas/_index` does today: the reserved folder is described, its documents are not.
       const folder = { title: 'Lakes', description: null, order: 9 }

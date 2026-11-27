@@ -292,6 +292,7 @@ describe('the webhook outbox', () => {
   })
 
   // A lake is a document (design §10): no lake code, the document events.
+  // Last in the file: the DELETE test above asserts every content.deleted row there is.
   it('writes content.published and content.deleted rows for a data lake like any document', async () => {
     const naming = (key: string, rows: { payload: { data: unknown } }[]) =>
       rows.filter((row) =>
