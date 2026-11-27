@@ -1,8 +1,10 @@
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { matchQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { MoreHorizontal } from 'lucide-react'
 import { isApiError } from '@/api/errors'
 import { useLakeFields, type LakeField } from '@/api/hooks/lakes'
+import { qk } from '@/api/keys'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConflictRecovery } from '@/components/editor/conflict-recovery'
@@ -25,7 +27,7 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
-import { lakeLoadSnippet, readLakeBody, unpublishedFields } from '@/lib/lakes'
+import { lakeLoadSnippet, lakeNotice, readLakeBody } from '@/lib/lakes'
 import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
 import { FieldTable } from './field-table'
@@ -94,24 +96,38 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   }, [fields.data])
 
   /**
-   * The fields a publish would deliver as `null` (§5.4), or `null` while the
-   * fields read has not answered. Read off the saved version, which is the
-   * one a publish sends: Publish is not offered over unsaved edits.
+   * What the publish confirmation says first (§5.4), decided once by
+   * `lakeNotice` and passed only when there is something to say, so a lake
+   * with every copy live gets the document editor's dialog with no empty box
+   * in it. Read off the saved version, which is the one a publish sends:
+   * Publish is not offered over unsaved edits.
    */
-  const empty = useMemo(
-    () => (fields.data ? unpublishedFields(fields.data.fields, project.defaultLocale) : null),
-    [fields.data, project.defaultLocale],
+  const notice = useMemo(
+    () => lakeNotice(fields.data?.fields, fields.isError, project.defaultLocale),
+    [fields.data, fields.isError, project.defaultLocale],
   )
-  // Only when there is something to say, so a lake with every copy live gets
-  // the document editor's dialog with no empty box in it.
-  const publishNotice =
-    empty !== null && empty.length === 0 && !fields.isError ? undefined : (
-      <UnpublishedNotice
-        fields={empty}
-        failed={fields.isError}
-        defaultLocale={project.defaultLocale}
-      />
-    )
+  const publishNotice = notice === null ? undefined : <UnpublishedNotice notice={notice} />
+
+  /**
+   * The notice as fresh as the summary beside it. The confirmation asks the
+   * API what a publish changes each time it opens, so the fields are asked
+   * again at that moment: a copy somebody published in another tab since this
+   * page loaded is then no longer listed. Heard from the query cache — the
+   * summary's fetch starting — rather than told by `PublishControls`, which
+   * says nothing to its callers about the dialog opening, and whose other
+   * callers have no notice to refresh. A cache event rather than
+   * `useIsFetching`: a summary that answers inside one notification batch is
+   * a fetch that count never sees.
+   */
+  const queryClient = useQueryClient()
+  const { refetch: refetchFields } = fields
+  useEffect(() => {
+    const queryKey = qk.publishImpact(project.slug, env.key, doc.key, doc.locale)
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'fetch') return
+      if (matchQuery({ queryKey, exact: true }, event.query)) void refetchFields()
+    })
+  }, [queryClient, project.slug, env.key, doc.key, doc.locale, refetchFields])
 
   /**
    * Which addresses keep the draft on screen: a locale switch is a view of

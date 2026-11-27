@@ -536,6 +536,9 @@ export const copy = {
     emptyOnDelivery: (n: number) => `${n} field${n === 1 ? '' : 's'} will be delivered empty:`,
     emptyBecause: (name: string, key: string, exists: boolean) =>
       `${name} — ${key}, ${exists ? 'not published in the default locale' : 'no such copy'}`,
+    /** A copy published only in other locales: their readers get it, nobody else does. */
+    emptyBecausePublishedOnlyIn: (name: string, key: string, locales: readonly string[]) =>
+      `${name} — ${key}, published only in ${locales.join(', ')}; empty in every other locale`,
     emptyFix:
       'Sites get null for these until the copies are published. Publishing the data lake now is still allowed.',
     checkingCopies: 'Checking which copies are published…',

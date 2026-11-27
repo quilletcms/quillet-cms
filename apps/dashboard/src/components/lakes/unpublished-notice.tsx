@@ -1,46 +1,47 @@
-import type { LakeField } from '@/api/hooks/lakes'
 import { copy } from '@/lib/copy'
-import { unpublishedFields } from '@/lib/lakes'
+import type { EmptyReason, LakeNotice } from '@/lib/lakes'
 
 interface UnpublishedNoticeProps {
   /**
-   * The lake's fields, or `null` until the fields read answers. Only those
-   * with nothing live in `defaultLocale` are listed, so an already-filtered
-   * list reads the same.
+   * What to say, as `lakeNotice` decided it. Never `null`: the page passes no
+   * notice at all when there is nothing to say, because the dialog frames
+   * whatever it is given.
    */
-  fields: LakeField[] | null
-  /** Whether the fields read failed, so there is no list to give. */
-  failed: boolean
-  defaultLocale: string
+  notice: LakeNotice
+}
+
+/** One field's line, in the words for why it will be empty. */
+function because(name: string, key: string, reason: EmptyReason): string {
+  if (reason.kind === 'publishedOnlyIn') {
+    return copy.lakes.emptyBecausePublishedOnlyIn(name, key, reason.locales)
+  }
+  return copy.lakes.emptyBecause(name, key, reason.kind === 'notPublished')
 }
 
 /**
  * What a lake's publish confirmation says first (design §5.4, §16 item 13):
  * the fields a site will get as `null`, because their copy does not exist or
  * has nothing published in the default locale — the one locale every other
- * falls back to.
+ * falls back to. A copy published only in other locales says which: their
+ * readers are served it, and everyone else gets `null`.
  *
  * A warning, never a refusal: publishing the lake anyway is allowed, so the
  * notice says that too, and a fields read that failed or has not answered yet
  * is said as such rather than holding the button back.
- *
- * Nothing at all for an empty list: every field will be delivered, and there
- * is nothing to warn about.
  */
-export function UnpublishedNotice({ fields, failed, defaultLocale }: UnpublishedNoticeProps) {
-  if (failed) return <p className="mb-2 text-muted-foreground">{copy.lakes.couldNotCheck}</p>
-  if (fields === null) {
+export function UnpublishedNotice({ notice }: UnpublishedNoticeProps) {
+  if (notice.kind === 'failed') {
+    return <p className="mb-2 text-muted-foreground">{copy.lakes.couldNotCheck}</p>
+  }
+  if (notice.kind === 'checking') {
     return <p className="mb-2 text-muted-foreground">{copy.lakes.checkingCopies}</p>
   }
-  const empty = unpublishedFields(fields, defaultLocale)
-  if (empty.length === 0) return null
-
   return (
     <div className="mb-2">
-      <p>{copy.lakes.emptyOnDelivery(empty.length)}</p>
+      <p>{copy.lakes.emptyOnDelivery(notice.fields.length)}</p>
       <ul className="mt-1 list-disc pl-5 text-xs">
-        {empty.map((field) => (
-          <li key={field.name}>{copy.lakes.emptyBecause(field.name, field.key, field.exists)}</li>
+        {notice.fields.map(({ field, reason }) => (
+          <li key={field.name}>{because(field.name, field.key, reason)}</li>
         ))}
       </ul>
       <p className="mt-1 text-muted-foreground">{copy.lakes.emptyFix}</p>

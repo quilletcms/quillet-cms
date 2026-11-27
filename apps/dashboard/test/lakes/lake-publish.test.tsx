@@ -1,12 +1,16 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
 import { copy } from '@/lib/copy'
+import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { seedLakeWorld } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const CHECKOUT = '/p/acme/lakes/checkout-errors'
+const FIELDS = '/api/v1/projects/:project/envs/:env/lakes/:name/fields'
+const RETRY_ID = documentId('errors/retry', 'en-US')
 const BUTTONS = '/p/acme/lakes/common-buttons'
 
 const table = () => screen.findByRole('table', { name: 'Fields' })
@@ -62,6 +66,89 @@ describe('publishing a data lake', () => {
       },
     ])
     expect(await screen.findByText('Published')).toBeInTheDocument()
+  })
+
+  it('says which locales a copy published only outside the default locale is served in', async () => {
+    seedLakeWorld()
+    state.documents.set(
+      documentId('errors/retry', 'de-DE'),
+      fx.documentView({
+        key: 'errors/retry',
+        locale: 'de-DE',
+        type: 'text',
+        title: 'Retry',
+        content: 'Erneut versuchen',
+        publishedVersion: 1,
+      }),
+    )
+    await renderRoute(CHECKOUT)
+    await table()
+
+    const dialog = await openPublish()
+    expect(await within(dialog).findByText('2 fields will be delivered empty:')).toBeInTheDocument()
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'expired — errors/expired, no such copy',
+      'retry — errors/retry, published only in de-DE; empty in every other locale',
+    ])
+  })
+
+  it('asks again which copies are published when the confirmation opens', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+    // The fields read has answered: the table shows retry as a draft.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('listitem', { name: 'en-US: draft, not published' }),
+      ).toBeInTheDocument(),
+    )
+    // Published in another tab after the page loaded.
+    state.documents.set(RETRY_ID, { ...state.documents.get(RETRY_ID)!, publishedVersion: 1 })
+
+    const dialog = await openPublish()
+    expect(await within(dialog).findByText('1 field will be delivered empty:')).toBeInTheDocument()
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['expired — errors/expired, no such copy'])
+  })
+
+  it('says it is still checking while the fields read is in flight, and lets Publish through', async () => {
+    seedLakeWorld()
+    server.use(http.get(FIELDS, () => delay('infinite') as never))
+    await renderRoute(CHECKOUT)
+    await table()
+
+    const dialog = await openPublish()
+    expect(await within(dialog).findByText(copy.lakes.checkingCopies)).toBeInTheDocument()
+    await within(dialog).findByText('Version 2 goes live for readers.')
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled(),
+    )
+  })
+
+  it('says it could not check when the fields read failed, and lets Publish through', async () => {
+    seedLakeWorld()
+    server.use(
+      http.get(FIELDS, () =>
+        HttpResponse.json({ error: 'internal', message: 'Unreachable.' }, { status: 500 }),
+      ),
+    )
+    await renderRoute(CHECKOUT)
+    await table()
+
+    const dialog = await openPublish()
+    expect(await within(dialog).findByText(copy.lakes.couldNotCheck)).toBeInTheDocument()
+    await within(dialog).findByText('Version 2 goes live for readers.')
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled(),
+    )
+    expect(within(dialog).queryByText(/delivered empty/)).toBeNull()
   })
 
   it('says nothing about empty fields when every copy is published', async () => {

@@ -179,9 +179,11 @@ export function servedIn(
 }
 
 /**
- * The fields a publish would deliver as `null` everywhere: no copy at all, or
- * nothing published in the default locale — which every other locale falls
- * back to, so without it no locale has anything to serve (§5.4).
+ * The fields a publish would deliver as `null` in some locale, if not all: no
+ * copy at all, or nothing published in the default locale — which every other
+ * locale falls back to, so without it only a locale with a published
+ * translation of its own has anything to serve (§5.4). `emptyReason` says
+ * which.
  */
 export function unpublishedFields(
   fields: readonly LakeField[],
@@ -190,6 +192,52 @@ export function unpublishedFields(
   return fields.filter(
     (field) => !field.exists || field.locales[defaultLocale]?.state !== 'published',
   )
+}
+
+/** Why `unpublishedFields` lists a field. */
+export type EmptyReason =
+  | { kind: 'noCopy' }
+  | { kind: 'notPublished' }
+  /** Published in these other locales, so their readers are served it; everyone else gets `null`. */
+  | { kind: 'publishedOnlyIn'; locales: string[] }
+
+/** Why a field `unpublishedFields` lists will be delivered empty, and where. */
+export function emptyReason(field: LakeField, defaultLocale: string): EmptyReason {
+  if (!field.exists) return { kind: 'noCopy' }
+  const locales = Object.entries(field.locales)
+    .filter(([locale, served]) => locale !== defaultLocale && served.state === 'published')
+    .map(([locale]) => locale)
+  return locales.length === 0 ? { kind: 'notPublished' } : { kind: 'publishedOnlyIn', locales }
+}
+
+/** What a lake's publish confirmation says about its fields — see `lakeNotice`. */
+export type LakeNotice =
+  | { kind: 'failed' }
+  | { kind: 'checking' }
+  | { kind: 'empty'; fields: { field: LakeField; reason: EmptyReason }[] }
+
+/**
+ * What the publish confirmation's notice says, or `null` for nothing at all.
+ *
+ * One decision for both the page, which passes a notice only when there is
+ * one, and the notice, which draws what this returns: the dialog frames any
+ * notice it is given in a box, so two copies of the rule that drifted apart
+ * would draw an empty one. A failed read comes first — a list from before it
+ * is a list about a moment that has passed.
+ */
+export function lakeNotice(
+  fields: readonly LakeField[] | undefined,
+  failed: boolean,
+  defaultLocale: string,
+): LakeNotice | null {
+  if (failed) return { kind: 'failed' }
+  if (fields === undefined) return { kind: 'checking' }
+  const empty = unpublishedFields(fields, defaultLocale)
+  if (empty.length === 0) return null
+  return {
+    kind: 'empty',
+    fields: empty.map((field) => ({ field, reason: emptyReason(field, defaultLocale) })),
+  }
 }
 
 /** The SDK call that reads this lake, as the lake page shows it. */

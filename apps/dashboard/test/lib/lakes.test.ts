@@ -8,6 +8,8 @@ import {
   LOCALE_STATE_MARK,
   localeStateLabel,
   readLakeBody,
+  emptyReason,
+  lakeNotice,
   servedFromDefault,
   servedIn,
   suggestFieldName,
@@ -191,6 +193,41 @@ describe('a lake about to be published', () => {
       ['expired', 'retry'],
     )
     expect(unpublishedFields([done, declined], 'en-US')).toEqual([])
+  })
+
+  it('says why each such field is empty: no copy, nothing published, or published only elsewhere', () => {
+    expect(emptyReason(field({ exists: false, type: null, locales: {} }), 'en-US')).toEqual({
+      kind: 'noCopy',
+    })
+    expect(
+      emptyReason(
+        field({ locales: { 'en-US': { state: 'draft' }, 'de-DE': { state: 'draft' } } }),
+        'en-US',
+      ),
+    ).toEqual({ kind: 'notPublished' })
+    expect(
+      emptyReason(
+        field({
+          locales: {
+            'en-US': { state: 'draft' },
+            'uk-UA': { state: 'published', preview: 'Готово' },
+            'de-DE': { state: 'published', preview: 'Fertig' },
+          },
+        }),
+        'en-US',
+      ),
+    ).toEqual({ kind: 'publishedOnlyIn', locales: ['uk-UA', 'de-DE'] })
+  })
+
+  it('decides once what the publish notice says, and when it says nothing', () => {
+    const retry = field({ name: 'retry', locales: { 'en-US': { state: 'draft' } } })
+    expect(lakeNotice(undefined, false, 'en-US')).toEqual({ kind: 'checking' })
+    expect(lakeNotice([retry], true, 'en-US')).toEqual({ kind: 'failed' })
+    expect(lakeNotice([field()], false, 'en-US')).toBeNull()
+    expect(lakeNotice([field(), retry], false, 'en-US')).toEqual({
+      kind: 'empty',
+      fields: [{ field: retry, reason: { kind: 'notPublished' } }],
+    })
   })
 })
 
