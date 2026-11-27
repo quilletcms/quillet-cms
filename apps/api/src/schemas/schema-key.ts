@@ -62,12 +62,15 @@ export function typeNameKeyOf(name: string): string {
  *
  * The generated module declares a `Ref<T>` for a document reference, a `Link`
  * for a `widget: link` property, an `Asset` and the `ResolvedAsset` behind it
- * for a media property (§8.7) and a `Schemas` map of every type in the
- * environment; a schema called `ref`, `link`, `asset`, `resolved-asset` or
- * `schemas` would generate an identifier with the same name and shadow one of
- * them, which is a build error in the consumer's project rather than anything
- * this API would notice. Cheaper to refuse the name while the author is still
- * looking at the form.
+ * for a media property (§8.7), a `Schemas` map of every type in the
+ * environment and a `Lakes` map of every data lake's fields; a schema called
+ * `ref`, `link`, `asset`, `resolved-asset`, `schemas` or `lakes` would generate
+ * an identifier with the same name and shadow one of them, which is a build
+ * error in the consumer's project rather than anything this API would notice.
+ * Cheaper to refuse the name while the author is still looking at the form.
+ * (Refused only when the save would create the schema: an environment that
+ * saved a `lakes` component before the name was reserved keeps it editable,
+ * and the map gives way to it as `Lakes2` — `assertNameNotReserved`.)
  *
  * Reserved whether or not an environment has made the generator emit the
  * declaration: the file is regenerated on every pull, so a name that is legal
@@ -75,6 +78,7 @@ export function typeNameKeyOf(name: string): string {
  */
 export const RESERVED_SCHEMA_NAMES: readonly string[] = [
   'asset',
+  'lakes',
   'link',
   'ref',
   'resolved-asset',

@@ -3,6 +3,7 @@ import { Types, type Model } from 'mongoose'
 import { MAX_USED_BY } from '../common/errors/in-use'
 import { parseFolderSettings } from '../documents/folder-settings'
 import { INDEX_KEY } from '../documents/key.util'
+import { isLakeKey, LAKES_PREFIX } from '../documents/lake-key'
 import type { DocumentVersionDocument } from '../documents/schemas/document-version.schema'
 import type { DocumentDocument } from '../documents/schemas/document.schema'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
@@ -16,8 +17,9 @@ export type EnvironmentRef = { id: Types.ObjectId; key: string }
  *
  * A component row says only that the component is *there* — a schema is
  * locale-less (slice 2 §2.1) and its body is not a binding — so its value is
- * its own key. A folder's `_index` says its `defaultSchema`. Any other json row
- * says its own `schemaName`.
+ * its own key, and so is a data lake's, which may only exist in the default
+ * locale (design §16). A folder's `_index` says its `defaultSchema`. Any other
+ * json row says its own `schemaName`.
  */
 type Binding = string | null
 
@@ -43,6 +45,10 @@ type Sighting = { before: Binding; after: Binding }
  * it governs. Guarding the *move* is what ends the class rather than adding a
  * seventh guard, because it makes the row a binding is read from immovable
  * instead of chasing each thing that can move it.
+ *
+ * A data lake, `_lakes/<name>`, is read the same way a component is: it may
+ * only exist in the default locale (design §16), so a move would strand it in
+ * a locale that is no longer the default. It is refused for the same reason.
  *
  * **What is compared.** The binding each source *would supply*, at the old
  * locale against the new one — never the existence of a row. A folder `_index`
@@ -82,6 +88,7 @@ export async function bindingsMovedBy(
       locale: { $in: [before, after] },
       $or: [
         { key: new RegExp(`^${SCHEMAS_PREFIX}`) },
+        { key: new RegExp(`^${LAKES_PREFIX}`) },
         { key: INDEX_KEY },
         { schemaName: { $ne: null } },
       ],
@@ -125,6 +132,12 @@ export async function bindingsMovedBy(
       if (!live) return null
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
       return parseFolderSettings(content).defaultSchema ?? null
+    }
+    if (isLakeKey(row.key)) {
+      // A lake, which may only exist in the default locale: like a component,
+      // what it says is that it is *there*, so moving the locale strands it.
+      // After the `_index` test, so `_lakes/_index` stays folder settings.
+      return live ? row.key : null
     }
     // The key's own binding, soft-deleted or not: see the docblock.
     return row.schemaName ?? null

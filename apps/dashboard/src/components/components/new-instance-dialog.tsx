@@ -270,9 +270,10 @@ export function NewInstanceForm({
  * Every folder an instance may go into, the root first.
  *
  * Derived from the environment's keys rather than asked for: a folder is not a
- * thing the API holds, it is what the keys under it make. The two reserved ones
- * are left out — `_schemas/` holds components rather than content, and
- * `_singletons/` holds exactly the instances this dialog is not for (§6.6).
+ * thing the API holds, it is what the keys under it make. The three reserved
+ * ones are left out — `_schemas/` holds components rather than content,
+ * `_singletons/` holds exactly the instances this dialog is not for (§6.6),
+ * and `_lakes/` holds data lakes, which are structure (data lakes spec §5.3).
  */
 function useFolderChoices(slug: string, env: string): string[] {
   const { items } = useAllDocuments(slug, env, '', { staleTime: 30_000 })

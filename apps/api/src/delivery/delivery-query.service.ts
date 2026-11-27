@@ -6,6 +6,7 @@ import { FoldersService } from '../documents/folders.service'
 import { defaultLocaleBindings } from '../documents/bases'
 import { effectiveSchemaOf, NO_KEY_BINDING } from '../documents/views'
 import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
+import { isLakeKey } from '../documents/lake-key'
 import type { ReadSource, ResolveContext } from '../documents/resolver.service'
 import {
   DocumentVersion,
@@ -79,11 +80,13 @@ export class DeliveryQueryService {
     const live =
       source === 'draft' ? await this.current(rows) : await this.published(rows, query.at)
 
-    // Folder settings and schema documents are both reserved: neither is an
-    // item, and dropping them here also keeps `_schemas/` out of `folders`,
-    // which is derived from whatever content survives this filter.
+    // Folder settings, schema documents and data lakes are all reserved: none
+    // is an item, and dropping them here also keeps `_schemas/` and `_lakes/`
+    // out of `folders`, which is derived from whatever content survives this
+    // filter.
     const content = live.filter(
-      (entry) => !INDEX_KEY.test(entry.row.key) && !isSchemaKey(entry.row.key),
+      (entry) =>
+        !INDEX_KEY.test(entry.row.key) && !isSchemaKey(entry.row.key) && !isLakeKey(entry.row.key),
     )
     const chosen = this.collapseLocales(content, ctx.defaultLocale, query)
     const schemas = await this.effectiveSchemas(chosen, ctx)

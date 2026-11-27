@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi, Link } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Link, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { useDocument } from '@/api/hooks/documents'
@@ -13,6 +13,8 @@ import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { VersionMode } from '@/components/versions/version-mode'
 import { recallIndexAddress } from '@/lib/index-address'
+import { lakeNameOf } from '@/lib/key'
+import { lakePath } from '@/lib/lakes'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -76,6 +78,23 @@ const search = z.object({
 
 export const Route = createFileRoute('/_app/p/$project/content/$')({
   validateSearch: search,
+  /**
+   * A lake key opens on the lake's own page, never in this editor (data lakes
+   * spec §5.3): its body is structure, and the editor would offer to edit it
+   * as content. `_lakes/_index` is no lake — `lakeNameOf` says `null` — so the
+   * folder's settings open here like any other `_index`. Only the environment
+   * goes with it — a lake is default-locale only, and a version names one of
+   * this editor's views.
+   *
+   * By `href` because the lake page's route is built from a name the router
+   * has no typed path for here; `lakePath` is the one spelling of it.
+   */
+  beforeLoad: ({ params, search: { env } }) => {
+    const name = lakeNameOf(params._splat ?? '')
+    if (name === null) return
+    const query = env ? `?env=${encodeURIComponent(env)}` : ''
+    throw redirect({ href: `${lakePath(params.project, name)}${query}`, replace: true })
+  },
   component: DocumentPage,
 })
 

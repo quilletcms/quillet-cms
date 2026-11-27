@@ -1,4 +1,4 @@
-import { nameKeys } from '@/api/errors'
+import { nameKeys } from '@/lib/name-keys'
 import { useAssetReferences } from '@/api/hooks/assets'
 
 /** The API's own sentence for a refused delete, said here before the attempt. */

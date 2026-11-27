@@ -106,7 +106,9 @@ import {
 } from './folders.service'
 import {
   assertNotTooDeep,
+  assertNameNotReserved,
   assertSchemaDocument,
+  assertLakeDocument,
   assertSingletonKey,
   COULD_NOT_SAVE,
   NO_SUCH_DOCUMENT,
@@ -321,6 +323,9 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   // already holds one — reads the environment, so it is
   // `assertUnderSingletons` inside the transaction.
   assertSingletonKey(parsed, input)
+  // The whole of the `_lakes/` rule (design §5.2): unlike a singleton's, none
+  // of it reads the environment, so none of it waits for the transaction.
+  assertLakeDocument(parsed, locale, ctx.project, input)
   return { parsed, locale, input }
 }
 
@@ -769,7 +774,12 @@ export class DocumentsService {
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
     const definesSchema = schemaNameOf(parsed.key)
-    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, batch)
+    if (definesSchema !== null) {
+      // On creation only: a component that took the name before it was
+      // reserved stays editable, so the answer depends on the row just read.
+      assertNameNotReserved(definesSchema, document !== null && document.deletedAt === null)
+      await this.assertTypeNameFree(session, ctx, definesSchema, batch)
+    }
 
     await this.assertSchemaBindable(session, ctx, parsed, input, batch)
 
@@ -1253,7 +1263,7 @@ export class DocumentsService {
     singletons: ReadonlySet<string>,
   ): void {
     if (!parsed.isIndex || input.type !== 'json') return
-    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is inert
     // (`folderDefaultsApplyTo`), so there is nothing here to contradict — and
     // refusing it would freeze that `_index` over a value nothing reads, which
     // is the state the flag-on refusal beside this one exists to prevent.
@@ -1413,7 +1423,7 @@ export class DocumentsService {
   ): Promise<void> {
     if (input.type !== 'json' || locale !== ctx.project.defaultLocale) return
     const folder = indexFolderOf(parsed.key)
-    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is inert
     // (`folderDefaultsApplyTo`), so such an `_index` binds nothing.
     if (folder === null || !folderDefaultsApplyTo(parsed.key)) return
     // What the folder will say once this write lands. Present is not a removal,
@@ -2228,9 +2238,9 @@ export class DocumentsService {
     for (const target of targets) {
       if (target.locale !== ctx.project.defaultLocale) continue
       const folder = indexFolderOf(target.key)
-      // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
-      // (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
-      // is nothing here to refuse.
+      // A `defaultSchema` under `_schemas/`, `_singletons/` or `_lakes/` is
+      // inert (`folderDefaultsApplyTo`), so such an `_index` binds nothing and
+      // there is nothing here to refuse.
       if (folder === null || !folderDefaultsApplyTo(target.key)) continue
       const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {
         going,

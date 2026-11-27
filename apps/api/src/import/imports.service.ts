@@ -29,10 +29,18 @@ import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { contentHash } from '../documents/content-hash'
 import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
+import { isLakeKey, lakeNameOf } from '../documents/lake-key'
+import {
+  BAD_LAKE_KEY,
+  LAKE_DEFAULT_LOCALE_ONLY,
+  LAKE_HAS_NO_SCHEMA,
+  LAKE_IS_JSON,
+  lakeShapeErrors,
+} from '../documents/lake-rules'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
-import { collectReferences } from '../schemas/references'
+import { collectReferences, RESERVED_REFERENCE } from '../schemas/references'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import {
   AssetConflictException,
@@ -172,8 +180,9 @@ export class ImportsService {
    * at a time is the slowest possible way to find out that a backup cannot be
    * restored. The order is the order of how much it costs to be sure — the
    * format, then the environments, then the keys and locales, then the version
-   * histories, then the assets, then the pointers, which are the only checks
-   * that need the archive read twice.
+   * histories, then every data lake against the rules a write holds it to, in
+   * every version, then the assets, then the pointers, which are the only
+   * checks that need the archive read twice.
    */
   async stage(ctx: ImportContext, input: StageImportInput): Promise<ImportStagedView> {
     const fields: FieldErrors = {}
@@ -194,6 +203,7 @@ export class ImportsService {
 
     const resolved = await this.resolveEnvironments(ctx, envKeys, fields)
     this.checkDocuments(ctx, input, fields)
+    this.checkLakes(ctx, input, fields)
     this.checkAssetIds(input.assets, fields)
     this.checkFolders(input.folders, fields)
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
@@ -347,6 +357,48 @@ export class ImportsService {
       }
     }
     if (missing.size > 0) fields.locales ??= missingLocales([...missing].sort())
+  }
+
+  /**
+   * Every data lake in the archive, held to the rules a write would hold it to
+   * (design §5.2) — in every version, not only the head.
+   *
+   * A commit writes the whole history straight into the collection, past
+   * `prepareWrite`, and a rollback or a version read hands any one of those
+   * bodies back out; a lake that no save would have accepted has to be refused
+   * here or it is restored for good. The same sentences as the write path, filed
+   * under the document and, for a body, the version and the field. A folder's
+   * own `_index` under `_lakes/` is settings, not a lake, and the ordinary rules
+   * for an `_index` already apply to it. A key the grammar refuses was reported
+   * by `checkDocuments` and is not looked at again.
+   */
+  private checkLakes(ctx: ImportContext, input: StageImportInput, fields: FieldErrors): void {
+    for (const [env, archived] of Object.entries(input.documents)) {
+      for (const entry of archived) {
+        const { key, locale, type, schema } = entry.document
+        if (!isLakeKey(key)) continue
+        try {
+          if (parseKey(key).isIndex) continue
+        } catch (err) {
+          if (!(err instanceof InvalidKeyError)) throw err
+          continue
+        }
+        const at = `documents.${env}.${key}.${locale}`
+        if (lakeNameOf(key) === null) fields[`${at}.key`] ??= BAD_LAKE_KEY
+        if (type !== 'json') fields[`${at}.type`] ??= LAKE_IS_JSON
+        if (locale !== ctx.project.defaultLocale)
+          fields[`${at}.locale`] ??= LAKE_DEFAULT_LOCALE_ONLY
+        if (schema !== null) fields[`${at}.schema`] ??= LAKE_HAS_NO_SCHEMA
+        for (const version of entry.versions) {
+          const errors = lakeShapeErrors(bodyOf(version))
+          if (errors === null) continue
+          for (const [path, message] of Object.entries(errors)) {
+            const field = `${at}.versions.${version.number}${path === '' ? '' : `.${path}`}`
+            fields[field] ??= message
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -584,6 +636,9 @@ export class ImportsService {
    * rollback that resolved to nothing would be a restore that quietly lost the
    * thing it was for.
    *
+   * A reference to a data lake is refused with the write path's own sentence:
+   * a lake is not a copy a document may hold (design §5.2).
+   *
    * Schema documents are skipped, exactly as a save skips them: a `$ref` in one
    * is JSON Schema's own composition keyword and names a component, and a
    * `$asset` in one is refused on save so no archive can carry one.
@@ -608,10 +663,18 @@ export class ImportsService {
             fields[`${at}.versions.${version.number}.${pointer.path}`] ??= danglingAsset(pointer.id)
           }
           for (const reference of collectReferences(body)) {
+            const field = `${at}.versions.${version.number}.${reference.path}`
+            // Before the dangling check, because an archive that carries the
+            // lake makes the reference resolve: the write path refuses it
+            // outright (`refusedReference`), and a restore must not be the way
+            // past that. A lake's own fields were held to the lake rules by
+            // `checkLakes`.
+            if (isLakeKey(reference.key) && !isLakeKey(key)) {
+              fields[field] ??= RESERVED_REFERENCE
+              continue
+            }
             if (keys.has(reference.key)) continue
-            fields[`${at}.versions.${version.number}.${reference.path}`] ??= danglingRef(
-              reference.key,
-            )
+            fields[field] ??= danglingRef(reference.key)
           }
         }
       }

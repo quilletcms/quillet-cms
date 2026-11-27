@@ -630,6 +630,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/lakes/{name}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the fields of a data lake, and each copy’s state in every locale
+         * @description The fields of the data lake `_lakes/{name}` as its **current** version holds them — the draft head, what an editor is looking at — in the order the lake stores them, each with the copy it points at in every project locale. The states describe what delivery would serve. `published`: the locale has its own published version of the copy. `draft`: the locale has a row with no published version, so delivery falls back to the default locale or, when that has nothing published either, answers null. `inherited`: the locale has no row, and delivery answers the default locale’s published version. `missing`: the locale has no row and the default locale has nothing published, so delivery answers null. `preview` is the string delivery would serve there, trimmed and cut to 120 characters; it is absent for a json copy and wherever delivery would answer null. A copy with no live row in any locale, or a key a lake cannot hold, is `exists: false` with no locales. Answered from a fixed number of queries however many fields the lake has. 404 when the lake has no document; 422 on `name` for a name no lake could have.
+         */
+        get: operations["documents.lakeFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/preview-tokens": {
         parameters: {
             query?: never;
@@ -879,7 +899,7 @@ export interface paths {
         };
         /**
          * How complete each locale of a document is
-         * @description Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale.
+         * @description Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale, and for a data lake (`_lakes/<name>`), which exists only in the default locale.
          */
         get: operations["documents.translations"];
         put?: never;
@@ -919,7 +939,7 @@ export interface paths {
         };
         /**
          * Generate TypeScript types for every schema
-         * @description One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Every component is one named interface, and an embedded component is that interface by name. Each one leads with `_component?: '<name>'`, from the `const` the API compiles the schema with. A block list naming two or more components requires that marker on every block, so that one is typed as an intersection per member — `((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site can `switch` on, rule a name out of, and have checked for a case it forgot. `richtext` and `code` fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, video or file field is `Asset`; a link field is the declared `Link`. `order`, `preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and `maxItems` are annotations and rules this file ignores — a consumer that wants the defaults applied reads `quillet/schemas/*.json`, which is the one place they live. A singleton has no type of its own: the site reads `_singletons/settings` as `Settings`. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.
+         * @description One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Every component is one named interface, and an embedded component is that interface by name. Each one leads with `_component?: '<name>'`, from the `const` the API compiles the schema with. A block list naming two or more components requires that marker on every block, so that one is typed as an intersection per member — `((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site can `switch` on, rule a name out of, and have checked for a case it forgot. `richtext` and `code` fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, video or file field is `Asset`; a link field is the declared `Link`. `order`, `preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and `maxItems` are annotations and rules this file ignores — a consumer that wants the defaults applied reads `quillet/schemas/*.json`, which is the one place they live. A singleton has no type of its own: the site reads `_singletons/settings` as `Settings`. A `Lakes` map follows `Schemas`: one property per data lake, an object of its fields, each `string | null` for a text or md copy, the bound `Schemas['<name>'] | null` for a json copy, `unknown | null` otherwise, and `null` for a copy that does not exist. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.
          */
         get: operations["schemas.types"];
         put?: never;
@@ -979,7 +999,7 @@ export interface paths {
         };
         /**
          * Find unfinished work across an environment
-         * @description One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents and `_schemas/` components never appear: neither is content an editor finishes.
+         * @description One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents, `_schemas/` components and `_lakes/` data lakes never appear: none is content an editor finishes.
          */
         get: operations["documents.workQueue"];
         put?: never;
@@ -1442,6 +1462,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/d/v1/{project}/{env}/lake/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a published data lake
+         * @description The data lake `_lakes/{name}` resolved into one locale: `fields` maps each field name to its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale — in the order the lake stores them. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields`; a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 1000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered.
+         */
+        get: operations["delivery.lake"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/d/v1/{project}/{env}/list": {
         parameters: {
             query?: never;
@@ -1451,7 +1491,7 @@ export interface paths {
         };
         /**
          * List published content under a folder
-         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
+         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
          */
         get: operations["delivery.list"];
         put?: never;
@@ -2109,6 +2149,40 @@ export interface components {
              */
             revokedAt: string | null;
         };
+        /** @description What a site reading the lake gets in this locale. `published`: this locale has its own published version of the copy. `draft`: it has a row with no published version, so delivery falls back to the default locale or answers null. `inherited`: it has no row, and delivery answers the default locale’s published version. `missing`: nothing is published here or in the default locale, and delivery answers null. `preview` is the string delivery would serve, trimmed and cut to 120 characters — absent for a json copy and for `missing`. */
+        LakeFieldLocale: {
+            /** @enum {string} */
+            state: "published" | "draft" | "inherited" | "missing";
+            preview?: string;
+        };
+        /** @description Either resolved — `locale`, `version` and `fallbacks` together describe the copy served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one document — or `{ key, missing: true }`, meaning the field holds `null`: the copy has nothing published in the locale asked for or the default one, does not exist, or is not a key a lake can hold. */
+        LakeFieldMeta: {
+            key: string;
+            locale?: string;
+            version?: number;
+            fallbacks?: string[];
+            /** @enum {boolean} */
+            missing?: true;
+        };
+        /** @description One field and the copy it points at. `exists` is whether the copy has a live row in any locale; `type` and `title` come from its default-locale row, otherwise from the first. A copy that does not exist — or a key a lake cannot hold — is `exists: false` with `type` and `title` null and no locales. */
+        LakeFieldView: {
+            name: string;
+            key: string;
+            exists: boolean;
+            /** @enum {string|null} */
+            type: "json" | "md" | "text" | null;
+            title: string | null;
+            locales: {
+                [key: string]: components["schemas"]["LakeFieldLocale"];
+            };
+        };
+        /** @description The lake’s current version (the draft head) and its fields in the order the lake stores them, each with its copy’s state in every project locale. */
+        LakeFieldsView: {
+            name: string;
+            version: number;
+            publishedVersion: number | null;
+            fields: components["schemas"]["LakeFieldView"][];
+        };
         /** @description The process is up and serving. */
         Liveness: {
             /** @enum {string} */
@@ -2510,6 +2584,31 @@ export interface components {
             type: "json" | "md" | "text";
             content: unknown;
             _meta: components["schemas"]["ResolvedMeta"];
+        };
+        /** @description A published data lake resolved into one locale: each field holds its copy’s content exactly as `content/<key>?locale=&refs=0` serves it, or null, in the order the lake stores them. */
+        ResolvedLake: {
+            name: string;
+            locale: string;
+            fields: {
+                [key: string]: unknown;
+            };
+            _meta: components["schemas"]["ResolvedLakeMeta"];
+        };
+        /** @description The lake’s published version and instant, the hash the ETag is taken from, and per field the copy, locale and version that answered. `assets` covers `{ "$asset" }` pointers in json copies only. */
+        ResolvedLakeMeta: {
+            version: number;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            publishedAt: string;
+            contentHash: string;
+            fields: {
+                [key: string]: components["schemas"]["LakeFieldMeta"];
+            };
+            assets: components["schemas"]["ResolvedAssetReference"][];
+            /** @enum {boolean} */
+            assetsTruncated?: true;
         };
         /** @description Which locale the body came from, and which fields were filled in behind it. Nothing in the merged body itself says which is which. */
         ResolvedMeta: {
@@ -5640,6 +5739,78 @@ export interface operations {
             };
         };
     };
+    "documents.lakeFields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A data lake’s name — the segment after `_lakes/`, never the whole key. */
+                name: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lake’s current version and its fields. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LakeFieldsView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "environments.previewToken": {
         parameters: {
             query?: never;
@@ -6863,7 +7034,7 @@ export interface operations {
             /** @description A TypeScript module declaring a type for every schema. */
             200: {
                 headers: {
-                    /** @description Weak, and over the schema versions the file was generated from. */
+                    /** @description Weak, and over the schema and lake versions the file was generated from. */
                     ETag?: string;
                     /** @description `no-store`, always: the management API serves drafts. */
                     "Cache-Control"?: string;
@@ -6876,7 +7047,7 @@ export interface operations {
             /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` is the same `no-store` as on a 200 — a 304 that dropped it would invite a cache to hold an answer that follows drafts. */
             304: {
                 headers: {
-                    /** @description Weak, and over the schema versions the file was generated from. */
+                    /** @description Weak, and over the schema and lake versions the file was generated from. */
                     ETag?: string;
                     /** @description `no-store`, always: the management API serves drafts. */
                     "Cache-Control"?: string;
@@ -9369,6 +9540,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedDocument"];
+                };
+            };
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */
+            304: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The rate limit counter is unreachable. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "delivery.lake": {
+        parameters: {
+            query?: {
+                /** @description The locale to resolve into. Defaults to the project’s default. */
+                locale?: string;
+                /** @description Refused: a data lake is served as published only. */
+                preview?: string;
+                /** @description Refused: a data lake is served as published only. */
+                at?: string;
+            };
+            header?: {
+                /** @description One or more ETags this client already holds, or `*`. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description A data lake’s name — the segment after `_lakes/`, never the whole key. */
+                name: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data lake, resolved into the requested locale. */
+            200: {
+                headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedLake"];
                 };
             };
             /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */

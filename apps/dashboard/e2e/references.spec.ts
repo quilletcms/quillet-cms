@@ -12,6 +12,7 @@ import {
   unique,
 } from './helpers'
 import type { APIRequestContext, Page } from '@playwright/test'
+import { API_ORIGIN } from './origin'
 
 /**
  * References end to end (spec §6): choosing one in the form, reading it back
@@ -138,12 +139,9 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
   const { keyId, secret } = (await minted.json()) as { keyId: string; secret: string }
 
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
-  const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/prod/content/pages/home`,
-    {
-      headers: { authorization: `Basic ${credentials}` },
-    },
-  )
+  const delivered = await request.get(`${API_ORIGIN}/d/v1/${slug}/prod/content/pages/home`, {
+    headers: { authorization: `Basic ${credentials}` },
+  })
   expect(delivered.status(), await delivered.text()).toBe(200)
 
   const resolved = (await delivered.json()) as {
@@ -217,11 +215,14 @@ test('says who uses a hero, and will not let it be deleted while they do', async
     title: 'Home',
   })
   await page.reload()
-  // No Used by card once nothing points here (spec §5.3), waited for through
-  // the editor and the references' own loading.
+  // No documents group once nothing points here, waited for through the
+  // editor and the references' own loading. The card itself stays: since data
+  // lakes it is drawn on every copy, for Add to data lake (data lakes spec
+  // §16.11).
   await expect(page.getByRole('region', { name: 'Change note' })).toBeVisible()
   await expect(page.getByRole('status', { name: 'Loading references' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0)
+  await expect(usedBy.getByText('Not in any data lake.')).toBeVisible()
+  await expect(usedBy.getByRole('region', { name: 'In documents' })).toHaveCount(0)
   await expect(
     (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
       name: 'Delete (Del)',

@@ -5,7 +5,7 @@ import { singletonKeyOf } from '../schemas/singletons'
 import { defaultLocaleBindings } from './bases'
 import { scopeOf, type ContentContext } from './context'
 import { INDEX_KEY } from './key.util'
-import type { FoldersService } from './folders.service'
+import { FOLDERS_WITHOUT_DEFAULTS, type FoldersService } from './folders.service'
 import type { DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from './views'
 
@@ -393,11 +393,10 @@ export async function countBoundTo(
       $and: [
         { schemaName: null },
         // An `_index` *is* the settings that carry the default, and the
-        // reserved folders bind by their key or by nothing: the three keys
+        // reserved folders bind by their key or by nothing: the keys
         // `effectiveSettingsFor` nulls `defaultSchema` for.
         { key: { $not: INDEX_KEY } },
-        { key: { $not: /^_schemas\// } },
-        { key: { $not: /^_singletons\// } },
+        ...FOLDERS_WITHOUT_DEFAULTS.map((prefix) => ({ key: { $not: under(prefix) } })),
         ...(keyBound.length > 0 ? [{ key: { $nin: keyBound } }] : []),
         { $or: inherits },
       ],
@@ -454,7 +453,7 @@ export async function countBoundTo(
  * the same question two ways round. Two readers of one rule is how this branch
  * has been bitten five times.
  *
- * Answers nothing for a folder whose `_index` names no default, for the two
+ * Answers nothing for a folder whose `_index` names no default, for the three
  * reserved folders — where a `defaultSchema` is inert (`folderDefaultsApplyTo`)
  * — and for a folder whose default names a component nothing inherits.
  */

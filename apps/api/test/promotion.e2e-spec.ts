@@ -5,6 +5,7 @@ import { Types, type Connection, type Model } from 'mongoose'
 import request from 'supertest'
 import { FOLDER_SETTINGS_CHANGED } from '../src/documents/folders.events'
 import { MAX_NESTING_DEPTH } from '../src/documents/inputs'
+import { LAKE_FIELD_IS_REFERENCE } from '../src/documents/lake-rules'
 import { MAX_SCOPE_DOCUMENTS } from '../src/promotion/inputs'
 import {
   WebhookDelivery,
@@ -14,10 +15,12 @@ import {
   basicAuth,
   createKey,
   createProject,
+  delivery,
   docs,
   promotion,
   putDocument,
   registerAndLogin,
+  seedDocument,
   seedWebhook,
   type PromotionClient,
 } from './helpers/factory'
@@ -252,6 +255,29 @@ describe('compare', () => {
 
     const hero = (res.body.items as Item[]).find((item) => item.key === 'landing/hero')
     expect(hero?.missingRefs).toEqual([])
+  })
+
+  it('names the copies a promoted lake would leave dangling', async () => {
+    const pair = await seedPair()
+    await putDocument(app, pair.cookie, pair.slug, 'staging', 'common/done', undefined, {
+      type: 'text',
+      content: 'Done',
+    }).expect(200)
+    await putDocument(app, pair.cookie, pair.slug, 'staging', 'errors/card-declined', undefined, {
+      type: 'text',
+      content: 'Card declined',
+    }).expect(200)
+    await putDocument(app, pair.cookie, pair.slug, 'staging', '_lakes/checkout-errors', undefined, {
+      type: 'json',
+      content: { done: { $ref: 'common/done' }, cardDeclined: { $ref: 'errors/card-declined' } },
+    }).expect(200)
+
+    const res = await pair.client
+      .compare({ from: 'staging', scope: [{ prefix: '_lakes/' }] })
+      .expect(200)
+
+    const lake = (res.body.items as Item[]).find((item) => item.key === '_lakes/checkout-errors')
+    expect(lake?.missingRefs).toEqual(['common/done', 'errors/card-declined'])
   })
 
   it('refuses an unknown source, the target as the source, and a foreign cursor', async () => {
@@ -955,6 +981,64 @@ describe('promote', () => {
     expect(page.body.schemaSource).toBe('folder')
     // …and the folder announced itself, so a delivery listing retires (§8.5).
     expect(settingsMoved).toEqual([expect.objectContaining({ path: 'bound/' })])
+  })
+
+  /**
+   * No lake code in the promotion at all (design §10): the scope reaches
+   * `_lakes/` like any folder, a lake is written after the copies it names, and
+   * every body is measured by `prepareWrite`, which is where the lake rules run.
+   */
+  it('promotes a lake with its copies, and refuses one that breaks the rules', async () => {
+    const fx = await seedAndCompare()
+    await putDocument(app, fx.cookie, fx.slug, 'staging', 'common/done', undefined, {
+      type: 'text',
+      content: 'Done',
+    }).expect(200)
+    await putDocument(app, fx.cookie, fx.slug, 'staging', 'errors/card-declined', undefined, {
+      type: 'text',
+      content: 'Card declined',
+    }).expect(200)
+    await putDocument(app, fx.cookie, fx.slug, 'staging', '_lakes/checkout-errors', undefined, {
+      type: 'json',
+      content: { done: { $ref: 'common/done' }, cardDeclined: { $ref: 'errors/card-declined' } },
+    }).expect(200)
+
+    // Sent lake-first; `promotionOrder` writes it after its copies, which
+    // `promotion-compare.spec.ts` proves on its own.
+    await fx.client
+      .promote({
+        from: 'staging',
+        scope: [{ prefix: 'common/' }, { prefix: 'errors/' }, { prefix: '_lakes/' }],
+        entries: [
+          { key: '_lakes/checkout-errors' },
+          { key: 'common/done' },
+          { key: 'errors/card-declined' },
+        ],
+        publish: true,
+      })
+      .expect(200)
+    const key = await createKey(app, fx.cookie, fx.slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'prod',
+    })
+    const read = await delivery(app, fx.slug, 'prod', basicAuth(key.keyId, key.secret))
+      .lake('checkout-errors')
+      .expect(200)
+    expect(read.body.fields.done).toBe('Done')
+
+    // Seeded past the API, so only the promotion's own measuring can refuse it.
+    await seedDocument(app, {
+      projectId: fx.projectId,
+      envId: await envId(fx, 'staging'),
+      key: '_lakes/broken',
+      content: { done: 'Done' },
+    })
+    const refused = await fx.client
+      .promote({ from: 'staging', entries: [{ key: '_lakes/broken' }] })
+      .expect(422)
+    expect(refused.body.fields['entries.0.content.done']).toBe(LAKE_FIELD_IS_REFERENCE)
+    await docs(app, fx.cookie, fx.slug, 'prod').get('_lakes/broken').expect(404)
   })
 
   it('refuses an entry in a locale the project does not have (§8.4)', async () => {

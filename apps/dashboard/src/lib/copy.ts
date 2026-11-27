@@ -1,3 +1,5 @@
+import { nameKeys } from './name-keys'
+
 /**
  * Strings that appear in more than one place.
  *
@@ -25,6 +27,11 @@ function grouped(value: number): string {
   return value.toLocaleString('en-US').replace(/,/g, ' ')
 }
 
+/** The `s` any count but one takes: `1 document`, `2 documents`. */
+function plural(count: number): string {
+  return count === 1 ? '' : 's'
+}
+
 /**
  * The months, spelled the way §9.7 writes them.
  *
@@ -38,6 +45,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function providerName(provider: string | undefined): 'GitHub' | 'Google' | null {
   return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : null
 }
+
+/**
+ * One sentence two groups say: a document's editor and a lake's list both mean
+ * "the head is ahead of what sites read", and the words must not drift apart.
+ */
+const UNPUBLISHED_CHANGES = 'Unpublished changes'
 
 export const copy = {
   signIn: 'Sign in',
@@ -77,7 +90,7 @@ export const copy = {
   tryAgain: 'Try again',
   noTranslationYet: (locale: string) => `This document has no ${locale} translation yet.`,
   inheritedFrom: (locale: string) => `Inherited from ${locale}`,
-  unpublishedChanges: 'Unpublished changes',
+  unpublishedChanges: UNPUBLISHED_CHANGES,
   secretShownOnce:
     'Copy or download this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
   /**
@@ -423,5 +436,174 @@ export const copy = {
     approve: 'Approve',
     approving: 'Approving…',
     deny: 'Deny',
+  },
+  /**
+   * Data lakes (design §8): the field-name rules, the lake-name rules, and the
+   * words for each locale's state.
+   *
+   * The field-name sentences say what the API's `isFieldName` decides, one
+   * reason at a time, so a person typing in a table cell learns which rule
+   * they broke rather than the whole rule at once.
+   */
+  lakes: {
+    title: 'Data lakes',
+    listDescription: 'Sets of copies a site loads as one file, in one request.',
+    emptyTitle: 'No data lakes yet',
+    emptyDescription:
+      'A data lake is a named set of copies — button labels, error messages — that a site loads for one locale in one request. Each copy is still written, translated and published on its own.',
+    newLake: 'New data lake',
+    loadingList: 'Loading data lakes',
+    /** The `changed` state on the list, in the editor's words rather than the index's one word. */
+    changed: UNPUBLISHED_CHANGES,
+    newLakeDescription: 'An empty data lake, saved as a draft. Add copies to it next.',
+    nameHelp: 'Sites load it by this name. It cannot be changed later.',
+    titleHelp: 'Optional — what this data lake is called in the dashboard.',
+    createLake: 'Create data lake',
+    fieldNameEmpty: 'Name the field.',
+    fieldNameGrammar:
+      'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
+    fieldNameLong: 'Use at most 64 characters.',
+    fieldNameTaken: 'Another field in this data lake already has this name.',
+    /** `__proto__` passes the grammar, so the grammar's sentence would tell the person to do what they did. */
+    fieldNameReserved: 'This name is reserved; choose another.',
+    lakeName:
+      'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or a number — checkout-errors.',
+    lakeNameTaken: 'A data lake with this name already exists in this environment.',
+    /** Given the bound rather than spelling it, so `MAX_LAKE_FIELDS` is its one home. */
+    tooManyFields: (max: number) => `A data lake holds at most ${max} fields.`,
+    /** What a translation mark says to someone who cannot see the mark (§8.2). */
+    localeState: {
+      published: (locale: string) => `${locale}: published`,
+      inherited: (locale: string, defaultLocale: string) =>
+        `${locale}: inherited from ${defaultLocale}`,
+      draft: (locale: string) => `${locale}: draft, not published`,
+      missing: (locale: string) => `${locale}: nothing published`,
+    },
+    loadingLake: 'Loading the data lake',
+    noSuchLake: (name: string) => `There is no data lake called ${name} in this environment.`,
+    backToList: 'Back to Data lakes',
+    locale: 'Locale',
+    addCopies: 'Add copies',
+    addCopiesDescription:
+      'Choose copies from any folder. Each becomes a field named after its key; change a name before adding it if you like.',
+    searchCopies: 'Search copies',
+    copiesList: 'Copies',
+    loadingCopies: 'Loading copies',
+    noCopies: 'There are no copies in this environment yet.',
+    noCopyMatches: 'No copies match.',
+    showingFirst: (shown: number, total: number) =>
+      `Showing ${shown} of ${total}. Type to narrow the list.`,
+    alreadyIn: (names: readonly string[]) => `In this data lake as ${names.join(', ')}`,
+    fieldNames: 'Field names',
+    /** A pick's own way out of the batch, for one the search has hidden from the list. */
+    removePick: (key: string) => `Remove ${key}`,
+    /** The picker's confirm button; with nothing chosen it is the dialog's own name, disabled. */
+    addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${n} cop${n === 1 ? 'y' : 'ies'}`),
+    roomFor: (n: number, max: number) => `A data lake holds at most ${max} fields; ${n} more fit.`,
+    /** The field table's column headings; the last is for screen readers only. */
+    columns: {
+      field: 'Field',
+      copy: 'Copy',
+      value: (locale: string) => `Value (${locale})`,
+      translations: 'Translations',
+      actions: 'Actions',
+    },
+    missingCopy: 'Missing',
+    noSuchCopy: 'This copy does not exist.',
+    notPublished: 'not published',
+    jsonValue: 'JSON — open the copy to see it',
+    /** A field added in the browser: the fields route reads the saved version (§16.14). */
+    notSavedYet: 'Save to see its translations.',
+    inheritedValue: (locale: string) => `inherited from ${locale}`,
+    rowActions: (field: string) => `Actions for ${field}`,
+    openCopy: 'Open copy',
+    removeField: 'Remove field',
+    /**
+     * A row's name input, by its copy. A copy can be in a lake twice, so the
+     * second and later rows for one copy are numbered; the first is not.
+     */
+    fieldInput: (key: string, occurrence = 1) =>
+      occurrence === 1 ? `Field name for ${key}` : `Field name for ${key} (${occurrence})`,
+    emptyLakeTitle: 'No copies in this data lake yet',
+    emptyLakeDescription:
+      'Add copies and give each a field name, then save and publish. A site then loads them all for one locale in one request.',
+    /** Every row removed from a lake that still has fields saved: not the onboarding state. */
+    allRemoved: 'No fields left. Save to empty this data lake, or add copies.',
+    howToLoad: 'How to load',
+    fixNamesFirst: 'Fix the field names first',
+    conflictTitle: 'This data lake moved on',
+    /** A save that landed, said the way the document editor says it. */
+    saved: 'Saved.',
+    couldNotSave: 'Could not save this data lake',
+    couldNotReload: 'Could not reload this data lake',
+    conflictBody:
+      'Someone saved this data lake after you opened it. Compare and resolve keeps both; Reload keeps theirs.',
+    lakeActions: 'Data lake actions',
+    editTitle: 'Edit title',
+    editTitleDescription:
+      'What this data lake is called in the dashboard. Sites load it by its name, which does not change.',
+    saveTitle: 'Save title',
+    /** Why Edit title is unavailable: its write carries the saved fields, not the edited ones. */
+    editTitleBlocked: 'Save or discard your field changes first.',
+    deleteLake: 'Delete data lake',
+    deleteTitle: 'Delete this data lake?',
+    deleteDescription:
+      'Sites loading it get a 404 from then on. The copies stay as they are, and its history is kept.',
+    publishTitle: 'Publish this data lake?',
+    unpublishTitle: 'Unpublish this data lake?',
+    unpublishDescription: 'Sites loading it get a 404 from then on. Its copies stay published.',
+    /** What the page's guard calls a lake: "This data lake has unsaved changes…". */
+    noun: 'data lake',
+    /** Reload over unsaved edits, asked first (spec §9.2). */
+    discardTitle: 'Discard your changes?',
+    discardDescription:
+      'Reload replaces your unsaved edits with the version saved by someone else.',
+    /** The publish confirmation's notice (§5.4): a field whose copy has nothing live is `null`. */
+    emptyOnDelivery: (n: number) =>
+      `${n} field${n === 1 ? '' : 's'} will be empty in some or all locales:`,
+    /** `exists` false is no copy at all; true is one with nothing published in `defaultLocale`. */
+    emptyBecause: (name: string, key: string, exists: boolean, defaultLocale: string) =>
+      exists
+        ? `${name} — ${key}, not published in ${defaultLocale}, the default locale`
+        : `${name} — ${key}, no such copy`,
+    /** A copy published only in other locales: their readers get it, nobody else does. */
+    emptyBecausePublishedOnlyIn: (name: string, key: string, locales: readonly string[]) =>
+      `${name} — ${key}, published only in ${locales.join(', ')}; empty in every other locale`,
+    emptyFix:
+      'Sites get null for these until each copy exists and is published. Publishing the data lake now is still allowed.',
+    checkingCopies: 'Checking which copies are published…',
+    couldNotCheck: 'Could not check which copies are published. Publishing is still allowed.',
+    /** A copy's Used by panel (§8.3): its two groups, lakes first. */
+    inLakes: 'In data lakes',
+    inDocuments: 'In documents',
+    notInLake: 'Not in any data lake.',
+    /** After the lake's link: the field the copy is that lake's. */
+    asField: (field: string) => `as ${field}`,
+    addToLake: 'Add to data lake',
+    addToLakeDescription: (key: string) =>
+      `${key} becomes a field of the data lake you choose, saved as a draft of that data lake.`,
+    lakeSelect: 'Data lake',
+    noLakesYet: 'There are no data lakes in this environment yet.',
+    alreadyInLake: (names: readonly string[]) =>
+      `Already in this data lake as ${names.join(', ')}. It can be added again under another name.`,
+    addedToLake: (lake: string, field: string) =>
+      `Added to ${lake} as ${field}. The data lake has to be published before sites get it.`,
+    openLake: (lake: string) => `Open ${lake}`,
+    lakeMovedOn: 'This data lake changed while you were adding to it. Try again.',
+    /**
+     * Why a row's delete and rename are taken away. With no lake among the
+     * referrers it is the sentence the row has always said.
+     */
+    usedByReason: (documents: number, lakes: number) =>
+      documents && lakes
+        ? `Used by ${documents} document${plural(documents)} and ${lakes} data lake${plural(lakes)}`
+        : lakes
+          ? `In ${lakes} data lake${plural(lakes)}`
+          : `Used by ${documents} document${plural(documents)}`,
+    /** The lake half of an in-use refusal; `inUseRefusal` puts the documents' half first. */
+    inLakesRefusal: (names: string[]) =>
+      names.length === 1
+        ? `This copy is in the data lake ${names[0]}. Remove it from that data lake first.`
+        : `This copy is in the data lakes ${nameKeys(names)}. Remove it from these data lakes first.`,
   },
 } as const

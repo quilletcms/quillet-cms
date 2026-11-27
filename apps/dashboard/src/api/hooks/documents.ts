@@ -272,6 +272,10 @@ export interface DocumentTarget {
  * document that names a `schema`, one that stops naming one and falls back to
  * its folder, an `_index` that changes the folder's `defaultSchema`, and a
  * deletion, all move a number on the Schemas page.
+ *
+ * And every data lake's fields: a save moves a preview or a state in the table
+ * of every lake that holds the copy, and the copy does not know which those
+ * are. A save of a lake itself moves its own table the same way.
  */
 function invalidateDocument(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -288,6 +292,7 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: ['work-queue', slug, env] })
   void queryClient.invalidateQueries({ queryKey: ['references', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
+  void queryClient.invalidateQueries({ queryKey: ['lake-fields', slug, env] })
   invalidateFolderOf(queryClient, slug, env, { key, locale })
 }
 
@@ -412,6 +417,9 @@ export function useRenameDocument(slug: string, env: string) {
       // from the old key to the new one however many locales it took.
       void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, from) })
       void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, to) })
+      // A rename writes one key and deletes another, so a lake pointing at
+      // either may see its copy appear or go — whichever step was reached.
+      void queryClient.invalidateQueries({ queryKey: ['lake-fields', slug, env] })
       for (const locale of locales) {
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, from, locale) })
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, to, locale) })

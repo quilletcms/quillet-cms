@@ -8,7 +8,7 @@ import { FAILED, LOADING, NO_MATCH } from '@/components/schema-form/ref-picker'
 import { fx } from '../msw/fixtures'
 import { gate } from '../msw/gate'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderWithProviders } from '../render'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
 
@@ -163,6 +163,19 @@ describe('the reference picker', () => {
       'Spring promopromos/spring',
       'promos/summerpromos/summer',
     ])
+  })
+
+  it('never offers a lake as a reference target', async () => {
+    seedLakeWorld()
+    const { input } = await openPicker(spec({ target: '*' }))
+    await userEvent.click(input)
+
+    // A lake is json with no schema, which is every other test of ANY's
+    // candidate — and still not content a reference can resolve (spec §5.3).
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options.length).toBeGreaterThan(0)
+    expect(options.filter((option) => option.textContent?.includes('_lakes/'))).toEqual([])
+    expect(screen.queryByRole('option', { name: /_lakes\/checkout-errors/ })).toBeNull()
   })
 
   it('chooses with the keyboard alone, and writes `$ref`', async () => {

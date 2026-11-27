@@ -19,6 +19,7 @@ import { componentLabel } from '@/lib/components'
 import { isIndexKey, isSchemaKey, isSingletonKey } from '@/lib/key'
 import { leafName } from '@/lib/tree'
 import { SideCard } from './side-card'
+import { titleField } from './title-field'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -116,12 +117,7 @@ function bindsSchema(document: DocumentView): boolean {
  * instead of a 422 that arrives after a round trip.
  */
 const schema = z.object({
-  title: z
-    .string()
-    .max(200, 'Keep the title under 200 characters.')
-    // An empty box means the document has no title of its own, which the API
-    // spells `null`. `''` would be a title made of nothing.
-    .transform((title) => (title.trim() === '' ? null : title)),
+  title: titleField,
   // Piped through a non-empty string rather than coerced straight from the
   // field: `Number('')` is `0`, so an emptied box would quietly claim the
   // document comes first in its folder. An empty answer is no answer.

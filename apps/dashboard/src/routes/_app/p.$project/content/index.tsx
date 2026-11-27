@@ -104,8 +104,9 @@ function FolderSummary() {
   // is what the tree shows and therefore what a count of it has to mean.
   //
   // And content only, for the same reason (spec §5.1): the tree no longer files
-  // `_schemas/` and `_singletons/` beside somebody's pages, so a count that
-  // still added them up would be counting things nobody can see here.
+  // `_schemas/`, `_singletons/` or `_lakes/` (data lakes spec §5.3) beside
+  // somebody's pages, so a count that still added them up would be counting
+  // things nobody can see here.
   const count = useMemo(
     () =>
       new Set(

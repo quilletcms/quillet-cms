@@ -154,6 +154,9 @@ function usePublishing(slug: string, env: string, live: boolean) {
       void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
       // Publishing is what takes a row out of the unpublished view.
       void queryClient.invalidateQueries({ queryKey: ['work-queue', slug, env] })
+      // A copy's publish moves its state in every lake that holds it, and
+      // which lakes those are is not known here.
+      void queryClient.invalidateQueries({ queryKey: ['lake-fields', slug, env] })
     },
   })
 }

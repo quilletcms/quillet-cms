@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { fx, type DocumentPage, type DocumentView } from '../msw/fixtures'
 import { chooseRowAction, openRowMenu } from './row-actions'
 import { copy } from '@/lib/copy'
@@ -73,6 +73,21 @@ describe('the document tree', () => {
     expect(screen.getByRole('status', { name: 'Loading documents' })).toBeInTheDocument()
     expect(await rowNamed(/Documentation/)).toBeInTheDocument()
     expect(screen.queryByRole('status', { name: 'Loading documents' })).toBeNull()
+  })
+
+  it('files no lake under any section and draws no _lakes folder', async () => {
+    seedLakeWorld()
+    await renderRoute('/p/acme/content')
+    await rowNamed(/Documentation/)
+    // Every section settled, so an absence below is an answer, not a wait.
+    await waitFor(() => expect(screen.queryByRole('status', { name: /^Loading/ })).toBeNull())
+
+    // A lake is structure with a screen of its own (spec §5.3), not something
+    // any of the four sections is about — and the copies it points at still are.
+    expect(screen.getAllByRole('tree')).toHaveLength(4)
+    expect(screen.queryByRole('treeitem', { name: /_lakes/ })).toBeNull()
+    expect(screen.queryByRole('treeitem', { name: /checkout-errors/ })).toBeNull()
+    expect(await rowNamed(/errors/)).toBeInTheDocument()
   })
 
   it('shows the top level as folders, titled by their _index, and no documents', async () => {

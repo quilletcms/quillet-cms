@@ -29,15 +29,19 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
 import { withCacheHeaders } from './http-cache'
 import {
   contentQuerySchema,
+  lakeQuerySchema,
   listQuerySchema,
   NOT_FOUND,
   parseContentQuery,
   parseDeliveryKey,
+  parseLakeName,
+  parseLakeQuery,
   parseListQuery,
   parseSearchQuery,
   searchQuerySchema,
 } from './inputs'
-import type { DeliveryListView, SearchResultView } from './views'
+import { LakeDeliveryService } from './lake-delivery.service'
+import type { DeliveryListView, ResolvedLake, SearchResultView } from './views'
 
 /** The 401 a preview read gets, whatever is wrong with the token (§6). */
 export const PREVIEW_NOT_VALID = 'The preview token is not valid for this request.'
@@ -96,6 +100,7 @@ export class DeliveryController {
     // Named `searches` rather than `search`: a property and the `search()`
     // handler below cannot share a name on one class.
     private readonly searches: SearchQueryService,
+    private readonly lakes: LakeDeliveryService,
   ) {}
 
   /**
@@ -247,6 +252,84 @@ export class DeliveryController {
     return notModified ? undefined : document
   }
 
+  /** One data lake: every copy it holds, resolved into one locale, in one answer. */
+  @Get('lake/:name')
+  @ApiRoute({
+    id: 'delivery.lake',
+    summary: 'Read a published data lake',
+    description:
+      'The data lake `_lakes/{name}` resolved into one locale: `fields` maps each field ' +
+      'name to its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it ' +
+      '— a string for a `text` or Markdown copy, the merged object for a `json` copy, ' +
+      'with the same per-field fallback to the default locale — in the order the lake ' +
+      'stores them. A field whose copy has nothing published in the locale asked for or ' +
+      'the default one, or does not exist, is `null`, and `_meta.fields` says ' +
+      '`{ key, missing: true }` for it; otherwise it names the copy, the locale that ' +
+      'answered, the version and what was filled from the default locale. ' +
+      'Only the **published** lake and published copies are ever served — never a draft. ' +
+      '`preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not ' +
+      'followed: a site that needs the nested document reads that copy through ' +
+      '`content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in ' +
+      '`_meta.assets` with paths relative to `fields`; a Markdown copy is served as its ' +
+      'string, and its asset URLs are not reported here. A lake holds at most 1000 ' +
+      'fields. An unknown name, a malformed one and a lake with no published version ' +
+      'are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, ' +
+      'so it moves when the lake or any copy in it changes for this locale — and not ' +
+      'when the fields are only reordered.',
+    auth: [KEY_AUTH],
+    params: ['project', 'env', 'lake'],
+    query: lakeQuerySchema,
+    headers: [
+      {
+        name: 'If-None-Match',
+        description: 'One or more ETags this client already holds, or `*`.',
+      },
+    ],
+    status: 200,
+    response: view('ResolvedLake'),
+    responseDescription: 'The data lake, resolved into the requested locale.',
+    responseHeaders: CACHE_HEADERS,
+    extraResponses: [
+      {
+        status: 304,
+        description:
+          'The copy the caller already holds is current. The `ETag` is the one to send ' +
+          'back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a ' +
+          '304 that dropped them would have a shared cache forget how long to hold the ' +
+          'copy it is revalidating.',
+        headers: CACHE_HEADERS,
+      },
+    ],
+    errors: ['unauthorized', 'forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+  })
+  async lake(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('name') raw: string,
+    @Query() query: unknown,
+  ): Promise<ResolvedLake | undefined> {
+    const { project } = deliveryOf(req)
+    const { locale } = parseLakeQuery(project, query)
+    const name = parseLakeName(raw)
+    const ctx = contextOf(req)
+
+    // Cloned for the reason `content` clones: the fields alias the `content`
+    // of the version documents the batch read loaded.
+    const produce = async (): Promise<ResolvedLake | null> => {
+      const lake = await this.lakes.read(ctx, name, locale)
+      return lake === null ? null : structuredClone(lake)
+    }
+    const lake = await this.cache.remember(
+      ctx.envId,
+      this.cache.lakeKey(ctx.projectId, ctx.envId, name, locale, ctx.signPrivateAssets),
+      produce,
+    )
+    if (!lake) throw new NotFoundException(NOT_FOUND)
+
+    const { notModified } = withCacheHeaders(req, res, lake._meta.contentHash, 'live')
+    return notModified ? undefined : lake
+  }
+
   /** The navigation under a folder: what is published, and where it sits. */
   @Get('list')
   @ApiRoute({
@@ -259,7 +342,7 @@ export class DeliveryController {
       'nothing to say. Bodies are deliberately absent. ' +
       'The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` ' +
       'is the one instance of the component `<name>` and reports it as its `schema`, ' +
-      'which is how a site reads its settings — while `_schemas/` never appears. ' +
+      'which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. ' +
       '`preview=<token>` answers the **drafts**: every document under the prefix that ' +
       'has a current version, `publishedAt: null` for those never published, and the ' +
       'folders drawn from the current `_index` documents. A listing is not one ' +

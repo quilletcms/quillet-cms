@@ -1,5 +1,7 @@
-import { nameKeys } from '@/api/errors'
+import { inUseRefusal } from '@/api/errors'
 import { useReferences } from '@/api/hooks/references'
+import { copy } from '@/lib/copy'
+import { lakeNameOf } from '@/lib/key'
 
 /**
  * The sentence the API answers a refused delete or rename with, spelled here
@@ -14,7 +16,10 @@ export const IN_USE_MESSAGE =
 
 /** What a row knows about the documents pointing at it. */
 export interface Referrers {
-  /** How many *documents* point here — not how many places they point from. */
+  /**
+   * How many documents and data lakes point here — not how many places they
+   * point from.
+   */
   count: number
   /** Whether the action should be taken away before it is attempted. */
   blocked: boolean
@@ -60,14 +65,16 @@ export function useReferrers(
   const { data } = useReferences(slug, env, key, locale, options)
   const keys = [...new Set((data?.usedBy ?? []).map((use) => use.key))]
   const count = keys.length
-  const reason = count === 0 ? null : `Used by ${count} document${count === 1 ? '' : 's'}`
+  // A lake holding a copy is counted like a document — it blocks the same
+  // delete — but said apart, because it is fixed somewhere else (§8.3).
+  const lakes = keys.filter((referrer) => lakeNameOf(referrer) !== null).length
   return {
     count,
     blocked: count > 0,
-    reason,
-    // The API's own sentence and the API's own way of naming the documents —
+    reason: count === 0 ? null : copy.lakes.usedByReason(count - lakes, lakes),
+    // The API's own sentence and the API's own way of naming the referrers —
     // `inUseMessage` builds exactly this out of a 409 — so the dialog reads the
     // same before an attempt and after one.
-    refusal: count === 0 ? null : `${IN_USE_MESSAGE} ${nameKeys(keys)}.`,
+    refusal: count === 0 ? null : inUseRefusal(keys, IN_USE_MESSAGE),
   }
 }

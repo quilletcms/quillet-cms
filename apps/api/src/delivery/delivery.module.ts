@@ -14,6 +14,7 @@ import { DeliveryController } from './delivery.controller'
 import { DeliveryKeyGuard } from './guards/delivery-key.guard'
 import { DeliveryPreAuthGuard } from './guards/delivery-preauth.guard'
 import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
+import { LakeDeliveryService } from './lake-delivery.service'
 
 /**
  * The public delivery API and the cache in front of it.
@@ -63,6 +64,7 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
     DeliveryKeyGuard,
     DeliveryPreAuthGuard,
     DeliveryRateLimitGuard,
+    LakeDeliveryService,
   ],
 })
 export class DeliveryModule {}

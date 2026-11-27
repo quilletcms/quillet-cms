@@ -56,6 +56,13 @@ export const PATH_PARAMETERS = {
     description: 'A schema’s name — the segment after `_schemas/`, never the whole key.',
     schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'hero' },
   },
+  /** The key is `lake`; the wire name is `name`, as the path spells it. */
+  lake: {
+    name: 'name',
+    required: true,
+    description: 'A data lake’s name — the segment after `_lakes/`, never the whole key.',
+    schema: { type: 'string', example: 'checkout-errors' },
+  },
   id: {
     name: 'id',
     required: true,

@@ -6,7 +6,7 @@ import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import { folderOf } from '@/lib/key'
-import { isSingletonKey } from '@/lib/key'
+import { isLakeKey, isSingletonKey } from '@/lib/key'
 import { SINGLETON_FIXED } from '@/lib/components'
 import { DeleteDocument } from './delete-document'
 import { RenameDialog } from './rename-dialog'
@@ -101,9 +101,12 @@ export function DocumentTree({
    * filter here gives a section correct folders and correct counts with no
    * logic of its own — a folder appears exactly when it holds something of this
    * kind, at any depth, and its count is of that kind only (§4.3).
+   *
+   * No section is about a lake: it is structure with a screen of its own
+   * (data lakes spec §5.3), so `_lakes/` is never drawn as a folder here.
    */
   const mine = useMemo(
-    () => documents.items.filter((item) => kindOf(item, pages) === kind),
+    () => documents.items.filter((item) => !isLakeKey(item.key) && kindOf(item, pages) === kind),
     [documents.items, pages, kind],
   )
 

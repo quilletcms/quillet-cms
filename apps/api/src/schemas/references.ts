@@ -1,4 +1,5 @@
 import { indexFolderOf } from '../documents/key.util'
+import { isLakeKey } from '../documents/lake-key'
 import { isSchemaKey } from './schema-key'
 import {
   matchesIn,
@@ -184,7 +185,7 @@ export const referenceField = (path: string): string =>
 /** What a document pointing at itself is told. */
 export const SELF_REFERENCE = 'A document cannot reference itself.'
 
-/** What a reference to `_index` or to a schema document is told. */
+/** What a reference to `_index`, a schema document or a data lake is told. */
 export const RESERVED_REFERENCE = 'Reserved documents cannot be referenced.'
 
 /** What a typed reference to a key that holds nothing is told. */
@@ -204,14 +205,16 @@ export const publishTargetFirst = (key: string): string => `Publish "${key}" fir
  * Why this key may not be referenced at all, or `null` when it may.
  *
  * Checked for *every* reference rather than only the typed ones, and before
- * anything is looked up: these three are refusals about the key itself (§4.1).
+ * anything is looked up: these are refusals about the key itself (§4.1).
  * `_index` is a folder's settings and `_schemas/…` is a rule rather than
  * content — neither is served by delivery, so inlining one would put something
  * on a page that nobody can read any other way — and a document that referenced
- * itself would be a resolution that never terminates.
+ * itself would be a resolution that never terminates. A `_lakes/…` key is a
+ * list of copies rather than a copy (design §5): no document may inline one,
+ * and so a lake cannot hold another.
  */
 export function refusedReference(key: string, own: string): string | null {
   if (key === own) return SELF_REFERENCE
-  if (isSchemaKey(key) || indexFolderOf(key) !== null) return RESERVED_REFERENCE
+  if (isSchemaKey(key) || isLakeKey(key) || indexFolderOf(key) !== null) return RESERVED_REFERENCE
   return null
 }

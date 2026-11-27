@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { REDIS, type RedisWithScripts } from '../db/redis.module'
+import { lakeKeyOf } from '../documents/lake-key'
 import { MAX_REF_DEPTH, REFERRER_HOPS } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
@@ -87,6 +88,29 @@ export class DeliveryCacheService {
     signPrivateAssets: boolean,
   ): string {
     return `c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
+  }
+
+  /**
+   * Where one resolved data lake lives: exactly the entry `content/_lakes/<name>`
+   * would have at `refs=0`, which that route never serves.
+   *
+   * The equality is the invalidation. A lake's published body names each copy
+   * it holds, so the lake is in every copy's `publishedRefs` referrer set, and
+   * `invalidateReferrers` — which names its victims by `contentKey` at every
+   * depth — retires this entry when a copy is published, with no lake-specific
+   * code; publishing the lake itself is `invalidate` of its own key. A key of
+   * any other shape would be addressable by neither, and would serve a stale
+   * lake for the whole TTL. The private-asset flag is in it as on any content
+   * entry, so a scoped and an unscoped key never share an answer.
+   */
+  lakeKey(
+    projectId: string,
+    envId: string,
+    name: string,
+    locale: string,
+    signPrivateAssets: boolean,
+  ): string {
+    return this.contentKey(projectId, envId, lakeKeyOf(name), locale, 0, signPrivateAssets)
   }
 
   /**

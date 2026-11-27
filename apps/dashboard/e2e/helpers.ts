@@ -11,6 +11,7 @@ import {
   type Page,
   type Route,
 } from '@playwright/test'
+import { API_ORIGIN } from './origin'
 
 /**
  * Where `shot` writes. Gitignored: a screenshot is the evidence a run produced,
@@ -268,11 +269,43 @@ export async function readDelivery(
   const query = locale === undefined ? '' : `?locale=${locale}`
   const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
   const response = await request.get(
-    `http://localhost:3000/d/v1/${slug}/${env}/content/${documentKey}${query}`,
+    `${API_ORIGIN}/d/v1/${slug}/${env}/content/${documentKey}${query}`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(response.status(), await detail(`deliver ${documentKey}`, response)).toBe(200)
   return (await response.json()) as Delivered
+}
+
+/** What `/d/v1/…/lake/:name` answers, in the shape an assertion reads. */
+export interface DeliveredLake {
+  name: string
+  locale: string
+  fields: Record<string, unknown>
+  _meta: {
+    version: number
+    fields: Record<string, { key: string; locale?: string; missing?: true }>
+  }
+}
+
+/**
+ * One published data lake, read the way a website reads it — `readDelivery`'s
+ * address, credentials and expectation, for the lake route.
+ */
+export async function readLake(
+  request: APIRequestContext,
+  key: DeliveryKey,
+  slug: string,
+  name: string,
+  locale?: string,
+  env = 'prod',
+): Promise<DeliveredLake> {
+  const query = locale === undefined ? '' : `?locale=${locale}`
+  const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
+  const response = await request.get(`${API_ORIGIN}/d/v1/${slug}/${env}/lake/${name}${query}`, {
+    headers: { authorization: `Basic ${credentials}` },
+  })
+  expect(response.status(), await detail(`deliver lake ${name}`, response)).toBe(200)
+  return (await response.json()) as DeliveredLake
 }
 
 /** One request a webhook receiver took, as the assertions here read it. */

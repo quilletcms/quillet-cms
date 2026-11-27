@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { DOCUMENT_TYPES } from '../documents/folder-settings'
-import { content, nullableIsoDateTime } from '../openapi/wire'
+import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 
 /**
  * `ResolvedReference`: one reference that was inlined, and what happened to it.
@@ -112,6 +112,72 @@ export const resolvedDocumentSchema = z
     _meta: resolvedMetaSchema,
   })
   .meta({ description: 'One published document, resolved into the locale asked for.' })
+
+/**
+ * `LakeFieldMeta`: where one field of a data lake came from.
+ *
+ * One object with optional fields rather than a `oneOf` of two, for the reason
+ * `ResolvedReference` gives: a client reads the map and branches on `missing`.
+ */
+export const lakeFieldMetaSchema = z
+  .strictObject({
+    /** The copy the field points at, as the lake stores it. */
+    key: z.string(),
+    /** The locale that answered — the copy's `_meta.resolvedLocale`. Absent when missing. */
+    locale: z.string().optional(),
+    /** The copy's version that was served. Absent when missing. */
+    version: z.number().optional(),
+    /** Dotted paths filled from the default locale, or `*` for the whole copy. Absent when missing. */
+    fallbacks: z.array(z.string()).optional(),
+    /** Present, and `true`, exactly when the field holds `null`. */
+    missing: z.literal(true).optional(),
+  })
+  .meta({
+    description:
+      'Either resolved — `locale`, `version` and `fallbacks` together describe the copy ' +
+      'served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one ' +
+      'document — or `{ key, missing: true }`, meaning the field holds `null`: the copy ' +
+      'has nothing published in the locale asked for or the default one, does not exist, ' +
+      'or is not a key a lake can hold.',
+  })
+
+/** `ResolvedLakeMeta`: the lake's own version, and where every field came from. */
+export const resolvedLakeMetaSchema = z
+  .strictObject({
+    /** The lake document's published version — not any copy's. */
+    version: z.number(),
+    publishedAt: isoDateTime,
+    /** The hash of `{ name, locale, fields }`, which is what the ETag is built from. */
+    contentHash: z.string(),
+    fields: z.record(z.string(), lakeFieldMetaSchema),
+    /** Every `{ "$asset" }` in a json copy, with paths relative to `fields` — `hero.image`. */
+    assets: z.array(resolvedAssetReferenceSchema),
+    /** Present, and `true`, when more than 500 distinct ids were met. */
+    assetsTruncated: z.literal(true).optional(),
+  })
+  .meta({
+    description:
+      'The lake’s published version and instant, the hash the ETag is taken from, and ' +
+      'per field the copy, locale and version that answered. `assets` covers `{ "$asset" }` ' +
+      'pointers in json copies only.',
+  })
+
+/** `ResolvedLake`: one data lake as delivery serves it. */
+export const resolvedLakeSchema = z
+  .strictObject({
+    name: z.string(),
+    /** The locale asked for, after defaulting. */
+    locale: z.string(),
+    /** Field name → the copy's content as `content/<key>?refs=0` serves it, or null. */
+    fields: z.record(z.string(), content),
+    _meta: resolvedLakeMetaSchema,
+  })
+  .meta({
+    description:
+      'A published data lake resolved into one locale: each field holds its copy’s ' +
+      'content exactly as `content/<key>?locale=&refs=0` serves it, or null, in the ' +
+      'order the lake stores them.',
+  })
 
 /** `DeliveryFolderMeta`: what a folder's published `_index` says about it. */
 export const deliveryFolderMetaSchema = z

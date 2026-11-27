@@ -49,6 +49,9 @@ export type PromotionSummaryView = Schemas['PromotionSummaryView']
 export type PromotionView = Schemas['PromotionView']
 export type AuthorizeRequestView = Schemas['AuthorizeRequestView']
 export type AuthorizeRedirectView = Schemas['AuthorizeRedirectView']
+/** The lake fields route's answer, read off the path as the dashboard's hook reads it. */
+export type LakeFieldsView =
+  paths['/api/v1/projects/{project}/envs/{env}/lakes/{name}/fields']['get']['responses'][200]['content']['application/json']
 export type ApproveBody = operations['oauth.approve']['requestBody']['content']['application/json']
 
 /**
@@ -265,15 +268,24 @@ export function singletonNameOf(key: string): string | null {
 }
 
 /**
+ * The reserved top-level folder that holds each data lake, one segment deep.
+ *
+ * Structure rather than content, as `_schemas/` is: a lake's body is a field
+ * map that no component describes, so it has no schema binding and inherits
+ * none from a folder.
+ */
+export const LAKES_PREFIX = '_lakes/'
+
+/**
  * Whether this key holds a rule rather than content.
  *
- * The two the API treats alike wherever a schema is concerned: a folder's
- * `_index` is settings and a `_schemas/…` body is a schema, so neither has a
- * body a schema could describe and neither inherits one — `FoldersService`
- * zeroes the folder's `defaultSchema` for both.
+ * The three the API treats alike wherever a schema is concerned: a folder's
+ * `_index` is settings, a `_schemas/…` body is a schema and a `_lakes/…` body
+ * is a field map, so none has a body a schema could describe and none inherits
+ * one — `FoldersService` zeroes the folder's `defaultSchema` for all three.
  */
 export function isReservedKey(key: string): boolean {
-  return INDEX_KEY.test(key) || key.startsWith(SCHEMAS_PREFIX)
+  return INDEX_KEY.test(key) || key.startsWith(SCHEMAS_PREFIX) || key.startsWith(LAKES_PREFIX)
 }
 
 /**

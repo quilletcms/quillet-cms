@@ -3,7 +3,13 @@ import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
 import { TRANSLATION_STATES } from './translations.service'
-import { REVIEW_REASONS, SCHEMA_SOURCES, SEARCHABLE_SOURCES, WORK_QUEUE_VIEWS } from './views'
+import {
+  LAKE_FIELD_STATES,
+  REVIEW_REASONS,
+  SCHEMA_SOURCES,
+  SEARCHABLE_SOURCES,
+  WORK_QUEUE_VIEWS,
+} from './views'
 
 /**
  * `DocumentView`, as it arrives on the wire.
@@ -270,6 +276,59 @@ export const translationsViewSchema = z
       '`translated` inherits none. Fields the component shares across locales ' +
       '(`translatable: false`) are never counted as missing. Markdown and text documents ' +
       'are `missing` or `translated`, never `partial`.',
+  })
+
+/** `LakeFieldLocale`: one locale of one field of a data lake. */
+export const lakeFieldLocaleSchema = z
+  .strictObject({
+    state: z.enum(LAKE_FIELD_STATES),
+    /** Absent for a json copy, and wherever delivery would answer null. */
+    preview: z.string().optional(),
+  })
+  .meta({
+    description:
+      'What a site reading the lake gets in this locale. `published`: this locale has its ' +
+      'own published version of the copy. `draft`: it has a row with no published version, ' +
+      'so delivery falls back to the default locale or answers null. `inherited`: it has no ' +
+      'row, and delivery answers the default locale’s published version. `missing`: nothing ' +
+      'is published here or in the default locale, and delivery answers null. `preview` is ' +
+      'the string delivery would serve, trimmed and cut to 120 characters — absent for a ' +
+      'json copy and for `missing`.',
+  })
+
+/** `LakeFieldView`: one field of a data lake, and its copy in every project locale. */
+export const lakeFieldViewSchema = z
+  .strictObject({
+    name: z.string(),
+    /** The copy the field points at, as the lake stores it. */
+    key: z.string(),
+    exists: z.boolean(),
+    type: z.enum(DOCUMENT_TYPES).nullable(),
+    title: z.string().nullable(),
+    /** Every project locale when the copy exists; empty when it does not. */
+    locales: z.record(z.string(), lakeFieldLocaleSchema),
+  })
+  .meta({
+    description:
+      'One field and the copy it points at. `exists` is whether the copy has a live row in ' +
+      'any locale; `type` and `title` come from its default-locale row, otherwise from the ' +
+      'first. A copy that does not exist — or a key a lake cannot hold — is `exists: false` ' +
+      'with `type` and `title` null and no locales.',
+  })
+
+/** `LakeFieldsView`: the fields of a data lake's current version. */
+export const lakeFieldsViewSchema = z
+  .strictObject({
+    name: z.string(),
+    /** The lake's current version — the draft head, which is what this describes. */
+    version: z.number(),
+    publishedVersion: z.number().nullable(),
+    fields: z.array(lakeFieldViewSchema),
+  })
+  .meta({
+    description:
+      'The lake’s current version (the draft head) and its fields in the order the lake ' +
+      'stores them, each with its copy’s state in every project locale.',
   })
 
 /** `PublishResult`: the state of one document after a publish or an unpublish. */

@@ -84,6 +84,23 @@ describe('parseKey', () => {
     expect(() => parseKey('pages/_singletons/x')).toThrow(InvalidKeyError)
   })
 
+  it.each([
+    ['_lakes/checkout-errors', true],
+    ['_lakes', false],
+    // The grammar allows it; `assertLakeDocument` refuses it.
+    ['_lakes/a/b', true],
+    ['_lakes/_index', true],
+    ['pages/_lakes', false],
+  ])('the grammar accepts %s: %s', (key, ok) => {
+    expect(isValidKey(key)).toBe(ok)
+  })
+
+  it('names the lakes folder in its refusal', () => {
+    expect(() => parseKey('_lakes')).toThrow(
+      '"_lakes" is a folder; a data lake lives at _lakes/<name>.',
+    )
+  })
+
   it('rejects a key longer than 512 characters', () => {
     const segment = 'a'.repeat(63)
     // 8 segments of 63 characters plus 7 slashes is 511 — one more character is

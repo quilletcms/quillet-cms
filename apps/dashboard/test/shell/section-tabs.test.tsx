@@ -3,14 +3,16 @@ import { screen, within } from '@testing-library/react'
 import { renderRoute } from '../render'
 
 describe('the project sections', () => {
-  it('lists the five sections in order, carrying the environment', async () => {
+  it('lists the six sections in order, carrying the environment', async () => {
     await renderRoute('/p/acme/media?env=staging')
     const sections = await screen.findByRole('navigation', { name: 'Project sections' })
     const links = within(sections).getAllByRole('link')
     // Promote sits between Components and Settings, and there is no Schemas
-    // item for it to sit after (R13).
+    // item for it to sit after (R13). Data lakes sits directly after Content,
+    // beside the copies a lake is made of (data lakes spec §16.12).
     expect(links.map((link) => link.textContent)).toEqual([
       'Content',
+      'Data lakes',
       'Media',
       'Components',
       'Promote',
@@ -20,6 +22,7 @@ describe('the project sections', () => {
     // somebody from staging back to main.
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/p/acme/content?env=staging',
+      '/p/acme/lakes?env=staging',
       '/p/acme/media?env=staging',
       '/p/acme/components?env=staging',
       '/p/acme/promote?env=staging',
@@ -32,6 +35,18 @@ describe('the project sections', () => {
     const sections = await screen.findByRole('navigation', { name: 'Project sections' })
     expect(sections.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
     expect(within(sections).getByRole('link', { name: 'Media' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+  })
+
+  it('marks Data lakes current on a lake’s own page', async () => {
+    await renderRoute('/p/acme/lakes/checkout-errors')
+    const sections = await screen.findByRole('navigation', { name: 'Project sections' })
+    // The list is the parent of every lake's page, as Content is of every
+    // document's, so the section stays current while one lake is open.
+    expect(sections.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+    expect(within(sections).getByRole('link', { name: 'Data lakes' })).toHaveAttribute(
       'aria-current',
       'page',
     )

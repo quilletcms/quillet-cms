@@ -18,6 +18,19 @@ module.exports = {
   // capped them at the 16 Redis ships with, and now take a key namespace each
   // — see `testKeyPrefix` in `test/setup.ts`.
   maxWorkers: 4,
+  // A worker keeps about 50 MB of every e2e file it has run — each one loads
+  // the whole app into a module registry of its own, and something holds the
+  // old registries — so its heap grows by the file count, not by any one
+  // file. Measured at `--maxWorkers=2` with 132 suites: one worker reached
+  // 2146 MB after its 67th file. Node sizes its default old space from the
+  // machine's memory, and on CI's two-core runner that is about 2 GB, which
+  // is where a worker died. A worker past 1 GB after a file is replaced before
+  // its next, so none starts a file above about 1.1 GB, which leaves the
+  // other half of a 2 GB heap for what one file allocates on its own (the
+  // largest, seeding a thousand documents, adds well under 200 MB). Jest
+  // reads `heapUsed` without collecting first, so it may recycle a little
+  // early; a respawn costs a second or two, a few times a run.
+  workerIdleMemoryLimit: '1GB',
   // Twice jest's default, and no more. Booting a mongod used to happen inside
   // each suite's `beforeAll`, which put seconds of process startup under this
   // deadline; with that moved to `globalSetup` a `withTestApp` is a Nest boot,

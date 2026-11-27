@@ -53,6 +53,12 @@ describe('the delivery cache', () => {
       expect(cache.contentKey('p', 'e', 'k', 'en', 0, false)).toMatch(/^c:p:e:k:/)
     })
 
+    it('keys a lake as the refs=0 content entry of its document', () => {
+      expect(cache.lakeKey('p1', 'e1', 'checkout-errors', 'uk-UA', false)).toBe(
+        'c:p1:e1:_lakes/checkout-errors:uk-UA:0:0',
+      )
+    })
+
     it('embeds the environment generation in list keys so one INCR orphans them all', async () => {
       const before = await cache.listKey('p1', 'e1', 'docs/', 2, 'en-US')
       await cache.bumpGeneration('e1')

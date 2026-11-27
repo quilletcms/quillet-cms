@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
-import { state } from '../msw/state'
+import { seedLakeWorld, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const path = `/p/${fx.project.slug}/components`
@@ -51,6 +51,15 @@ describe('creating an instance', () => {
     // `title` is required with no default; `subtitle` is optional with none.
     expect(created?.content).toEqual({ title: '' })
     expect(created?.schema).toBe('hero')
+  })
+
+  it('offers no reserved folder, _lakes/ among them', async () => {
+    seedLakeWorld()
+    const { user } = await openDialog('hero')
+    await user.click(screen.getByRole('combobox', { name: 'Folder' }))
+    // The lake world's copies make their own folders, so the list is loaded.
+    expect(await screen.findByRole('option', { name: 'errors/' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /^_lakes\// })).toBeNull()
   })
 
   it('seeds every default the component declares, required or not', async () => {

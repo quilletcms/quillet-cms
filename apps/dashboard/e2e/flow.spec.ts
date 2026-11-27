@@ -1,4 +1,5 @@
 import { expect, expectPublished, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
+import { API_ORIGIN } from './origin'
 
 /**
  * One person, one project, from having no account to reading the result through
@@ -179,11 +180,11 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await page.getByRole('button', { name: 'Create key' }).click()
 
   // The one moment the secret exists on screen.
-  const secretField = page.getByLabel('Secret')
+  const secretField = page.getByRole('textbox', { name: 'Secret' })
   await expect(secretField).toBeVisible()
   const secret = await secretField.inputValue()
-  const caption = await page.getByText(/^Website · qk_/).innerText()
-  const keyId = caption.split(' · ')[1]
+  // The public half has a field of its own beside the secret (`c027492a`).
+  const keyId = await page.getByRole('textbox', { name: 'Key ID' }).inputValue()
   await shot(page, 'flow-keys-secret')
 
   await page.getByRole('button', { name: 'I have copied the secret' }).click()
@@ -195,7 +196,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // --- Read it back the way a site would -----------------------------------
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
   const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/prod/content/landing/hero?locale=de-DE`,
+    `${API_ORIGIN}/d/v1/${slug}/prod/content/landing/hero?locale=de-DE`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(delivered.status(), await delivered.text()).toBe(200)

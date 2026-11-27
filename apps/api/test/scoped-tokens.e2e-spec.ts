@@ -238,6 +238,7 @@ describe('scoped tokens', () => {
         'documents.references',
         'documents.translations',
         'documents.workQueue',
+        'documents.lakeFields',
         'publishing.publish',
         'publishing.unpublish',
         'publishing.impact',

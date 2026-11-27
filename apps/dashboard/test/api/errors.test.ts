@@ -5,6 +5,7 @@ import {
   componentInUseMessage,
   folderInUseMessage,
   inUseMessage,
+  inUseRefusal,
   isApiError,
   toApiError,
 } from '@/api/errors'
@@ -158,6 +159,39 @@ describe('inUseMessage', () => {
   it('is the plain message for a failure with no referrers', () => {
     expect(inUseMessage(new ApiError(500, 'internal', 'Broke.', {}))).toBe('Broke.')
     expect(inUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
+  })
+})
+
+describe('inUseRefusal', () => {
+  it('names lakes by name, apart from documents', () => {
+    const docs = 'This document is referenced by other documents; remove those references first.'
+    expect(inUseRefusal(['_lakes/checkout-errors'], docs)).toBe(
+      'This copy is in the data lake checkout-errors. Remove it from that data lake first.',
+    )
+    expect(inUseRefusal(['_lakes/a', '_lakes/b'], docs)).toBe(
+      'This copy is in the data lakes a, b. Remove it from these data lakes first.',
+    )
+    expect(inUseRefusal(['pages/home', '_lakes/a'], docs)).toBe(
+      `${docs} pages/home. This copy is in the data lake a. Remove it from that data lake first.`,
+    )
+    expect(inUseRefusal(['pages/home'], docs)).toBe(`${docs} pages/home.`) // unchanged
+  })
+
+  // `_lakes/_index` is the folder's settings, not a lake called `_index`: it
+  // cannot hold a reference, and if it ever did it would be named as the
+  // document it is.
+  it('names a key under _lakes/ that is no lake as a document', () => {
+    expect(inUseRefusal(['_lakes/_index'], 'Referenced.')).toBe('Referenced. _lakes/_index.')
+  })
+
+  it('names lakes in the refusal inUseMessage builds out of a 409', () => {
+    const error = new ApiError(409, 'in_use', 'Referenced.', {}, [
+      { key: '_lakes/checkout-errors', locale: 'en-US' },
+      { key: '_lakes/checkout-errors', locale: 'en-US' },
+    ])
+    expect(inUseMessage(error)).toBe(
+      'This copy is in the data lake checkout-errors. Remove it from that data lake first.',
+    )
   })
 })
 

@@ -69,6 +69,19 @@ interface PublishControlsProps {
    * (spec §5.3, §5.5), so both pass `false`.
    */
   status?: boolean
+  /** The publish confirmation's question; `PublishDialog`'s own when omitted. */
+  publishTitle?: string
+  /** The unpublish confirmation's question; "Unpublish this document?" when omitted. */
+  unpublishTitle?: string
+  /**
+   * What the unpublish confirmation says happens; the document's own sentence
+   * — what its readers get instead — when omitted.
+   */
+  unpublishDescription?: string
+  /** Drawn first in the publish confirmation's lists — see `PublishDialog`'s `notice`. */
+  publishNotice?: ReactNode
+  /** Whether the publish confirmation names the locales served by fallback. */
+  publishFallbacks?: boolean
   /**
    * What goes between the publishing-actions menu and Publish: the editor's
    * divider and Save, so the row reads "…", then Save, then Publish, with the
@@ -116,6 +129,11 @@ export function PublishControls({
   onUnpublishClosed,
   defaultLocale,
   status = true,
+  publishTitle,
+  unpublishTitle = 'Unpublish this document?',
+  unpublishDescription,
+  publishNotice,
+  publishFallbacks,
   children,
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
@@ -205,12 +223,13 @@ export function PublishControls({
               ;(done ? publishButton.current : menuTrigger.current)?.focus()
             }}
             error={unpublishError}
-            title="Unpublish this document?"
+            title={unpublishTitle}
             target={`${document.key} (${document.locale})`}
             description={
-              defaultLocale && defaultLocale !== document.locale
+              unpublishDescription ??
+              (defaultLocale && defaultLocale !== document.locale
                 ? `Readers will get the ${defaultLocale} version, or a 404 if there is none.`
-                : 'Readers will get a 404 for this document until it is published again.'
+                : 'Readers will get a 404 for this document until it is published again.')
             }
             confirmLabel="Unpublish"
             destructive
@@ -278,6 +297,9 @@ export function PublishControls({
         onConfirm={async (version) => {
           await onPublish(version)
         }}
+        title={publishTitle}
+        notice={publishNotice}
+        fallbacks={publishFallbacks}
       />
     </>
   )

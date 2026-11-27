@@ -1,4 +1,4 @@
-import { isIndexKey, SCHEMAS_PREFIX } from './key-shapes'
+import { isIndexKey, isLakeKey, SCHEMAS_PREFIX } from './key-shapes'
 import type { SyncScope } from '../sync/inputs'
 import { underAnyPrefix } from '../sync/inputs'
 
@@ -155,15 +155,19 @@ export type OrderableEntry = { key: string; locale: string }
  * The order the writes of one promotion are applied in (§5.2 step 5).
  *
  * Every `_index` first, then every `_schemas/` document, then everything else,
- * and within each bucket every key's own locales stay together, the default
- * locale before the locales that fall back to it.
+ * then every data lake, and within each bucket every key's own locales stay
+ * together, the default locale before the locales that fall back to it.
  *
  * The first hoist is the push's own: a folder's `defaultSchema` and the
  * documents under it arrive together, and a push that *removes* a default and
  * rewrites the documents beneath it would otherwise be refused by a schema it
  * has just taken away. The second is new and one step further out: a schema and
  * the documents bound to it are promoted in one call, and a document has to be
- * measured against the schema this call is establishing.
+ * measured against the schema this call is establishing. The last is the same
+ * idea turned round: a lake names the copies it holds, so it lands after every
+ * copy the same promotion carries, and nothing reads a lake whose copies are
+ * still on their way (design §10). `_lakes/_index` is folder settings, not a
+ * lake, and stays with the other `_index` documents.
  *
  * The locale half is the same rule as the push's: a translation is measured
  * against this locale's fields over the default locale's, and that read happens
@@ -182,11 +186,15 @@ export type OrderableEntry = { key: string; locale: string }
 export function promotionOrder<T extends OrderableEntry>(entries: T[], defaultLocale: string): T[] {
   const indexes = entries.filter((entry) => isIndexKey(entry.key))
   const schemas = entries.filter((entry) => !isIndexKey(entry.key) && isSchemaKey(entry.key))
-  const rest = entries.filter((entry) => !isIndexKey(entry.key) && !isSchemaKey(entry.key))
+  const lakes = entries.filter((entry) => !isIndexKey(entry.key) && isLakeKey(entry.key))
+  const rest = entries.filter(
+    (entry) => !isIndexKey(entry.key) && !isSchemaKey(entry.key) && !isLakeKey(entry.key),
+  )
   return [
     ...groupedByKey(indexes, defaultLocale),
     ...groupedByKey(schemas, defaultLocale),
     ...groupedByKey(rest, defaultLocale),
+    ...groupedByKey(lakes, defaultLocale),
   ]
 }
 

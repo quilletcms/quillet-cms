@@ -1,4 +1,5 @@
-import { ApiError, isApiError, nameKeys } from '@/api/errors'
+import { ApiError, isApiError } from '@/api/errors'
+import { nameKeys } from '@/lib/name-keys'
 import type { LocaleView } from '@/api/hooks/locales'
 import type { FieldWiring } from '@/components/form/field'
 

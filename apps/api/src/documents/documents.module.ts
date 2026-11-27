@@ -8,6 +8,7 @@ import { ProjectsModule } from '../projects/projects.module'
 import { SchemaValidationService } from '../schemas/schema-validation.service'
 import { SchemasController } from '../schemas/schemas.controller'
 import { SchemasModule } from '../schemas/schemas.module'
+import { TypesController } from '../schemas/types.controller'
 import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { DocumentsController } from './documents.controller'
 import { DocumentsQueryService } from './documents-query.service'
@@ -15,6 +16,8 @@ import { DerivedFieldsService } from './derived-fields'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
+import { LakesController } from './lakes.controller'
+import { LakesService } from './lakes.service'
 import { PublishImpactService } from './publish-impact.service'
 import { PublishingController } from './publishing.controller'
 import { PublishingService } from './publishing.service'
@@ -67,14 +70,22 @@ import { WorkQueueService } from './work-queue.service'
   ],
   // `SchemasController` and the service behind it live in `schemas/` and are
   // declared here, because the validate action resolves a folder-inherited
-  // binding and so needs `FoldersService`. The import between the two modules
-  // already runs this way; declaring them there instead would need a
+  // binding and so needs `FoldersService`; `TypesController` likewise, because
+  // the `Lakes` map is read through `LakesService`. The import between the two
+  // modules already runs this way; declaring them there instead would need a
   // `forwardRef`, which is a cycle with a decorator on it.
-  controllers: [DocumentsController, PublishingController, SchemasController],
+  controllers: [
+    DocumentsController,
+    LakesController,
+    PublishingController,
+    SchemasController,
+    TypesController,
+  ],
   providers: [
     FoldersService,
     DerivedFieldsService,
     DocumentsService,
+    LakesService,
     DocumentsQueryService,
     PublishImpactService,
     PublishingService,

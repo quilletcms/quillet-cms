@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { fx, hash } from '../msw/fixtures'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 import { rememberIndexAddress } from '@/lib/index-address'
 import { expectBarVersion } from './status-pill'
@@ -81,6 +81,29 @@ describe('the document editor', () => {
     await expectBarVersion('Version 1')
     // Nothing has changed yet, so there is nothing to save.
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('opens a lake key on its own page rather than in the editor', async () => {
+    seedLakeWorld()
+    const { router } = await renderRoute('/p/acme/content/_lakes/checkout-errors?env=staging')
+
+    // Before anything is drawn: `renderRoute` settles the redirect first, so
+    // the editor never mounts on a body that is a lake's structure.
+    expect(router.state.location.pathname).toBe('/p/acme/lakes/checkout-errors')
+    expect(router.state.location.search).toEqual({ env: 'staging' })
+    expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+  })
+
+  it('opens the lakes folder’s _index in the editor, as the settings it is', async () => {
+    seedLakeWorld()
+    state.documents.set(
+      documentId('_lakes/_index', 'en-US'),
+      fx.documentView({ key: '_lakes/_index', title: 'Lakes', content: { title: 'Lakes' } }),
+    )
+    const { router } = await renderRoute('/p/acme/content/_lakes/_index?env=staging')
+
+    expect(router.state.location.pathname).toBe('/p/acme/content/_lakes/_index')
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
   })
 
   it('refuses to save text that is not JSON, and says where it stopped being JSON', async () => {
@@ -606,6 +629,9 @@ describe("the editor's landmarks", () => {
       [3, expect.stringMatching(/inherited from en-US/)],
       [3, 'Translations'],
       [3, 'Used by'],
+      // A copy's card has its groups, nested under it.
+      [4, 'In data lakes'],
+      [4, 'In documents'],
       [3, 'Details'],
       [3, 'Publishing'],
       [3, 'Change note'],

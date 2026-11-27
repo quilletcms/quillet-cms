@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
 import { chooseRowAction } from './row-actions'
 import { KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
@@ -314,5 +314,71 @@ describe('renaming a document something points at', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This document is referenced by other documents; remove those references first. pages/home.',
     )
+  })
+})
+
+describe('renaming a copy a data lake holds', () => {
+  const IN_CHECKOUT =
+    'This copy is in the data lake checkout-errors. Remove it from that data lake first.'
+
+  /** Every PUT the page sends, by path, for the length of one test. */
+  function recordPuts(): string[] {
+    const puts: string[] = []
+    const record = ({ request }: { request: Request }) => {
+      if (request.method === 'PUT') puts.push(new URL(request.url).pathname)
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
+    return puts
+  }
+
+  /** The rename dialog on `errors/card-declined`, with the new key typed in. */
+  async function attemptRename() {
+    await renderRoute('/p/acme/content?prefix=errors%2F')
+    await chooseRowAction('card-declined', 'Rename (F2)')
+    const dialog = await screen.findByRole('dialog')
+    const field = await within(dialog).findByLabelText('New key')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'errors/declined')
+    return dialog
+  }
+
+  it('refuses to rename a copy a lake holds, naming the lake', async () => {
+    seedLakeWorld()
+    const puts = recordPuts()
+    const dialog = await attemptRename()
+
+    // Refused before it is attempted: the button is taken away, and the
+    // dialog says why in the sentence the API would answer with.
+    const rename = within(dialog).getByRole('button', { name: 'Rename' })
+    await waitFor(() => expect(rename).toBeDisabled())
+    expect(await within(dialog).findByText(IN_CHECKOUT)).toBeInTheDocument()
+    await userEvent.click(rename)
+    await userEvent.keyboard('{Enter}')
+
+    expect(puts.filter((path) => path.includes('errors/declined'))).toEqual([])
+    expect(state.documents.has(documentId('errors/card-declined', 'en-US'))).toBe(true)
+    expect(state.documents.has(documentId('errors/declined', 'en-US'))).toBe(false)
+  })
+
+  it('names the lake when its own check refuses the rename, and never writes the new key', async () => {
+    seedLakeWorld()
+    const puts = recordPuts()
+    // Stale when the dialog opens, true when it asks again before copying.
+    let stale = true
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/references/*', () =>
+        stale ? HttpResponse.json({ usedBy: [] }) : undefined,
+      ),
+    )
+    const dialog = await attemptRename()
+    const rename = within(dialog).getByRole('button', { name: 'Rename' })
+    await waitFor(() => expect(rename).toBeEnabled())
+    stale = false
+    await userEvent.click(rename)
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(IN_CHECKOUT)
+    expect(puts.filter((path) => path.includes('errors/declined'))).toEqual([])
+    expect(state.documents.has(documentId('errors/card-declined', 'en-US'))).toBe(true)
   })
 })

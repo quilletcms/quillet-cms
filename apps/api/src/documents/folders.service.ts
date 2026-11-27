@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Model } from 'mongoose'
 import type { IdLike } from '../common/id'
-import { isSchemaKey } from '../schemas/schema-key'
-import { isSingletonKey } from '../schemas/singletons'
+import { SCHEMAS_PREFIX } from '../schemas/schema-key'
+import { SINGLETONS_PREFIX } from '../schemas/singletons'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
 import {
   INDEX_KEY,
@@ -13,6 +13,7 @@ import {
   parseKey,
   type ParsedKey,
 } from './key.util'
+import { LAKES_PREFIX } from './lake-key'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -41,12 +42,26 @@ export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable'
 export type SettingsSource = 'current' | 'published'
 
 /**
- * Whether a folder's `defaultSchema` can bind anything at this key.
+ * The folders where a `defaultSchema` is inert, as key prefixes.
  *
- * The two reserved folders are the exception, and for their own reasons: a
- * document under `_schemas/` *is* a schema, and one under `_singletons/` is
- * bound by its key or by nothing (§6.6). So a `defaultSchema` on
- * `_schemas/_index` or `_singletons/_index` is inert whatever it names.
+ * The three reserved folders, each for its own reason: a document under
+ * `_schemas/` *is* a schema, one under `_singletons/` is bound by its key or by
+ * nothing (§6.6), and one under `_lakes/` is a map of references with no schema
+ * at all. So a `defaultSchema` on `_schemas/_index`, `_singletons/_index` or
+ * `_lakes/_index` — or one inherited from the root — is inert whatever it names.
+ *
+ * One list for both readers: `folderDefaultsApplyTo` below, and the folder
+ * clause of `countBoundTo`, which writes the same exclusions as a query.
+ */
+export const FOLDERS_WITHOUT_DEFAULTS: readonly string[] = [
+  SCHEMAS_PREFIX,
+  SINGLETONS_PREFIX,
+  LAKES_PREFIX,
+]
+
+/**
+ * Whether a folder's `defaultSchema` can bind anything at this key: anywhere
+ * but under `FOLDERS_WITHOUT_DEFAULTS`.
  *
  * One predicate for the three questions that turn on it — what a document
  * inherits, whether an `_index` may name a singleton, and whether one counts
@@ -54,7 +69,7 @@ export type SettingsSource = 'current' | 'published'
  * ignores is how a document ends up frozen holding a value nothing reads.
  */
 export function folderDefaultsApplyTo(key: string): boolean {
-  return !isSchemaKey(key) && !isSingletonKey(key)
+  return !FOLDERS_WITHOUT_DEFAULTS.some((prefix) => key.startsWith(prefix))
 }
 
 /** What a folder gets when no `_index` above it says otherwise. */

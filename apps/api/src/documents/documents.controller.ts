@@ -562,7 +562,8 @@ export class DocumentsController {
       'a publish’s refusal cannot disagree. Fields the component shares across locales ' +
       'are never counted as missing. Under `translations/` rather than ' +
       '`documents/{key}/translations`, for the reason `versions/` is. 404 when the key ' +
-      'has no document in any locale.',
+      'has no document in any locale, and for a data lake (`_lakes/<name>`), which exists ' +
+      'only in the default locale.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     status: 200,
@@ -630,8 +631,8 @@ export class DocumentsController {
       '`nextCursor` until it is null; a page with no items and a cursor is normal. ' +
       'Every row carries completeness, review and publication as separate facts. ' +
       'Measured on drafts, like the translations view it is computed with. Folder ' +
-      '`_index` documents and `_schemas/` components never appear: neither is content an ' +
-      'editor finishes.',
+      '`_index` documents, `_schemas/` components and `_lakes/` data lakes never appear: ' +
+      'none is content an editor finishes.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     query: workQueueQuerySchema,

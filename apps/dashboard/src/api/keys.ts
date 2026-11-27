@@ -58,6 +58,13 @@ export const qk = {
     env: string,
     params: { view: string; prefix?: string; locale?: string; schema?: string },
   ) => ['work-queue', slug, env, params] as const,
+  /**
+   * One data lake's fields and each copy's state per locale. Every save or
+   * publish of *any* copy invalidates the `['lake-fields', slug, env]` prefix,
+   * because a copy does not know which lakes hold it.
+   */
+  lakeFields: (slug: string, env: string, name: string) =>
+    ['lake-fields', slug, env, name] as const,
   /** What a publish of one document would change; per locale because the reach is. */
   publishImpact: (slug: string, env: string, key: string, locale: string) =>
     ['publish-impact', slug, env, key, locale] as const,

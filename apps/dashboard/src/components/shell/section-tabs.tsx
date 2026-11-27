@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRightLeft, Boxes, FileText, Image, Settings } from 'lucide-react'
+import { ArrowRightLeft, Boxes, Database, FileText, Image, Settings } from 'lucide-react'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -19,7 +19,7 @@ const TAB =
 /**
  * A section's name, which on a phone only the current one keeps on screen.
  *
- * Five names and the panel's button do not fit in 390 px, and a row that
+ * Six names and the panel's button do not fit in 390 px, and a row that
  * scrolls sideways hides the sections it scrolled away — Settings was off the
  * edge with nothing saying it was there. The icons fit, so below `sm` the
  * others are an icon each and still called what they are called by anything
@@ -39,10 +39,15 @@ interface SectionTabsProps {
 }
 
 /**
- * The five things a project is: its content, the files that content embeds,
- * the components it is built from, moving that content between the project's
+ * The six things a project is: its content, the data lakes that gather its
+ * copies for a site to load at once, the files that content embeds, the
+ * components it is built from, moving that content between the project's
  * copies of itself, and everything about the project that is none of those
  * (spec §9.1).
+ *
+ * Data lakes sits directly after Content rather than where the lakes spec
+ * first put it, between Content and Components (data lakes spec §16.12): a
+ * lake is made of copies, so it goes beside them, and Media is in between.
  *
  * A row of tabs under the header rather than a list in a sidebar (spec §3.2):
  * a sidebar there whether or not a section had anything to put in it cost
@@ -57,10 +62,11 @@ interface SectionTabsProps {
  * from staging back to main.
  *
  * Content matches on the prefix and the others do not have to: `/content` is
- * the parent of every open document, so it stays current while one is open,
- * and none of `/media`, `/components` or `/settings` is a prefix of another
- * section. One `aria-current` at a time, which is the whole contract of a
- * navigation (spec §9.4).
+ * the parent of every open document, so it stays current while one is open —
+ * as `/lakes` is of every open lake — and none of `/lakes`, `/media`,
+ * `/components` or `/settings` is a prefix of another section. One
+ * `aria-current` at a time, which is the whole contract of a navigation
+ * (spec §9.4).
  */
 export function SectionTabs({ slug, env, start }: SectionTabsProps) {
   const params = { project: slug }
@@ -75,6 +81,12 @@ export function SectionTabs({ slug, env, start }: SectionTabsProps) {
             <Link to="/p/$project/content" params={params} search={search} className={TAB}>
               <FileText aria-hidden="true" className="size-4 shrink-0" />
               <span className={LABEL}>Content</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/p/$project/lakes" params={params} search={search} className={TAB}>
+              <Database aria-hidden="true" className="size-4 shrink-0" />
+              <span className={LABEL}>Data lakes</span>
             </Link>
           </li>
           <li>

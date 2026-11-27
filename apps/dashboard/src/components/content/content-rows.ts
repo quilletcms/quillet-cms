@@ -1,4 +1,5 @@
 import { kindOf, type ContentKind } from '@/lib/content-kind'
+import { isLakeKey } from '@/lib/key'
 import type { IndexSearch } from '@/lib/index-address'
 import type { components } from '@/api/schema'
 import { contentStatus, type ContentState } from './content-status-state'
@@ -55,6 +56,8 @@ export function contentRows(
 ): ContentRow[] {
   const byKey = new Map<string, { row: ContentRow; pinned: boolean }>()
   for (const item of items) {
+    /** A lake is structure with a screen of its own, not content (spec §5.3). */
+    if (isLakeKey(item.key)) continue
     const pinned = item.locale === defaultLocale
     const held = byKey.get(item.key)
     if (held === undefined) {

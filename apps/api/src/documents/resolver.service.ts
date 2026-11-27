@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import type { Model } from 'mongoose'
+import { Types, type Model } from 'mongoose'
 import { AssetUrls } from '../assets/asset-urls'
 import { collectAssetReferences } from '../assets/asset-references'
 import { AssetsService } from '../assets/assets.service'
@@ -27,7 +27,7 @@ import {
   type ResolvedDocument,
   type ResolvedReference,
 } from './resolved'
-import type { DocumentVersionDocument } from './schemas/document-version.schema'
+import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf, type KeyBinding } from './views'
 
@@ -170,6 +170,8 @@ export class ResolverService {
 
   constructor(
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
     private readonly publishing: PublishingService,
     private readonly folders: FoldersService,
     private readonly schemas: SchemasService,
@@ -236,6 +238,136 @@ export class ResolverService {
   }
 
   /**
+   * Many published documents in one locale, live now, by key — `null` for a key
+   * with nothing to serve — from a fixed number of queries however many keys
+   * there are (design §6.3).
+   *
+   * Each answer is what `resolve(ctx, key, locale, null, 0, 'published')` gives
+   * for a body with no `{ "$asset" }` in it, and is built from the same pieces:
+   * `candidateOf` and `decide` pick the locale and merge it, `effectiveSchemaOf`
+   * and the published `sharedPaths` decide what of the default shows through
+   * regardless, and `documentOf` dresses it. What differs is only how the rows
+   * are fetched — a key at a time costs two lookups per locale plus a row read,
+   * which a data lake of a thousand fields cannot pay:
+   *
+   * 1. one `documents.find` for every key in both locales;
+   * 2. one `versions.find` for the versions those rows point at;
+   * 3. at most one folder read, for the json keys merged across two locales
+   *    whose rows name no schema — the case `readShared` asks the folder about;
+   * 4. one `sharedPaths` per distinct component those merges are bound by,
+   *    through one schema cache.
+   *
+   * Assets are left for the caller: a body that holds pointers keeps them as
+   * written, `_meta.assets` is the empty list `read` sets, and the hash is the
+   * one over the body as it stands. A caller that serves these bodies inlines
+   * their pointers itself, through `inlineAssetPointers`, once for all of them.
+   *
+   * No references are inlined — this is `refs=0` — and a draft is never read:
+   * the version is the row's `publishedVersionId` and nothing else, which is
+   * also why a soft-deleted row is excluded by the query.
+   *
+   * A key asked for twice is read and answered once; the map holds every
+   * distinct key in the order first asked.
+   */
+  async resolvePublishedMany(
+    ctx: ResolveContext,
+    keys: readonly string[],
+    locale: string,
+  ): Promise<Map<string, ResolvedDocument | null>> {
+    const distinct = [...new Set(keys)]
+    const answers = new Map<string, ResolvedDocument | null>(distinct.map((key) => [key, null]))
+    if (distinct.length === 0) return answers
+
+    // As `read` does it: the default locale asked for has nothing behind it.
+    const wantsDefault = locale === ctx.defaultLocale
+    const rows = await this.documents
+      .find({
+        projectId: new Types.ObjectId(ctx.projectId),
+        envId: new Types.ObjectId(ctx.envId),
+        key: { $in: distinct },
+        locale: { $in: wantsDefault ? [locale] : [locale, ctx.defaultLocale] },
+        deletedAt: null,
+      })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, boundSchema: 1, publishedVersionId: 1 })
+      .exec()
+
+    const versionIds = rows.flatMap((row) =>
+      row.publishedVersionId ? [row.publishedVersionId] : [],
+    )
+    const versions =
+      versionIds.length === 0 ? [] : await this.versions.find({ _id: { $in: versionIds } }).exec()
+    const versionById = new Map(versions.map((version) => [String(version._id), version]))
+    // The facts `rowsOf` would have read, taken off the row already in hand.
+    const rowOf = new Map(rows.map((row) => [String(row._id), factsOf(row)]))
+    const versionAt = new Map<string, DocumentVersionDocument>()
+    for (const row of rows) {
+      const version = row.publishedVersionId && versionById.get(String(row.publishedVersionId))
+      if (version) versionAt.set(localeKey(row.key, row.locale), version)
+    }
+
+    const pairs = distinct.map((key) => {
+      const requested = candidateOf(versionAt.get(localeKey(key, locale)) ?? null, rowOf)
+      const fallback = wantsDefault
+        ? null
+        : candidateOf(versionAt.get(localeKey(key, ctx.defaultLocale)) ?? null, rowOf)
+      return { key, requested, fallback }
+    })
+
+    // The keys `read` would ask `sharedFor` about, under the same condition.
+    const merging = pairs.flatMap(({ key, requested, fallback }) =>
+      requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
+        ? [{ key, row: requested, keyBinding: keyBindingOf(fallback) }]
+        : [],
+    )
+    const askingFolder = merging.filter(
+      ({ key, row, keyBinding }) => namesNoSchema(row, keyBinding) && bindingFolderOf(key) !== null,
+    )
+    const folderSettings =
+      askingFolder.length === 0
+        ? new Map<string, { defaultSchema: string | null }>()
+        : await this.folders.effectiveSettingsFor(
+            ctx.projectId,
+            ctx.envId,
+            askingFolder.map(({ key }) => key),
+            ctx.defaultLocale,
+          )
+    // The component each merged key is bound by, as `readShared` works it out
+    // — the folder's answer standing in for `folderDefaultFor`'s.
+    const componentOf = new Map<string, string>()
+    for (const { key, row, keyBinding } of merging) {
+      const folderDefault = namesNoSchema(row, keyBinding)
+        ? (folderSettings.get(key)?.defaultSchema ?? null)
+        : null
+      const { effectiveSchema } = effectiveSchemaOf({ ...row, key }, folderDefault, keyBinding)
+      if (effectiveSchema !== null) componentOf.set(key, effectiveSchema)
+    }
+    // One at a time rather than all at once: the cache is a set of values, not
+    // of reads in flight, so two components sharing a sub-schema would read it
+    // twice if they were asked together.
+    const cache = newSchemaBatchCache()
+    const sharedOf = new Map<string, SharedPaths>()
+    for (const component of new Set(componentOf.values())) {
+      sharedOf.set(
+        component,
+        await this.schemas.sharedPaths(ctx, component, 'published', { cache }),
+      )
+    }
+
+    for (const { key, requested, fallback } of pairs) {
+      const component = componentOf.get(key)
+      const shared =
+        (component === undefined ? undefined : sharedOf.get(component)) ?? NO_SHARED_PATHS
+      const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
+      if (!resolution) continue
+      answers.set(
+        key,
+        this.documentOf(ctx, key, locale, resolution, resolution.content, [], 'published'),
+      )
+    }
+    return answers
+  }
+
+  /**
    * The fully inlined root body with every `{ "$asset" }` in it resolved (§6.2).
    *
    * One pass, over the root and after the references, which is what makes every
@@ -245,19 +377,10 @@ export class ResolverService {
    * asked about assets for that reason — `read` sets an empty list and the
    * `_meta` of an inlined document is thrown away anyway.
    *
-   * The ids are read in one `find`, and at most `MAX_INLINED_ASSETS` distinct
-   * ones: past that the pointers are left as written and `assetsTruncated` is
-   * set. The hash is recomputed over the result, which is what moves the page's
-   * weak `ETag` when an alt text changes (§6.5) — the same rule that makes a
-   * republished component move it.
-   *
-   * `projectId` and nothing else, because an asset belongs to a project while a
-   * document belongs to an environment (§2): a page in `staging` and a page in
-   * `main` name the same file, and there is only one row to find.
-   *
-   * Cloned before anything is written: a body with no references was never
-   * cloned by `inline`, and for a single-locale document it *is* the `content`
-   * of the hydrated version row this read loaded.
+   * A json body's pointers are replaced by `inlineAssetPointers`, and past its
+   * cap `assetsTruncated` is set. The hash is recomputed over the result, which
+   * is what moves the page's weak `ETag` when an alt text changes (§6.5) — the
+   * same rule that makes a republished component move it.
    */
   private async inlineAssets(
     ctx: ResolveContext,
@@ -300,8 +423,59 @@ export class ResolverService {
       }
     }
 
-    const references = collectAssetReferences(resolved.content)
-    if (references.length === 0) return { ...resolved, _meta: { ...resolved._meta, assets: [] } }
+    const inlined = await this.inlineAssetPointers(ctx, resolved.content)
+    // Nothing reported is nothing found: the first pointer's id is always
+    // within the cap, so a body with any pointer reports at least one. The hash
+    // is left alone, as it always was for a body with none.
+    if (inlined.assets.length === 0) {
+      return { ...resolved, _meta: { ...resolved._meta, assets: [] } }
+    }
+
+    const payload = {
+      key: resolved.key,
+      locale: resolved.locale,
+      type: resolved.type,
+      content: inlined.content,
+    }
+    return {
+      ...payload,
+      _meta: {
+        ...resolved._meta,
+        contentHash: contentHash(payload),
+        assets: inlined.assets,
+        ...(inlined.truncated ? { assetsTruncated: true as const } : {}),
+      },
+    }
+  }
+
+  /**
+   * A json body with every `{ "$asset" }` in it replaced by the asset it names,
+   * the pointers it reported, and whether it stopped at the cap.
+   *
+   * The json half of `inlineAssets`, apart so a caller holding many bodies —
+   * the data lake route, whose fields are many documents served as one — can
+   * inline them all in one pass over one combined body, and so one `find`.
+   * The hash is the caller's business: what it hashes is the payload it serves.
+   *
+   * The ids are read in one `find`, and at most `MAX_INLINED_ASSETS` distinct
+   * ones: past that the pointers are left as written, go unreported, and
+   * `truncated` is set.
+   *
+   * `projectId` and nothing else, because an asset belongs to a project while a
+   * document belongs to an environment (§2): a page in `staging` and a page in
+   * `main` name the same file, and there is only one row to find.
+   *
+   * Cloned before anything is written: a body with no references was never
+   * cloned by `inline`, and for a single-locale document it *is* the `content`
+   * of the hydrated version row this read loaded. A body with no pointer is
+   * handed back as it came, with no query.
+   */
+  async inlineAssetPointers(
+    ctx: ResolveContext,
+    content: unknown,
+  ): Promise<{ content: unknown; assets: ResolvedAssetReference[]; truncated: boolean }> {
+    const references = collectAssetReferences(content)
+    if (references.length === 0) return { content, assets: [], truncated: false }
 
     // Distinct in walk order, through a set rather than a scan of what is
     // already there: the list is as long as the body says, and this runs on a
@@ -322,28 +496,19 @@ export class ResolverService {
     // while the signing, which is the expensive half, is done once per file.
     const byId = new Map(rows.map((row) => [row._id, { row, url: this.urlFor(ctx, row) }]))
 
-    let content = structuredClone(resolved.content)
+    let inlined = structuredClone(content)
     const assets: ResolvedAssetReference[] = []
     for (const { path, segments, id, use } of references) {
       // Past the cap: the pointer stays exactly as the author wrote it, goes
       // unreported, and the root says so.
       if (!resolvedIds.has(id)) continue
       const held = byId.get(id)
-      const inlined = held ? toInlinedAsset(held.row, held.url, widths, use) : null
-      assets.push(inlined ? { path, id } : { path, id, missing: true })
-      content = replaceAt(content, segments, inlined)
+      const asset = held ? toInlinedAsset(held.row, held.url, widths, use) : null
+      assets.push(asset ? { path, id } : { path, id, missing: true })
+      inlined = replaceAt(inlined, segments, asset)
     }
 
-    const payload = { key: resolved.key, locale: resolved.locale, type: resolved.type, content }
-    return {
-      ...payload,
-      _meta: {
-        ...resolved._meta,
-        contentHash: contentHash(payload),
-        assets,
-        ...(distinct.length > MAX_INLINED_ASSETS ? { assetsTruncated: true as const } : {}),
-      },
-    }
+    return { content: inlined, assets, truncated: distinct.length > MAX_INLINED_ASSETS }
   }
 
   /**
@@ -419,15 +584,32 @@ export class ResolverService {
     // which is every document in the default locale, and so most of them.
     const shared =
       requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
-        ? await this.sharedFor(session, key, requested, {
-            schemaName: fallback.schemaName,
-            boundSchema: fallback.boundSchema,
-          })
+        ? await this.sharedFor(session, key, requested, keyBindingOf(fallback))
         : NO_SHARED_PATHS
     const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
     if (!resolution) return null
 
     const { content, refs } = await this.inline(session, key, resolution.content, depth)
+    return this.documentOf(ctx, key, locale, resolution, content, refs, session.source)
+  }
+
+  /**
+   * One resolution dressed as the `ResolvedDocument` a reader is served, with
+   * `content` the body after whatever inlining the caller did.
+   *
+   * Apart from `read` so the batch read dresses its answers by the same code:
+   * the `_meta` is what a client revalidates against, and two copies of it
+   * would be two answers to "has this changed".
+   */
+  private documentOf(
+    ctx: ResolveContext,
+    key: string,
+    locale: string,
+    resolution: Resolution,
+    content: unknown,
+    refs: ResolvedReference[],
+    source: ReadSource,
+  ): ResolvedDocument {
     const payload = {
       key,
       locale,
@@ -457,7 +639,7 @@ export class ResolverService {
         // unreachable there and kept only so the type is honest without an
         // assertion.
         publishedAt:
-          session.source === 'draft'
+          source === 'draft'
             ? (resolution.source.version.publishedAt?.toISOString() ?? null)
             : (
                 resolution.source.version.publishedAt ?? resolution.source.version.createdAt
@@ -670,10 +852,9 @@ export class ResolverService {
     // The folder is still read wherever neither row *names* one: it outranks
     // both stamps, so a key bound only by a stamp has to ask it before either
     // of them can answer.
-    const folderDefault =
-      (row.schemaName ?? keyBinding.schemaName) === null
-        ? await this.folderDefaultFor(session, key)
-        : null
+    const folderDefault = namesNoSchema(row, keyBinding)
+      ? await this.folderDefaultFor(session, key)
+      : null
     const { effectiveSchema } = effectiveSchemaOf({ ...row, key }, folderDefault, keyBinding)
     if (effectiveSchema === null) return NO_SHARED_PATHS
     return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
@@ -700,22 +881,17 @@ export class ResolverService {
    * fail, and a 500 is what an unguarded parse would have made of it.
    */
   private folderDefaultFor(session: InlineSession, key: string): Promise<string | null> {
-    let parsed: ParsedKey
-    try {
-      parsed = parseKey(key)
-    } catch {
-      return Promise.resolve(null)
-    }
-    if (parsed.isIndex || !folderDefaultsApplyTo(key)) return Promise.resolve(null)
+    const folder = bindingFolderOf(key)
+    if (folder === null) return Promise.resolve(null)
 
-    const memoised = session.folders.get(parsed.folder)
+    const memoised = session.folders.get(folder)
     if (memoised) return memoised
 
     const { ctx } = session
     const pending = this.folders
       .effectiveSettingsFor(ctx.projectId, ctx.envId, [key], ctx.defaultLocale)
       .then((settings) => settings.get(key)?.defaultSchema ?? null)
-    session.folders.set(parsed.folder, pending)
+    session.folders.set(folder, pending)
     return pending
   }
 
@@ -737,22 +913,63 @@ export class ResolverService {
       .find({ _id: { $in: ids } })
       .select({ type: 1, schemaName: 1, boundSchema: 1 })
       .exec()
-    // Narrowed here rather than on the schema, which stays `string` because a
-    // write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
-    // on the request body are what make this safe, and only because every write
-    // to `type` goes through `create()`: a write that bypassed validation
-    // (`bulkWrite`, an `updateOne` without `runValidators`) would make it a lie.
-    return new Map(
-      rows.map((row) => [
-        String(row._id),
-        {
-          type: row.type as DocumentType,
-          schemaName: row.schemaName ?? null,
-          boundSchema: row.boundSchema ?? null,
-        },
-      ]),
-    )
+    return new Map(rows.map((row) => [String(row._id), factsOf(row)]))
   }
+}
+
+/**
+ * The three facts of a document row this surface reads, off a loaded row.
+ *
+ * Narrowed here rather than on the schema, which stays `string` because a
+ * write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
+ * on the request body are what make this safe, and only because every write
+ * to `type` goes through `create()`: a write that bypassed validation
+ * (`bulkWrite`, an `updateOne` without `runValidators`) would make it a lie.
+ */
+function factsOf(row: Pick<DocumentDocument, 'type' | 'schemaName' | 'boundSchema'>): RowFacts {
+  return {
+    type: row.type as DocumentType,
+    schemaName: row.schemaName ?? null,
+    boundSchema: row.boundSchema ?? null,
+  }
+}
+
+/** What the default locale's row binds its key to — the pair `effectiveSchemaOf` takes. */
+function keyBindingOf(fallback: Candidate): KeyBinding {
+  return { schemaName: fallback.schemaName, boundSchema: fallback.boundSchema }
+}
+
+/**
+ * Whether neither the row nor the default locale's row *names* a schema — the
+ * one case the folder is asked: it outranks both stamps, so a key bound only by
+ * a stamp has to ask it before either of them can answer.
+ */
+function namesNoSchema(row: RowFacts, keyBinding: KeyBinding): boolean {
+  return (row.schemaName ?? keyBinding.schemaName) === null
+}
+
+/**
+ * The folder whose `defaultSchema` may bind `key`, or `null` where none can.
+ *
+ * `null` for an `_index`, which *is* the settings that carry the default, for a
+ * key inside a folder bound by its own rule (`folderDefaultsApplyTo`), and for
+ * a key the grammar rejects — the keys here come straight out of the database,
+ * and `effectiveSettingsFor` skips such a key too.
+ */
+function bindingFolderOf(key: string): string | null {
+  let parsed: ParsedKey
+  try {
+    parsed = parseKey(key)
+  } catch {
+    return null
+  }
+  if (parsed.isIndex || !folderDefaultsApplyTo(key)) return null
+  return parsed.folder
+}
+
+/** One `(key, locale)` as one map key; a key never holds a NUL. */
+function localeKey(key: string, locale: string): string {
+  return `${key}\u0000${locale}`
 }
 
 /**

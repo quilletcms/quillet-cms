@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { fx } from '../msw/fixtures'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { windowWidth } from '../window-width'
 
 /** The one header a project page has (spec §3.1). */
@@ -71,6 +71,21 @@ describe('quick open', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // On the page that arrived, as after any other change of page.
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  it('does not offer a lake as a document', async () => {
+    seedLakeWorld()
+    await renderRoute('/p/acme/content')
+    await userEvent.click(within(header()).getByRole('button', { name: 'Search content' }))
+    const search = await dialog()
+    // The copies are in, so the empty answer below is about the lake itself.
+    expect(await within(search).findByRole('option', { name: /Card declined/ })).toBeVisible()
+
+    await userEvent.type(
+      within(search).getByRole('combobox', { name: 'Search content' }),
+      'checkout',
+    )
+    expect(await within(search).findByText('Nothing matches.')).toBeVisible()
   })
 
   it('hands focus back to its button when put away', async () => {
@@ -144,6 +159,16 @@ describe('quick open', () => {
     await userEvent.click(within(search).getByRole('option', { name: 'Media' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/media'))
     expect(router.state.location.search).toEqual({ env: 'staging' })
+  })
+
+  it('offers the Data lakes section', async () => {
+    const { router } = await renderRoute('/p/acme/content')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const search = await dialog()
+    await userEvent.type(within(search).getByRole('combobox', { name: 'Search content' }), 'lakes')
+    expect(await within(search).findByRole('option', { name: 'Data lakes' })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/lakes'))
   })
 
   // Below 640 px the header has no room for the button, so the account menu

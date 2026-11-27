@@ -28,6 +28,8 @@ import {
   type ProjectImportDocument,
 } from '../src/import/schemas/import.schema'
 import { contentHash } from '../src/documents/content-hash'
+import { BAD_FIELD_NAME } from '../src/documents/lake-rules'
+import { RESERVED_REFERENCE } from '../src/schemas/references'
 import { backup, documentPath, stageBody, type Archive } from './helpers/archive'
 import {
   assets,
@@ -516,6 +518,129 @@ describe('importing a project archive', () => {
       ).toBe(true)
     })
 
+    /**
+     * Every version, not the head: a commit writes the whole history, and a
+     * restore that brought back a lake whose first version no write would have
+     * accepted would hand that body to anyone who reads or rolls back to it.
+     */
+    it('refuses a data lake that breaks the rules in any version of its history', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/broken'
+      lake.published = null
+      // Newest first, as the archive writes them.
+      const bodies = [
+        { ok: { $ref: 'landing/spring' } },
+        { 'Bad-Name': { $ref: 'landing/spring' } },
+      ]
+      lake.versions = bodies.map((one, at) => ({
+        ...lake.versions[0],
+        number: bodies.length - at,
+        body: one,
+        contentHash: contentHash(one),
+      }))
+      prod.push(lake)
+
+      const answer = await target.api.stage(body).expect(422)
+      const fields = answer.body.fields as Record<string, string>
+      expect(fields['documents.prod._lakes/broken.en-US.versions.1.Bad-Name']).toBe(BAD_FIELD_NAME)
+      expect(
+        Object.keys(fields).filter((at) => at.startsWith('documents.prod._lakes/broken.')),
+      ).toEqual(['documents.prod._lakes/broken.en-US.versions.1.Bad-Name'])
+    })
+
+    it('refuses a data lake archived in a locale other than the default', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/translated'
+      lake.document.locale = 'de-DE'
+      lake.published = null
+      const fields = { ok: { $ref: 'landing/spring' } }
+      lake.versions = [
+        { ...lake.versions[0], number: 1, body: fields, contentHash: contentHash(fields) },
+      ]
+      prod.push(lake)
+
+      const answer = await target.api.stage(body).expect(422)
+      const refused = answer.body.fields as Record<string, string>
+      expect(
+        Object.entries(refused).filter(([at]) =>
+          at.startsWith('documents.prod._lakes/translated.'),
+        ),
+      ).toEqual([
+        [
+          'documents.prod._lakes/translated.de-DE.locale',
+          'A data lake exists only in the default locale.',
+        ],
+      ])
+    })
+
+    /**
+     * The write path refuses `{ "$ref": "_lakes/…" }` in an ordinary document,
+     * and an archive carrying the lake beside it is no dangling reference:
+     * without its own check, staging would restore a slot delivery answers
+     * `null` for and a lake nobody could delete.
+     */
+    it('refuses a document that references a data lake, as a save would', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      type Entry = {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      const withBody = (key: string, one: unknown): Entry => {
+        const entry = structuredClone(spring) as Entry
+        entry.document.key = key
+        entry.published = 1
+        entry.versions = [
+          { ...entry.versions[0], number: 1, body: one, contentHash: contentHash(one) },
+        ]
+        return entry
+      }
+      prod.push(withBody('_lakes/promo', { ok: { $ref: 'landing/spring' } }))
+      prod.push(withBody('landing/pointer', { slot: { $ref: '_lakes/promo' } }))
+
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields).toEqual({
+        'documents.prod.landing/pointer.en-US.versions.1.slot': RESERVED_REFERENCE,
+      })
+    })
+
     it('refuses a published pointer at a version the archive does not carry', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -777,6 +902,60 @@ describe('importing a project archive', () => {
       expect(Buffer.from(bytes.body as Buffer)).toEqual(
         source.archive.bytes.get(source.assetIds.logo),
       )
+    })
+
+    it('restores a data lake that delivery then serves', async () => {
+      // The design's lake minus `expired`: an archive carries no copy that was
+      // never written, and staging refuses a `$ref` to a key it does not carry.
+      const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: LOCALES })
+      const prod = docs(app, cookie, project.slug, 'prod')
+      await prod.put('common/done', 'en-US', { type: 'text', content: 'Done' }).expect(200)
+      await prod
+        .put('errors/card-declined', 'en-US', { type: 'text', content: 'Card declined' })
+        .expect(200)
+      await prod
+        .put('_lakes/checkout-errors', 'en-US', {
+          type: 'json',
+          content: {
+            done: { $ref: 'common/done' },
+            cardDeclined: { $ref: 'errors/card-declined' },
+          },
+        })
+        .expect(200)
+      await prod
+        .publish([
+          { key: 'common/done', locale: 'en-US' },
+          { key: 'errors/card-declined', locale: 'en-US' },
+          { key: '_lakes/checkout-errors', locale: 'en-US' },
+        ])
+        .expect(200)
+      const archive = await backup(app, cookie, {
+        slug: project.slug,
+        projectId: project.id,
+        locales: LOCALES,
+        environments: ['prod'],
+      })
+
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(archive)).expect(201)
+      const committed = await target.api.commit(staged.body.id as string).expect(200)
+      expect(committed.body.committed).toEqual(['prod'])
+
+      const key = await createKey(app, cookie, target.project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const read = await delivery(
+        app,
+        target.project.slug,
+        'prod',
+        basicAuth(key.keyId, key.secret),
+      )
+        .lake('checkout-errors')
+        .expect(200)
+      expect(read.body.fields.done).toBe('Done')
+      expect(read.body.fields.cardDeclined).toBe('Card declined')
     })
 
     it('reuses a folder whose name only differs by the spacing around it', async () => {
