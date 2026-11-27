@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useAllDocuments } from '@/api/hooks/documents'
-import { nameOf, type Candidate } from '@/components/schema-form/ref-candidates'
+import { nameOf, onePerKey } from '@/components/schema-form/ref-candidates'
 import { isCopyKey } from '@/lib/key'
 
 /**
@@ -13,8 +13,9 @@ import { isCopyKey } from '@/lib/key'
  * `_schemas/` and another lake (`isCopyKey`). The listing is the same one the
  * content tree holds, so the picker costs no round trip of its own.
  *
- * Titled as the reference picker titles: the default locale's title where it
- * has one, another locale's only for a copy untitled there. Sorted by what an
+ * Titled by the reference picker's own rule (`onePerKey`): the default
+ * locale's title where it has one, another locale's only for a copy untitled
+ * there. Sorted by what an
  * option shows first, then by key, so two copies with one title keep a fixed
  * order.
  */
@@ -22,27 +23,8 @@ export function useCopyCandidates(slug: string, env: string, defaultLocale: stri
   const documents = useAllDocuments(slug, env, '')
 
   const candidates = useMemo(() => {
-    const byKey = new Map<string, Candidate>()
-    for (const item of documents.items) {
-      if (!isCopyKey(item.key)) continue
-      const pinned = item.locale === defaultLocale
-      const held = byKey.get(item.key)
-      if (held === undefined) {
-        byKey.set(item.key, {
-          key: item.key,
-          title: item.title ?? '',
-          pinned,
-          schema: item.effectiveSchema,
-        })
-        continue
-      }
-      if (held.pinned) continue
-      if (pinned && item.title) {
-        held.title = item.title
-        held.pinned = true
-      } else if (held.title === '' && item.title) held.title = item.title
-    }
-    return [...byKey.values()].sort(
+    const copies = documents.items.filter((item) => isCopyKey(item.key))
+    return onePerKey(copies, defaultLocale).sort(
       (a, b) => nameOf(a).localeCompare(nameOf(b)) || a.key.localeCompare(b.key),
     )
   }, [documents.items, defaultLocale])

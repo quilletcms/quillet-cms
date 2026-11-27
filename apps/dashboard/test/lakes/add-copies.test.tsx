@@ -95,12 +95,55 @@ describe('Add copies', () => {
       'errors/card-declined',
       'errors/retry',
       'errors/404',
+      // Any type: the default world's json and markdown copies too.
+      'landing/spring',
+      'docs/intro',
+      // `_index` in the name is not a folder's settings.
+      'notes/old_index',
     ]) {
       expect(box(key)).toBeInTheDocument()
     }
     expect(within(copies).getByText('Done button')).toBeInTheDocument()
+    expect(within(copies).queryByText('landing/_index')).toBeNull()
     expect(within(copies).queryByText(/_lakes\//)).toBeNull()
     expect(within(copies).queryByText(/_schemas\//)).toBeNull()
+  })
+
+  it('starts every opening with nothing ticked and nothing typed', async () => {
+    seed()
+    const dialog = await openPicker()
+    await group()
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: copy.lakes.searchCopies }),
+      'done',
+    )
+    await userEvent.click(box('buttons/done'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(dialogNow()).toBeNull())
+
+    await userEvent.click(screen.getByRole('button', { name: copy.lakes.addCopies }))
+    const again = await screen.findByRole('dialog', { name: copy.lakes.addCopies })
+    await group()
+    expect(within(again).getByRole('textbox', { name: copy.lakes.searchCopies })).toHaveValue('')
+    expect(box('buttons/done')).not.toBeChecked()
+    expect(within(again).queryByRole('heading', { name: copy.lakes.fieldNames })).toBeNull()
+    expect(within(again).getByRole('button', { name: copy.lakes.addN(0) })).toBeDisabled()
+  })
+
+  it('adds a pick under the name the person gave it', async () => {
+    seed()
+    const dialog = await openPicker()
+    await group()
+    await userEvent.click(box('buttons/done'))
+    const field = nameInput(dialog, 'buttons/done')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'okButton')
+    await userEvent.click(within(dialog).getByRole('button', { name: copy.lakes.addN(1) }))
+
+    await waitFor(() => expect(dialogNow()).toBeNull())
+    expect(
+      screen.getByRole('textbox', { name: copy.lakes.fieldInput('buttons/done') }),
+    ).toHaveValue('okButton')
   })
 
   it('narrows by title or key as typed', async () => {
