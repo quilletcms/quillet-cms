@@ -476,6 +476,20 @@ export const copy = {
     backToList: 'Back to Data lakes',
     locale: 'Locale',
     addCopies: 'Add copies',
+    addCopiesDescription:
+      'Choose copies from any folder. Each becomes a field named after its key; change a name before adding it if you like.',
+    searchCopies: 'Search copies',
+    copiesList: 'Copies',
+    loadingCopies: 'Loading copies',
+    noCopies: 'There are no copies in this environment yet.',
+    noCopyMatches: 'No copies match.',
+    showingFirst: (shown: number, total: number) =>
+      `Showing ${shown} of ${total}. Type to narrow the list.`,
+    alreadyIn: (names: readonly string[]) => `In this data lake as ${names.join(', ')}`,
+    fieldNames: 'Field names',
+    /** The picker's confirm button; with nothing chosen it is the dialog's own name, disabled. */
+    addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${n} cop${n === 1 ? 'y' : 'ies'}`),
+    roomFor: (n: number) => `A data lake holds at most 1000 fields; ${n} more fit.`,
     /** The field table's column headings; the last is for screen readers only. */
     columns: {
       field: 'Field',

@@ -26,6 +26,7 @@ import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
 import { lakeLoadSnippet, unpublishedFields } from '@/lib/lakes'
+import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
 import { FieldTable } from './field-table'
 import { UnpublishedNotice } from './unpublished-notice'
@@ -76,8 +77,10 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   const [comparing, setComparing] = useState(false)
   const [confirmReload, setConfirmReload] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [adding, setAdding] = useState(false)
   const localeId = useId()
   const saveHintId = useId()
+  const fullHintId = useId()
 
   const shown =
     locale !== undefined && project.locales.includes(locale) ? locale : project.defaultLocale
@@ -230,6 +233,16 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         }
       />
 
+      <AddCopiesDialog
+        slug={project.slug}
+        env={env.key}
+        defaultLocale={project.defaultLocale}
+        fields={draft.fields}
+        open={adding}
+        onOpenChange={setAdding}
+        onAdd={draft.add}
+      />
+
       <PageHeader title={name} description={doc.title ?? undefined} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -255,11 +268,27 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
             ))}
           </NativeSelect>
         </div>
-        {/* The picker is the next screen's to add; until then the button says
-            where it will be rather than doing nothing when pressed. */}
-        <Button type="button" variant="outline" size="sm" disabled>
+        {/* `aria-disabled` for Save's reason: a full lake's button is still
+            there to land on, and says why it does nothing. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-disabled={draft.full || undefined}
+          aria-describedby={draft.full ? fullHintId : undefined}
+          title={draft.full ? copy.lakes.tooManyFields : undefined}
+          className="aria-disabled:opacity-70"
+          onClick={() => {
+            if (!draft.full) setAdding(true)
+          }}
+        >
           {copy.lakes.addCopies}
         </Button>
+        {draft.full ? (
+          <span id={fullHintId} className="sr-only">
+            {copy.lakes.tooManyFields}
+          </span>
+        ) : null}
       </div>
 
       {draft.conflict ? (
