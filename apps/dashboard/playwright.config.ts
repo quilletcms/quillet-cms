@@ -58,12 +58,13 @@ export default defineConfig({
       // description of what the API needs to run a suite against.
       command: 'npm run dev -w apps/api',
       cwd: root,
-      //
-      // `PORT` from `e2e/origin.ts`, which the specs read too. It wins over a
-      // `PORT` in the root `.env`: the dev script loads that file with
+      // `PORT` from `e2e/origin.ts`, which the specs read too, and the asset
+      // URLs built on the same origin: `.env.example` sets `ASSET_PUBLIC_URL`
+      // to :3000, and a URL a spec fetches has to name the API it started.
+      // Both win over the root `.env`: the dev script loads that file with
       // `--env-file-if-exists`, and Node never overrides a variable the
       // process was already given.
-      env: { ...readApiEnv(), PORT: API_PORT },
+      env: { ...readApiEnv(), PORT: API_PORT, ASSET_PUBLIC_URL: API_ORIGIN },
       url: `${API_ORIGIN}/readyz`,
       // A dev server somebody already has open is the one they are watching the
       // logs of. Reused rather than fought with — see the README's warning
