@@ -1,4 +1,4 @@
-import { nameKeys } from '@/api/errors'
+import { nameKeys } from './name-keys'
 
 /**
  * Strings that appear in more than one place.

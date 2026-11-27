@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
-import { nameKeys } from '@/api/errors'
+import { nameKeys } from '@/lib/name-keys'
 import type { CompareItem } from '../msw/fixtures'
 
 const ALL = '/p/acme/promote?from=staging'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { nameKeys } from '@/api/errors'
+import { nameKeys } from '@/lib/name-keys'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FieldLayout } from '@/components/form/field'
 import { Input } from '@/components/ui/input'
