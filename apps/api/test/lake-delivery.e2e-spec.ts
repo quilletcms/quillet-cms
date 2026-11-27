@@ -10,6 +10,7 @@ import {
   DocumentVersion,
   type DocumentVersionDocument,
 } from '../src/documents/schemas/document-version.schema'
+import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   assets,
   basicAuth,
@@ -19,11 +20,15 @@ import {
   docs,
   registerAndLogin,
   seedDocument,
-  sync,
   type DeliveryClient,
   type DocumentsClient,
 } from './helpers/factory'
-import { CHECKOUT_ERRORS, seedLakeProject, type LakeFixture } from './helpers/lakes'
+import {
+  CHECKOUT_ERRORS,
+  seedLakeProject,
+  seedPublishedTextCopies,
+  type LakeFixture,
+} from './helpers/lakes'
 import { countQueries } from './helpers/queries'
 import { withTestApp, type TestApp } from './setup'
 
@@ -544,27 +549,15 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
         locales: ['en-US', 'uk-UA'],
       })
       const api = docs(app, cookie, project.slug, 'prod')
-      const keys = Array.from({ length: 1000 }, (_, i) => `bulk/k${i}`)
-      // Pushed rather than saved one by one: the bulk route takes 500 at a
-      // time, and publish 200.
-      const pushing = sync(app, cookie, project.slug, 'prod')
-      for (let start = 0; start < keys.length; start += 500) {
-        await pushing
-          .bulk({
-            documents: keys.slice(start, start + 500).map((key, i) => ({
-              key,
-              locale: 'en-US',
-              type: 'text',
-              content: `Copy ${start + i}`,
-            })),
-          })
-          .expect(200)
-      }
-      for (let start = 0; start < keys.length; start += 200) {
-        await api
-          .publish(keys.slice(start, start + 200).map((key) => ({ key, locale: 'en-US' })))
-          .expect(200)
-      }
+      const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
+      // Written straight into Mongo, cloned from one the API saved and
+      // published: pushing and publishing a thousand took minutes, and what
+      // this proves is about reading them, not writing them.
+      await seedPublishedTextCopies(
+        app,
+        { projectId: project.id, envId, api },
+        Array.from({ length: 1000 }, (_, i) => [`bulk/k${i}`, `Copy ${i}`] as const),
+      )
       const lakeOf = (count: number) =>
         Object.fromEntries(
           Array.from({ length: count }, (_, i) => [`f${i}`, { $ref: `bulk/k${i}` }]),
@@ -601,6 +594,9 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
 
       const res = await big.lake('big', { locale: 'uk-UA' }).expect(200)
       expect(Object.keys(res.body.fields)).toHaveLength(1000)
+      expect(res.body.fields.f0).toBe('Copy 0')
+      expect(res.body.fields.f1).toBe('Copy 1')
+      expect(res.body.fields.f500).toBe('Copy 500')
       expect(res.body.fields.f999).toBe('Copy 999')
       expect(res.body._meta.fields.f999).toMatchObject({ key: 'bulk/k999', fallbacks: ['*'] })
 
@@ -608,6 +604,6 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
         .put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1001) })
         .expect(422)
       expect(refused.body.fields).toEqual({ content: 'A data lake holds at most 1000 fields.' })
-    }, 180_000)
+    }, 60_000)
   })
 })

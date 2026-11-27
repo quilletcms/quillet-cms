@@ -1,4 +1,12 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
+import { contentHash } from '../../src/documents/content-hash'
+import { Document, type DocumentDocument } from '../../src/documents/schemas/document.schema'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../../src/documents/schemas/document-version.schema'
 import { EnvironmentsService } from '../../src/environments/environments.service'
 import {
   basicAuth,
@@ -85,4 +93,76 @@ export async function seedLakeProject(
   })
   const d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
   return { slug: project.slug, projectId: project.id, envId, api, d }
+}
+
+/**
+ * Many published text copies in one locale, for a suite that needs a thousand
+ * of them and has no interest in how they got there.
+ *
+ * The first goes through the API — saved and published — and every other is a
+ * clone of its two rows with the key, the body, the hash and the ids changed,
+ * written by one `insertMany` per collection. Cloning a row the write path
+ * produced, rather than spelling the fields out, is what keeps the rest
+ * indistinguishable from it to the resolver: whatever a publish sets (`refs`,
+ * `publishedRefs`, the timestamps, fields added after this was written) is
+ * carried over as it is. Pushing and publishing them instead costs minutes.
+ *
+ * Nothing is emitted for the cloned rows, so they are in no search index and
+ * no cache was told about them — fine for a fixture read fresh, wrong for a
+ * suite about invalidation.
+ */
+export async function seedPublishedTextCopies(
+  app: INestApplication,
+  fx: Pick<LakeFixture, 'projectId' | 'envId' | 'api'>,
+  copies: readonly (readonly [key: string, content: string])[],
+  locale = 'en-US',
+): Promise<void> {
+  const [first, ...rest] = copies
+  if (!first) return
+  await fx.api.put(first[0], locale, { type: 'text', content: first[1] }).expect(200)
+  await fx.api.publish([{ key: first[0], locale }]).expect(200)
+  if (rest.length === 0) return
+
+  const documents = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+  const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+  const row = await documents
+    .findOne({
+      projectId: new Types.ObjectId(fx.projectId),
+      envId: new Types.ObjectId(fx.envId),
+      key: first[0],
+      locale,
+      deletedAt: null,
+    })
+    .orFail()
+    .lean()
+  const version = await versions.findById(row.publishedVersionId).orFail().lean()
+  // Every field is carried over as it is except these, so a template with a
+  // preview or title derived otherwise, or a draft ahead of what is
+  // published, would seed rows the API could not have written.
+  if (
+    (row.preview !== null && row.preview !== first[1]) ||
+    (row.title !== null && row.title !== first[1]) ||
+    String(row.currentVersionId) !== String(version._id)
+  ) {
+    throw new Error(`${first[0]} is not a template seedPublishedTextCopies can clone`)
+  }
+
+  const rows = rest.map(([key, content]) => {
+    const documentId = new Types.ObjectId()
+    const head = new Types.ObjectId()
+    return {
+      row: {
+        ...row,
+        _id: documentId,
+        key,
+        preview: row.preview === null ? null : content,
+        title: row.title === null ? null : content,
+        currentVersionId: head,
+        publishedVersionId: head,
+      },
+      version: { ...version, _id: head, documentId, content, contentHash: contentHash(content) },
+    }
+  })
+  await versions.insertMany(rows.map((entry) => entry.version))
+  await documents.insertMany(rows.map((entry) => entry.row))
 }
