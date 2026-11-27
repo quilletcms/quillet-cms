@@ -71,6 +71,12 @@ describe('a data lake’s title', () => {
     expect(state.documents.get(LAKE_ID)?.contentHash).toBe(loaded)
     expect(await screen.findByText('Payment errors')).toBeInTheDocument()
     expect(screen.queryByText('Checkout errors')).toBeNull()
+    // The rows as they were: a title is no reason to reseed them.
+    expect(
+      within(await table())
+        .getAllByRole('textbox')
+        .map((box) => (box as HTMLInputElement).value),
+    ).toEqual(['done', 'cardDeclined', 'expired', 'retry'])
     // Focus back on the menu it came from, not on `<body>`.
     expect(screen.getByRole('button', { name: copy.lakes.lakeActions })).toHaveFocus()
 

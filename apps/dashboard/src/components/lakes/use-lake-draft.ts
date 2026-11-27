@@ -87,9 +87,11 @@ function pairs(entries: readonly LakeEntry[]): string {
  * The lake page's `useDocumentDraft`: the same conflict contract (a save is
  * conditioned on the head this page last agreed with the API, a 409 is a
  * banner with two ways out, and `resolved` adopts what the comparison saved),
- * over rows instead of text. The rows are seeded once, on the way in — the
- * page is keyed by environment and name, so another lake or another
- * environment is a new draft rather than this one reseeded underneath an edit.
+ * over rows instead of text. The rows are seeded on the way in — the page is
+ * keyed by environment and name, so another lake or another environment is a
+ * new draft rather than this one reseeded underneath an edit — and again when
+ * the document arrives at a head this draft does not hold while there is
+ * nothing on it to lose (see `seen`).
  *
  * `dirty` is a comparison with what was last agreed, not a flag, so renaming a
  * field and renaming it back leaves nothing to save.
@@ -108,6 +110,12 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   // What the API refused particular rows for, by row id, until the draft
   // changes: the server judged bytes that no longer exist once anything moves.
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(NONE)
+  // The head the document last arrived with, so a newer one is noticed once,
+  // as it lands. Watched as a change of the prop rather than compared with
+  // `head` on every render: `head` runs ahead of the prop after this page's
+  // own save, until the refetch catches up, and a rule that compared the two
+  // would reseed the rows from the version the save had just replaced.
+  const [seen, setSeen] = useState(doc.contentHash)
 
   function edit(change: (current: DraftField[]) => DraftField[]) {
     setFields(change)
@@ -146,6 +154,23 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   const serialized = useMemo(() => print(fields), [fields])
   const baseline = useMemo(() => print(agreed), [agreed])
   const dirty = useMemo(() => pairs(fields) !== pairs(agreed), [fields, agreed])
+
+  /**
+   * A newer version, followed — the Reload path's reseed, unasked — when the
+   * page has nothing it could lose: no edit, no conflict standing, no save in
+   * flight. A page mounted from a stale cache, or one whose document was read
+   * again after somebody else saved, would otherwise go on drawing the old
+   * rows beside a status pill and a fields read that are already the new
+   * ones. Over an unsaved edit it never reseeds: that stays the 409 a Save
+   * answers, with Compare and resolve or Reload. Set while rendering rather
+   * than in an effect, so the old rows are never drawn for a frame.
+   */
+  if (doc.contentHash !== seen) {
+    setSeen(doc.contentHash)
+    if (!dirty && !conflict && !put.isPending && doc.contentHash !== head) {
+      reseed(doc.content, doc.contentHash)
+    }
+  }
 
   async function save() {
     if (problems.size > 0) return

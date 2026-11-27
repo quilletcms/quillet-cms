@@ -1,11 +1,11 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import type { LakeField } from '@/api/hooks/lakes'
 import { FieldTable } from '@/components/lakes/field-table'
 import { copy } from '@/lib/copy'
-import { fx } from '../msw/fixtures'
+import { fx, hash } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute, renderWithRouter } from '../render'
@@ -263,6 +263,50 @@ describe('a data lake’s page', () => {
     expect(cell(rowOf('common/done'), 'Value')).toHaveTextContent('Done')
     expect(within(rowOf('common/added')).getByText(copy.lakes.notSavedYet)).toBeInTheDocument()
     expect(within(rowOf('common/added')).queryByRole('list')).toBeNull()
+  })
+
+  it('follows a newer version while it has no edits, and keeps the edits while it has', async () => {
+    seedLakeWorld()
+    const id = documentId('_lakes/checkout-errors', 'en-US')
+    const { queryClient } = await renderRoute(CHECKOUT)
+    await table()
+
+    /** Somebody else's save, and this page's document read again. */
+    async function theirsLanded(content: Record<string, { $ref: string }>) {
+      const row = state.documents.get(id)!
+      state.documents.set(id, {
+        ...row,
+        version: (row.version ?? 1) + 1,
+        content,
+        contentHash: hash(content),
+      })
+      // Inside `act`, and past the query cache's own notification — a timer
+      // of its own — so the page has drawn the read before anything is asserted.
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['document'] })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    }
+
+    await theirsLanded({ done: { $ref: 'common/done' }, retry: { $ref: 'errors/retry' } })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('textbox', { name: copy.lakes.fieldInput('errors/expired') }),
+      ).toBeNull(),
+    )
+    expect(
+      within(await table())
+        .getAllByRole('textbox')
+        .map((box) => (box as HTMLInputElement).value),
+    ).toEqual(['done', 'retry'])
+    // Followed, not edited: nothing to save, and no field waiting on a save.
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByText(copy.lakes.notSavedYet)).toBeNull()
+
+    await retype('common/done', 'label')
+    await theirsLanded({ done: { $ref: 'common/done' } })
+    expect(input('common/done')).toHaveValue('label')
+    expect(input('errors/retry')).toHaveValue('retry')
   })
 
   it('removes a field from the draft only', async () => {
