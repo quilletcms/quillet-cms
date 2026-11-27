@@ -29,6 +29,14 @@ import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { contentHash } from '../documents/content-hash'
 import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
+import { isLakeKey, lakeNameOf } from '../documents/lake-key'
+import {
+  BAD_LAKE_KEY,
+  LAKE_DEFAULT_LOCALE_ONLY,
+  LAKE_HAS_NO_SCHEMA,
+  LAKE_IS_JSON,
+  lakeShapeErrors,
+} from '../documents/lake-rules'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
@@ -194,6 +202,7 @@ export class ImportsService {
 
     const resolved = await this.resolveEnvironments(ctx, envKeys, fields)
     this.checkDocuments(ctx, input, fields)
+    this.checkLakes(ctx, input, fields)
     this.checkAssetIds(input.assets, fields)
     this.checkFolders(input.folders, fields)
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
@@ -347,6 +356,48 @@ export class ImportsService {
       }
     }
     if (missing.size > 0) fields.locales ??= missingLocales([...missing].sort())
+  }
+
+  /**
+   * Every data lake in the archive, held to the rules a write would hold it to
+   * (design §5.2) — in every version, not only the head.
+   *
+   * A commit writes the whole history straight into the collection, past
+   * `prepareWrite`, and a rollback or a version read hands any one of those
+   * bodies back out; a lake that no save would have accepted has to be refused
+   * here or it is restored for good. The same sentences as the write path, filed
+   * under the document and, for a body, the version and the field. A folder's
+   * own `_index` under `_lakes/` is settings, not a lake, and the ordinary rules
+   * for an `_index` already apply to it. A key the grammar refuses was reported
+   * by `checkDocuments` and is not looked at again.
+   */
+  private checkLakes(ctx: ImportContext, input: StageImportInput, fields: FieldErrors): void {
+    for (const [env, archived] of Object.entries(input.documents)) {
+      for (const entry of archived) {
+        const { key, locale, type, schema } = entry.document
+        if (!isLakeKey(key)) continue
+        try {
+          if (parseKey(key).isIndex) continue
+        } catch (err) {
+          if (!(err instanceof InvalidKeyError)) throw err
+          continue
+        }
+        const at = `documents.${env}.${key}.${locale}`
+        if (lakeNameOf(key) === null) fields[`${at}.key`] ??= BAD_LAKE_KEY
+        if (type !== 'json') fields[`${at}.type`] ??= LAKE_IS_JSON
+        if (locale !== ctx.project.defaultLocale)
+          fields[`${at}.locale`] ??= LAKE_DEFAULT_LOCALE_ONLY
+        if (schema !== null) fields[`${at}.schema`] ??= LAKE_HAS_NO_SCHEMA
+        for (const version of entry.versions) {
+          const errors = lakeShapeErrors(bodyOf(version))
+          if (errors === null) continue
+          for (const [path, message] of Object.entries(errors)) {
+            const field = `${at}.versions.${version.number}${path === '' ? '' : `.${path}`}`
+            fields[field] ??= message
+          }
+        }
+      }
+    }
   }
 
   /**

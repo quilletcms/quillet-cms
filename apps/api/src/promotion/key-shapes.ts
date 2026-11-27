@@ -1,5 +1,11 @@
 import { INDEX_KEY, SCHEMAS_SEGMENT } from '../documents/key.util'
 
+/**
+ * Whether a key lives under `_lakes/` — re-exported so the write order reads
+ * every key shape from this one module.
+ */
+export { isLakeKey } from '../documents/lake-key'
+
 /** `_schemas/` — the prefix a schema document's key starts with. */
 export const SCHEMAS_PREFIX = `${SCHEMAS_SEGMENT}/`
 

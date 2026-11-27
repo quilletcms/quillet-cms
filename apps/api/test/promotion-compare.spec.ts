@@ -155,6 +155,24 @@ describe('promotionOrder', () => {
     expect(ordered.slice(3).map((entry) => entry.locale)).toEqual(['en', 'de', 'de'])
   })
 
+  it('writes a data lake after every copy the same promotion carries', () => {
+    const ordered = promotionOrder(
+      [
+        { key: '_lakes/a', locale: 'en-US' },
+        { key: 'common/done', locale: 'en-US' },
+        { key: '_schemas/hero', locale: 'en-US' },
+        { key: 'docs/_index', locale: 'en-US' },
+      ],
+      'en-US',
+    )
+    expect(ordered.map((entry) => entry.key)).toEqual([
+      'docs/_index',
+      '_schemas/hero',
+      'common/done',
+      '_lakes/a',
+    ])
+  })
+
   it('is stable within a locale, so the request order survives', () => {
     // The response is built by request index, but the *writes* happen in this
     // order and a schema landing before a page that names it is the point.
