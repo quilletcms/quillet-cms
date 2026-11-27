@@ -1,5 +1,5 @@
 import { encodeKey } from '@/api/encode'
-import { INDEX_SEGMENT, SCHEMAS_SEGMENT, SINGLETONS_SEGMENT } from './key'
+import { INDEX_SEGMENT, LAKES_SEGMENT, SCHEMAS_SEGMENT, SINGLETONS_SEGMENT } from './key'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -91,9 +91,17 @@ export function buildTree(
  * `startsWith` rather than equality, because `_schemas/a/b` is a key the
  * grammar accepts: the folder `_schemas/a/` is as reserved as its root, and a
  * predicate that said otherwise would offer it.
+ *
+ * `_lakes/` is the third (data lakes spec §5.3): a lake is structure with a
+ * screen of its own, so it is neither counted as content nor a folder a new
+ * instance could be created into.
  */
 export function isReservedFolder(prefix: string): boolean {
-  return prefix.startsWith(`${SCHEMAS_SEGMENT}/`) || prefix.startsWith(`${SINGLETONS_SEGMENT}/`)
+  return (
+    prefix.startsWith(`${SCHEMAS_SEGMENT}/`) ||
+    prefix.startsWith(`${SINGLETONS_SEGMENT}/`) ||
+    prefix.startsWith(`${LAKES_SEGMENT}/`)
+  )
 }
 
 /** The last segment of a key: what the document is called inside its folder. */

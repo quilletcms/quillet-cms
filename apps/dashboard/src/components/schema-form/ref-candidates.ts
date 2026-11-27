@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useAllDocuments } from '@/api/hooks/documents'
-import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { isIndexKey, isLakeKey, isSchemaKey } from '@/lib/key'
 
 /** What `x-quillet.ref` says when any document at all will do. */
 export const ANY = '*'
@@ -54,6 +54,8 @@ export function useRefCandidates({ slug, env, defaultLocale, documentKey, target
       // Neither holds content a reference could resolve: an `_index` is a
       // folder's settings and a `_schemas/…` body is a rule.
       if (isIndexKey(item.key) || isSchemaKey(item.key)) continue
+      // Nor a lake: its body is structure, not content (data lakes spec §5.3).
+      if (isLakeKey(item.key)) continue
       if (target !== ANY && item.effectiveSchema !== target) continue
       // A body that pointed at itself would be inlined into itself until
       // delivery ran out of depth — the API cuts the cycle and does not refuse

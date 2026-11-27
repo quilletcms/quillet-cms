@@ -8,6 +8,7 @@ import {
   type ContentRow,
 } from '@/components/content/content-rows'
 import { fx } from '../msw/fixtures'
+import { seedLakeWorld, state } from '../msw/state'
 
 const EN = fx.documentView({
   key: 'landing/hero',
@@ -47,6 +48,17 @@ describe('contentRows', () => {
     expect(row?.publishedVersion).toBe(2)
     expect(row?.updatedAt).toBe('2026-09-10T00:00:00.000Z')
     expect(row?.locales).toEqual(['de-DE', 'en-US'])
+  })
+
+  it('leaves lakes out: a lake is structure, not content (spec §5.3)', () => {
+    seedLakeWorld()
+    const items = [...state.documents.values()]
+    expect(items.some((item) => item.key === '_lakes/checkout-errors')).toBe(true)
+
+    const rows = contentRows(items, 'en-US', NO_PAGES, LOCALES)
+    expect(rows.filter((row) => row.key.startsWith('_lakes/'))).toEqual([])
+    // The copies the lakes point at are content like any other.
+    expect(rows.map((row) => row.key)).toContain('errors/card-declined')
   })
 
   it('falls back to whichever locale exists when the default does not', () => {

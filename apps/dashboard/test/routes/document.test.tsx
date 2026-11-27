@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { fx, hash } from '../msw/fixtures'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 import { rememberIndexAddress } from '@/lib/index-address'
 import { expectBarVersion } from './status-pill'
@@ -81,6 +81,17 @@ describe('the document editor', () => {
     await expectBarVersion('Version 1')
     // Nothing has changed yet, so there is nothing to save.
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('opens a lake key on its own page rather than in the editor', async () => {
+    seedLakeWorld()
+    const { router } = await renderRoute('/p/acme/content/_lakes/checkout-errors?env=staging')
+
+    // Before anything is drawn: `renderRoute` settles the redirect first, so
+    // the editor never mounts on a body that is a lake's structure.
+    expect(router.state.location.pathname).toBe('/p/acme/lakes/checkout-errors')
+    expect(router.state.location.search).toEqual({ env: 'staging' })
+    expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
   })
 
   it('refuses to save text that is not JSON, and says where it stopped being JSON', async () => {

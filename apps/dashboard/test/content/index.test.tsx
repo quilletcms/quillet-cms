@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute } from '../render'
 import { routeTree } from '@/routeTree.gen'
 
@@ -278,6 +278,36 @@ describe('the content index', () => {
     // Five documents of three kinds and four components in the seed, counted
     // as the table counts them: one per key, whatever its locales.
     expect(screen.getByText('Everything in Main: 5 documents, 4 components.')).toBeInTheDocument()
+  })
+
+  it('neither lists nor counts lakes', async () => {
+    seedLakeWorld()
+    // `view=all` names no view, so the address reads as All content.
+    await renderRoute(`${path}?view=all`)
+    await screen.findByRole('table', { name: 'Content' })
+    await waitFor(() => expect(rowFor('errors/card-declined')).toBeInTheDocument())
+
+    expect(
+      within(table())
+        .queryAllByRole('row')
+        .filter((row) => row.textContent?.includes('_lakes/')),
+    ).toEqual([])
+    // Counted off the state the double serves, one per key: content is every
+    // listed key outside the reserved folders, and the three lakes are not
+    // among it. A folder's `_index` is never listed, so it is never counted.
+    const keys = new Set(
+      [...state.documents.values()]
+        .map((item) => item.key)
+        .filter((key) => key.split('/').at(-1) !== '_index'),
+    )
+    const reserved = ['_schemas/', '_singletons/', '_lakes/']
+    const documents = [...keys].filter((key) => !reserved.some((root) => key.startsWith(root)))
+    const components = [...keys].filter((key) => key.startsWith('_schemas/'))
+    expect(
+      screen.getByText(
+        `Everything in Main: ${documents.length} documents, ${components.length} components.`,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('offers New on the index, since the index is the root now', async () => {
