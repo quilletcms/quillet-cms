@@ -5,6 +5,7 @@ import type { Request, Response } from 'express'
 import ts from 'typescript'
 import { FieldValidationException } from '../src/common/errors/field-error'
 import { apiDirectory } from '../src/openapi/workspace'
+import type { LakesService } from '../src/documents/lakes.service'
 import type { SchemasService } from '../src/schemas/schemas.service'
 import { COULD_NOT_GENERATE, TypesController } from '../src/schemas/types.controller'
 import { generateTypes, TypeGenerationError } from '../src/schemas/types.generator'
@@ -104,7 +105,48 @@ describe('the type generator', () => {
   it('writes a usable module for an environment with no schemas at all', async () => {
     const output = await generateTypes([], ORIGIN)
 
-    expect(output).toBe(`${HEADER}\n\n${REF}\n\nexport interface Schemas {}\n`)
+    expect(output).toBe(
+      `${HEADER}\n\n${REF}\n\nexport interface Schemas {}\n\nexport interface Lakes {}\n`,
+    )
+  })
+
+  it('types each field of a lake by its copy', async () => {
+    const output = await generateTypes([{ name: 'hero', content: HERO }], ORIGIN, [
+      {
+        name: 'checkout-errors',
+        fields: [
+          { name: 'done', type: 'text', schema: null },
+          { name: 'hero', type: 'json', schema: 'hero' },
+          { name: 'raw', type: 'json', schema: 'banner' },
+          { name: 'expired', type: null, schema: null },
+        ],
+      },
+    ])
+
+    expect(output).toContain(
+      'export interface Schemas {\n  hero: Hero\n}\n\n' +
+        'export interface Lakes {\n' +
+        "  'checkout-errors': {\n" +
+        '    done: string | null\n' +
+        "    hero: Schemas['hero'] | null\n" +
+        '    raw: unknown | null\n' +
+        '    expired: null\n' +
+        '  }\n' +
+        '}\n',
+    )
+  })
+
+  it('names the lakes map Lakes2 beside a component of its own called lakes', async () => {
+    const output = await generateTypes([{ name: 'lakes', content: CTA }], ORIGIN, [
+      { name: 'menu', fields: [{ name: 'label', type: 'md', schema: null }] },
+    ])
+
+    expect(output).toContain('export interface Lakes {\n  _component?:')
+    expect(output).toContain('export interface Schemas {\n  lakes: Lakes\n}')
+    expect(output).toContain(
+      'export interface Lakes2 {\n  menu: {\n    label: string | null\n  }\n}',
+    )
+    expect(await complaintsAbout(output)).toEqual([])
   })
 
   it('emits one interface per schema, in name order, and a map of all of them', async () => {
@@ -365,6 +407,19 @@ describe('the type generator', () => {
         { name: 'page', content: PAGE },
       ],
       ORIGIN,
+      [
+        { name: 'empty', fields: [] },
+        {
+          name: 'checkout-errors',
+          fields: [
+            { name: 'done', type: 'text', schema: null },
+            { name: 'hero', type: 'json', schema: 'hero' },
+            { name: 'faq', type: 'json', schema: 'faq-item' },
+            { name: 'raw', type: 'json', schema: null },
+            { name: 'expired', type: null, schema: null },
+          ],
+        },
+      ],
     )
 
     expect(await complaintsAbout(output)).toEqual([])
@@ -644,6 +699,11 @@ describe('the types route', () => {
     } as unknown as SchemasService
   }
 
+  /** A `LakesService` for an environment that holds no lake. */
+  const NO_LAKES = {
+    typeInputs: async () => ({ lakes: [], fingerprint: '' }),
+  } as unknown as LakesService
+
   /** What the guards would have left on the request. */
   const req = {
     headers: {},
@@ -655,7 +715,7 @@ describe('the types route', () => {
   const res = { setHeader: () => undefined, status: () => undefined } as unknown as Response
 
   it('reports a schema the generator will not take on the schema itself', async () => {
-    const controller = new TypesController(holding('broken', BROKEN))
+    const controller = new TypesController(holding('broken', BROKEN), NO_LAKES)
 
     const failure = await controller.types(req, res, {}).catch((err: unknown) => err)
 
@@ -671,7 +731,7 @@ describe('the types route', () => {
   })
 
   it('refuses a draft parameter that is not the flag', async () => {
-    const controller = new TypesController(holding('cta', CTA))
+    const controller = new TypesController(holding('cta', CTA), NO_LAKES)
 
     const failure = await controller.types(req, res, { draft: 'yes' }).catch((e: unknown) => e)
 

@@ -1,4 +1,5 @@
 import { compile } from 'json-schema-to-typescript'
+import type { DocumentType } from '../documents/folder-settings'
 import { COMPONENT_KEY, withComponent } from './composition'
 import { referenceNameOf } from './references'
 import { SCHEMA_NAME_PATTERN, typeNameOf } from './schema-key'
@@ -7,6 +8,16 @@ import { forEachSchemaNode } from './schema-walk'
 
 /** One schema of an environment, as the generator wants it. */
 export type SchemaBody = { name: string; content: Record<string, unknown> }
+
+/**
+ * One data lake of an environment, as the generator wants it: its fields in
+ * body order, each with the type of the copy it points at (`null` when no live
+ * row holds that key) and the component in force for that copy.
+ */
+export type LakeTypeInput = {
+  name: string
+  fields: { name: string; type: DocumentType | null; schema: string | null }[]
+}
 
 /** Which project and environment a generated file says it came from. */
 export type TypesOrigin = { project: string; env: string }
@@ -34,6 +45,16 @@ export class TypeGenerationError extends Error {
  * declaration the generator emits that this file replaces by hand.
  */
 const ROOT = 'Schemas'
+
+/**
+ * The interface every data lake is gathered into, after `Schemas`.
+ *
+ * A reserved schema name, but not one every environment could have reserved:
+ * a `lakes` component saved before the rule keeps its type name, and the map
+ * takes the next one free instead — the same numbering the generator gives
+ * any other name that is already claimed.
+ */
+const LAKES = 'Lakes'
 
 /** The reference type every `x-quillet.ref` property is written in terms of. */
 const REF = 'export type Ref<T> = { $ref: string } | T'
@@ -158,6 +179,7 @@ type CompilerSchema = Parameters<typeof compile>[0]
 export async function generateTypes(
   schemas: readonly SchemaBody[],
   origin: TypesOrigin,
+  lakes: readonly LakeTypeInput[] = [],
 ): Promise<string> {
   // UTF-16 code units, like everything else that has to be reproducible here:
   // `localeCompare` orders differently on differently configured machines, and
@@ -177,6 +199,7 @@ export async function generateTypes(
     ...(declared.has('Asset') ? [RESOLVED_ASSET, ASSET] : []),
     await interfaces(sorted, names),
     rootInterface(sorted),
+    lakesInterface(lakes, sorted, names),
   ]
   return `${sections.filter((section) => section !== '').join('\n\n')}\n`
 }
@@ -270,6 +293,7 @@ function wrap(schemas: SchemaBody[], names: ReadonlySet<string>): Record<string,
   // with no link field would be a name the next saved schema collides with.
   const taken = new Set<string>([
     ROOT,
+    LAKES,
     'Ref',
     'Link',
     'Asset',
@@ -492,6 +516,44 @@ function rootInterface(schemas: SchemaBody[]): string {
   if (schemas.length === 0) return `export interface ${ROOT} {}`
   const entries = schemas.map(({ name }) => `  ${propertyName(name)}: ${typeNameOf(name)}`)
   return `export interface ${ROOT} {\n${entries.join('\n')}\n}`
+}
+
+/**
+ * The map of every data lake: one property per lake, in name order, each an
+ * object of its fields in body order.
+ *
+ * Every field is nullable whatever its copy holds today, because a copy can be
+ * unpublished at any time and delivery answers a field it cannot fill with
+ * `null` rather than leaving it out. A json copy is the component bound to it
+ * where this file declares that component, and `unknown` everywhere else — an
+ * unbound copy is anything at all, and a name this file does not hold is a
+ * type a consumer could not import.
+ */
+function lakesInterface(
+  lakes: readonly LakeTypeInput[],
+  schemas: readonly SchemaBody[],
+  names: ReadonlySet<string>,
+): string {
+  // Measured against the schemas' own type names, so a `lakes` component held
+  // over from before the name was reserved keeps `Lakes` and this is `Lakes2`.
+  const name = unique(LAKES, new Set(schemas.map((schema) => typeNameOf(schema.name))))
+  if (lakes.length === 0) return `export interface ${name} {}`
+
+  const sorted = [...lakes].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const entries = sorted.map((lake) => {
+    if (lake.fields.length === 0) return `  ${propertyName(lake.name)}: {}`
+    const fields = lake.fields.map((field) => `    ${field.name}: ${fieldType(field, names)}`)
+    return `  ${propertyName(lake.name)}: {\n${fields.join('\n')}\n  }`
+  })
+  return `export interface ${name} {\n${entries.join('\n')}\n}`
+}
+
+/** What one field of a lake is typed as, from the copy it points at. */
+function fieldType(field: LakeTypeInput['fields'][number], names: ReadonlySet<string>): string {
+  if (field.type === null) return 'null'
+  if (field.type !== 'json') return 'string | null'
+  if (field.schema !== null && names.has(field.schema)) return `${ROOT}['${field.schema}'] | null`
+  return 'unknown | null'
 }
 
 /** `hero`, but `'faq-item'` — a schema name is not always an identifier. */

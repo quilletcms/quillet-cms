@@ -50,3 +50,5 @@ export interface Schemas {
   hero: Hero
   page: Page
 }
+
+export interface Lakes {}

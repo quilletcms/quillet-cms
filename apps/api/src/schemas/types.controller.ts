@@ -7,6 +7,7 @@ import { FieldValidationException, zodToFields } from '../common/errors/field-er
 import { ifNoneMatches } from '../common/http/if-none-match'
 import { contextOf, type ContentContext } from '../documents/context'
 import { EnvironmentParamGuard } from '../documents/environment-param'
+import { LakesService } from '../documents/lakes.service'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
@@ -15,7 +16,12 @@ import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { cannotGenerateType } from './schema-key'
 import type { SchemaMode } from './schemas.service'
 import { SchemasService } from './schemas.service'
-import { generateTypes, TypeGenerationError, type SchemaBody } from './types.generator'
+import {
+  generateTypes,
+  TypeGenerationError,
+  type LakeTypeInput,
+  type SchemaBody,
+} from './types.generator'
 
 /** The heading on a 422 from this route. */
 export const COULD_NOT_GENERATE = 'Could not generate the types.'
@@ -40,7 +46,7 @@ const TEXT_UTF8 = `${TEXT}; charset=utf-8`
  */
 const TYPES_CACHE_HEADERS = {
   ETag: {
-    description: 'Weak, and over the schema versions the file was generated from.',
+    description: 'Weak, and over the schema and lake versions the file was generated from.',
     schema: { type: 'string' as const },
   },
   'Cache-Control': {
@@ -63,11 +69,10 @@ const typesQuerySchema = z.object({
 /**
  * The types an environment's schemas generate, as one TypeScript module.
  *
- * Declared by `SchemasModule` rather than by `DocumentsModule`, unlike
- * `SchemasController`: everything this route needs is `SchemasService`, which
- * lives here, so declaring it here is the arrangement that needs no
- * `forwardRef` — the module only has to reach the three guards' providers, and
- * those modules know nothing about content.
+ * Declared by `DocumentsModule`, like `SchemasController`: the `Lakes` map is
+ * read through `LakesService`, which lives there, and `SchemasModule` cannot
+ * import `DocumentsModule` back — that import already runs the other way, and
+ * the reverse would be a cycle only `forwardRef` resolves.
  *
  * `viewer` and `content:read`, like the rest of the management API: a schema is
  * content, the generated file says nothing a reader of the schemas could not
@@ -78,7 +83,10 @@ const typesQuerySchema = z.object({
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
 @ApiResource('schemas')
 export class TypesController {
-  constructor(private readonly schemas: SchemasService) {}
+  constructor(
+    private readonly schemas: SchemasService,
+    private readonly lakes: LakesService,
+  ) {}
 
   @Get('types')
   @RequireRole('viewer')
@@ -104,7 +112,10 @@ export class TypesController {
       '`maxItems` are annotations and rules this file ignores — a consumer that wants ' +
       'the defaults applied reads `quillet/schemas/*.json`, which is the one place they ' +
       'live. A singleton has no type of its own: the site reads `_singletons/settings` ' +
-      'as `Settings`. Published versions by default — what a build ' +
+      'as `Settings`. A `Lakes` map follows `Schemas`: one property per data lake, an ' +
+      'object of its fields, each `string | null` for a text or md copy, the bound ' +
+      "`Schemas['<name>'] | null` for a json copy, `unknown | null` otherwise, and `null` " +
+      'for a copy that does not exist. Published versions by default — what a build ' +
       'against delivery should be typed by — and the drafts with `draft=1`. The `ETag` ' +
       'is taken from the versions the file was generated from, so a client that already ' +
       'has the file spends a 304 to find out nothing has changed. Never stored: the ' +
@@ -148,7 +159,7 @@ export class TypesController {
     const ctx = contextOf(req)
 
     res.setHeader('Cache-Control', 'no-store')
-    const { schemas, etag } = await this.read(ctx, mode)
+    const { schemas, lakes, etag } = await this.read(ctx, mode)
 
     const header = req.headers['if-none-match']
     if (ifNoneMatches(typeof header === 'string' ? header : undefined, etag)) {
@@ -157,10 +168,11 @@ export class TypesController {
       return undefined
     }
 
-    const output = await generateTypes(schemas, {
-      project: ctx.project.slug,
-      env: ctx.environment.key,
-    }).catch((err: unknown) => {
+    const output = await generateTypes(
+      schemas,
+      { project: ctx.project.slug, env: ctx.environment.key },
+      lakes,
+    ).catch((err: unknown) => {
       // §7's rule, on the one surface that generates rather than validates: a
       // schema the tool will not take is the schema author's problem, reported
       // on the schema, rather than a 500 for whoever asked for the file.
@@ -179,7 +191,8 @@ export class TypesController {
   }
 
   /**
-   * Every schema of the environment in the mode asked for, and the tag for it.
+   * Every schema and lake of the environment in the mode asked for, and the
+   * tag for them.
    *
    * The tag is over `(name, versionId)` rather than over the file, so it is
    * settled before the generator runs and a conditional request costs a couple
@@ -194,7 +207,7 @@ export class TypesController {
   private async read(
     ctx: ContentContext,
     mode: SchemaMode,
-  ): Promise<{ schemas: SchemaBody[]; etag: string }> {
+  ): Promise<{ schemas: SchemaBody[]; lakes: LakeTypeInput[]; etag: string }> {
     // Sorted here as well as in the generator: this is the order the hash is
     // taken in, and a set iterates in insertion order — which is the order
     // Mongo happened to answer in.
@@ -211,6 +224,11 @@ export class TypesController {
       schemas.push({ name, content: stored.content })
     }
 
-    return { schemas, etag: `W/"${fingerprint.digest('hex')}"` }
+    // After the schemas, and a fingerprint of its own: a lake's field type
+    // follows its copy, which no schema version records.
+    const lakes = await this.lakes.typeInputs(ctx, mode)
+    fingerprint.update(lakes.fingerprint)
+
+    return { schemas, lakes: lakes.lakes, etag: `W/"${fingerprint.digest('hex')}"` }
   }
 }

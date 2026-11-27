@@ -1,12 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-import type { Types } from 'mongoose'
+import { InjectModel } from '@nestjs/mongoose'
+import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import { excerptOf } from '../schemas/preview'
+import type { SchemaMode } from '../schemas/schemas.service'
+import type { LakeTypeInput } from '../schemas/types.generator'
 import type { ContentContext } from './context'
 import type { DocumentType } from './folder-settings'
 import { NO_SUCH_DOCUMENT } from './inputs'
-import { isValidLakeName, lakeKeyOf } from './lake-key'
+import { ABOVE_EVERY_KEY } from './key.util'
+import { LAKES_PREFIX, isValidLakeName, lakeKeyOf, lakeNameOf } from './lake-key'
 import { BAD_LAKE_NAME, readLakeFields } from './lake-rules'
+import { Document, type DocumentDocument } from './schemas/document.schema'
 import { TranslationsService, type TranslationRow, type Versions } from './translations.service'
 import type { LakeFieldLocale, LakeFieldsView, LakeFieldView } from './views'
 
@@ -27,7 +32,100 @@ export const COULD_NOT_READ_LAKE = 'Could not read the data lake.'
  */
 @Injectable()
 export class LakesService {
-  constructor(private readonly translations: TranslationsService) {}
+  constructor(
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    private readonly translations: TranslationsService,
+  ) {}
+
+  /**
+   * Every lake of the environment as the type generator wants it (§7), and the
+   * string the types file's `ETag` takes from them.
+   *
+   * `published` is what delivery serves: the lakes with a published version,
+   * from that version. `current` is every live lake's head, for `draft=1`. A
+   * field's copy is read on its draft side either way — the type of a key, and
+   * the component bound to it, are facts about the key rather than about one
+   * version of it — and a field whose key no live row holds is typed `null`.
+   *
+   * The fingerprint names every input the file is generated from, in the order
+   * it is generated in, so a lake published again and a copy that comes into
+   * being, changes type or changes binding each move the tag. A fixed handful
+   * of queries whatever the lake and field count, through the batched readers
+   * the fields route uses.
+   */
+  async typeInputs(
+    ctx: ContentContext,
+    mode: SchemaMode,
+  ): Promise<{ lakes: LakeTypeInput[]; fingerprint: string }> {
+    const defaultLocale = ctx.project.defaultLocale
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        // A lake lives in the default locale only; a row anywhere else was
+        // written past the rules and is not the lake.
+        locale: defaultLocale,
+        deletedAt: null,
+        key: { $gte: LAKES_PREFIX, $lt: LAKES_PREFIX + ABOVE_EVERY_KEY },
+      })
+      .select({ key: 1, locale: 1, type: 1, currentVersionId: 1, publishedVersionId: 1 })
+      .lean<TranslationRow[]>()
+      .exec()
+
+    // UTF-16 order, the generator's own, so the fingerprint is taken in the
+    // order the file is written in.
+    const lakeRows = rows.flatMap((row) => {
+      const name = lakeNameOf(row.key)
+      const versionId = mode === 'published' ? row.publishedVersionId : row.currentVersionId
+      return name !== null && versionId ? [{ row, name, versionId }] : []
+    })
+    lakeRows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+
+    const lakeVersions = await this.translations.versionsFor(lakeRows.map(({ row }) => row))
+    const bodies = lakeRows.map(({ name, versionId }) => ({
+      name,
+      versionId,
+      // Tolerant of what is stored, as every reader of a lake is.
+      entries: readLakeFields(lakeVersions.contentOf(versionId)),
+    }))
+
+    const keys = [
+      ...new Set(
+        bodies.flatMap(({ entries }) =>
+          entries.filter((entry) => entry.usable).map((entry) => entry.key),
+        ),
+      ),
+    ]
+    const copies = await this.translations.rowsFor(ctx, keys)
+    // The locales of a key share a type; the default locale's row is the one
+    // an editor named, so it answers first.
+    const typeOf = new Map<string, DocumentType>()
+    for (const row of copies) {
+      if (row.locale === defaultLocale || !typeOf.has(row.key)) {
+        typeOf.set(row.key, row.type as DocumentType)
+      }
+    }
+    const held = [...typeOf.keys()]
+    const { effectiveSchema } = await this.translations.schemasForKeys(
+      ctx,
+      held,
+      copies,
+      await this.translations.basesFor(ctx, held),
+    )
+
+    let fingerprint = ''
+    const lakes = bodies.map(({ name, versionId, entries }): LakeTypeInput => {
+      fingerprint += `\nlake:${name}:${String(versionId)}`
+      const fields = entries.map(({ name: field, key, usable }) => {
+        const type = usable ? (typeOf.get(key) ?? null) : null
+        const schema = type === null ? null : (effectiveSchema.get(key) ?? null)
+        fingerprint += `\n${field}=${key}:${type ?? '-'}:${schema ?? '-'}`
+        return { name: field, type, schema }
+      })
+      return { name, fields }
+    })
+    return { lakes, fingerprint }
+  }
 
   async fields(ctx: ContentContext, name: string): Promise<LakeFieldsView> {
     if (!isValidLakeName(name)) {

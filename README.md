@@ -512,6 +512,8 @@ curl -s -i "$E/types" -u "$CLI"
 #   hero: Hero
 #   page: Page
 # }
+#
+# export interface Lakes {}
 ```
 
 A reference property is a `Ref<T>`: `{ $ref: string }` before delivery inlines
