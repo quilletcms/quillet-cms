@@ -36,7 +36,7 @@ type EnvironmentView = components['schemas']['EnvironmentView']
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
 
 /**
- * The five sections, as the tabs list them (spec §3.2) — a person who knows
+ * The six sections, as the tabs list them (spec §3.2) — a person who knows
  * where they are going types "med" rather than reaching for the mouse.
  */
 const SECTIONS: {

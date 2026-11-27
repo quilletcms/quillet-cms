@@ -64,8 +64,9 @@ interface SectionTabsProps {
  * Content matches on the prefix and the others do not have to: `/content` is
  * the parent of every open document, so it stays current while one is open —
  * as `/lakes` is of every open lake — and none of `/lakes`, `/media`,
- * `/components` or `/settings` is a prefix of another section. One `aria-current` at a time, which is the whole contract of a
- * navigation (spec §9.4).
+ * `/components` or `/settings` is a prefix of another section. One
+ * `aria-current` at a time, which is the whole contract of a navigation
+ * (spec §9.4).
  */
 export function SectionTabs({ slug, env, start }: SectionTabsProps) {
   const params = { project: slug }

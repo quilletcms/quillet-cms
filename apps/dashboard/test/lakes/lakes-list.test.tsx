@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { copy } from '@/lib/copy'
 import { server } from '../msw/server'
-import { seedLakeWorld } from '../msw/state'
+import { documentId, seedLakeWorld, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const DOCUMENTS = '/api/v1/projects/:project/envs/:env/documents'
@@ -43,6 +43,10 @@ describe('the Data lakes list', () => {
     expect(cell(checkout, 'Status')).toHaveTextContent('Unpublished changes')
     // When, never how many: the list has no field count (design §16).
     expect(cell(checkout, 'Updated').textContent).not.toBe('')
+    const updatedAt = state.documents.get(documentId('_lakes/checkout-errors', 'en-US'))!.updatedAt
+    const time = cell(checkout, 'Updated').querySelector('time')
+    expect(time).not.toBeNull()
+    expect((time as HTMLTimeElement).dateTime).toBe(updatedAt)
 
     const buttons = rowOf(lakes, 'common-buttons')
     expect(cell(buttons, 'Title')).toHaveTextContent('Shared buttons')

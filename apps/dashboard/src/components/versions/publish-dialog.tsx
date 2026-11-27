@@ -199,8 +199,8 @@ function Summary({ impact, fallbacks }: { impact: PublishImpactView; fallbacks: 
  * Inside a live region (the dialog's `body`), because the sentences that
  * introduce these lists came out here with them. "Publishing would be
  * refused:" is the reason the Publish button is unavailable, and a reason only
- * sighted people are given is not a reason. Polite, matching the description's: it is the answer to a
- * question already being waited for.
+ * sighted people are given is not a reason. Polite, matching the
+ * description's: it is the answer to a question already being waited for.
  */
 function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
   const listed = impact.affects.slice(0, MAX_LISTED)
