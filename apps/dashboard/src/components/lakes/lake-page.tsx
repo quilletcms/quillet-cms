@@ -423,6 +423,10 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         onConfirm={() => draft.reload()}
       />
 
+      {/* The editor's: news, not a place — announced by the banner's live
+          region, with focus left wherever the save was asked for. */}
+      {draft.saved ? <Banner tone="success">{copy.lakes.saved}</Banner> : null}
+
       {draft.refusal === null ? null : (
         <Banner
           tone="error"

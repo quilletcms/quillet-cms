@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, bodyErrorMessage, isApiError } from '@/api/errors'
 import { documentQuery, readDocument, usePutDocument } from '@/api/hooks/documents'
@@ -37,6 +37,8 @@ export interface LakeDraft {
   /** Which of the two `refusal` is about, so its banner can say which failed. */
   refusalOf: 'save' | 'reload'
   saving: boolean
+  /** Whether the last save landed, for the "Saved." banner; gone with the next edit. */
+  saved: boolean
   conflict: boolean
   /** The body a save would send, as the conflict comparison prints it. */
   serialized: string
@@ -68,6 +70,9 @@ export const fieldInputId = (id: string) => `${id}-name`
 const FIELD_PATH = /^content\.(.+)$/
 
 const NONE: ReadonlyMap<string, string> = new Map()
+
+/** How long "Saved." stays on screen before it stops being news — the editor's three seconds. */
+const SAVED_FOR = 3000
 
 let rows = 0
 const nextId = () => `field-${++rows}`
@@ -117,6 +122,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   const [conflict, setConflict] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [refusalOf, setRefusalOf] = useState<'save' | 'reload'>('save')
+  const [saved, setSaved] = useState(false)
   // What the API refused particular rows for, by row id, until the draft
   // changes: the server judged bytes that no longer exist once anything moves.
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(NONE)
@@ -130,12 +136,23 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   function edit(change: (current: DraftField[]) => DraftField[]) {
     setFields(change)
     setRefused((current) => (current.size > 0 ? NONE : current))
+    // The confirmation was about the rows as they were saved, not these.
+    setSaved(false)
   }
+
+  // The editor's rule: news for a moment, clutter after it, and no timer left
+  // running against a page that has gone.
+  useEffect(() => {
+    if (!saved) return
+    const timer = setTimeout(() => setSaved(false), SAVED_FOR)
+    return () => clearTimeout(timer)
+  }, [saved])
 
   function reseed(content: unknown, hash: string | null) {
     setFields(seed(content))
     setAgreed(readLakeBody(content))
     setHead(hash)
+    setSaved(false)
     setConflict(false)
     setRefused(NONE)
     setRefusal(null)
@@ -187,6 +204,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     setConflict(false)
     setRefusal(null)
     setRefusalOf('save')
+    setSaved(false)
     const sent = fields
     try {
       const saved = await put.mutateAsync({
@@ -207,6 +225,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
       // was in flight is still unsaved.
       setAgreed(sent.map(({ name, key }) => ({ name, key })))
       setHead(saved.contentHash)
+      setSaved(true)
     } catch (error) {
       if (isApiError(error) && error.code === CONFLICT_CODE) {
         setConflict(true)
@@ -254,6 +273,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   async function saveTitle(title: string | null): Promise<boolean> {
     setConflict(false)
     setRefusal(null)
+    setSaved(false)
     try {
       const saved = await put.mutateAsync({
         key: doc.key,
@@ -268,6 +288,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
         },
       })
       setHead(saved.contentHash)
+      setSaved(true)
       return true
     } catch (error) {
       if (isApiError(error) && error.code === CONFLICT_CODE) {
@@ -306,6 +327,8 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   /** The version the comparison saved, adopted whole: it was built from both sides. */
   function resolved(saved: DocumentView) {
     reseed(saved.content, saved.contentHash)
+    // A save, made by the comparison: said as the editor says it.
+    setSaved(true)
   }
 
   return {
@@ -315,6 +338,7 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     refusal,
     refusalOf,
     saving: put.isPending,
+    saved,
     conflict,
     serialized,
     baseline,

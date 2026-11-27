@@ -530,6 +530,8 @@ export const copy = {
     howToLoad: 'How to load',
     fixNamesFirst: 'Fix the field names first',
     conflictTitle: 'This data lake moved on',
+    /** A save that landed, said the way the document editor says it. */
+    saved: 'Saved.',
     couldNotSave: 'Could not save this data lake',
     couldNotReload: 'Could not reload this data lake',
     conflictBody:

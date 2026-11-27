@@ -98,6 +98,24 @@ describe('saving a data lake', () => {
     expect(input('errors/card-declined')).toHaveValue('declined')
   })
 
+  it('says a save landed, until the next edit', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+
+    await retype('errors/card-declined', 'declined')
+    expect(screen.queryByRole('status')).toBeNull()
+    await userEvent.click(saveButton())
+
+    // Polite, as the editor's is: news, not an interruption.
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent(copy.lakes.saved)
+    expect(input('errors/card-declined')).toHaveValue('declined')
+
+    await userEvent.type(input('errors/card-declined'), 'X')
+    expect(screen.queryByText(copy.lakes.saved)).toBeNull()
+  })
+
   it('puts a 422 about one field under that field', async () => {
     seedLakeWorld()
     server.use(
