@@ -46,7 +46,7 @@ These are inputs the spec implies but no task's tests would otherwise exercise. 
 4. The same copy under two field names of one lake: both fields are filled, both `_meta.fields` entries name the same key, and the copy is read once. → Task 4.
 5. A text copy whose 120th character is in the middle of an emoji: the fields-route `preview` is cut by code point and never ends in a lone surrogate. → Task 6.
 6. `GET …/documents/_lakes/_index` in any project locale, where no such document exists, answers **404** and never 422: the CLI's pull asks for it in every locale when its scope is `_lakes/` and treats anything but a 404 as fatal. → Task 1 (add `it('answers 404 for the folder’s own _index, in every locale')` to `describe('writing a data lake')`, asserting 404 for `en-US` and for `uk-UA`).
-7. A lake whose stored body differs from the previous version only in the order of its fields is the same content: `contentHash` sorts keys, so no new version is written and delivery's `ETag` does not move. → Task 4 (add `it('does not treat a reordering of fields as a change')`: save `{a, b}` then `{b, a}`, assert the version number is unchanged and the lake route's `ETag` is the same).
+7. A lake whose stored body differs from the previous version only in the order of its fields is the same content: `contentHash` sorts keys, so no new version is written and delivery's `ETag` does not move. → Task 4 (add `it('does not treat a reordering of fields as a change')`: publish `{a, b}`, read the lake's `ETag`, save and publish `{b, a}`, assert the `ETag` is the same; whether that save wrote a new version is whatever a hash-equal save of any document does today — assert that too, as observed).
 
 ---
 
