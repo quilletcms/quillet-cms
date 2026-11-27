@@ -471,5 +471,42 @@ export const copy = {
       draft: (locale: string) => `${locale}: draft, not published`,
       missing: (locale: string) => `${locale}: nothing published`,
     },
+    loadingLake: 'Loading the data lake',
+    noSuchLake: (name: string) => `There is no data lake called ${name} in this environment.`,
+    backToList: 'Back to Data lakes',
+    locale: 'Locale',
+    addCopies: 'Add copies',
+    /** The field table's column headings; the last is for screen readers only. */
+    columns: {
+      field: 'Field',
+      copy: 'Copy',
+      value: (locale: string) => `Value (${locale})`,
+      translations: 'Translations',
+      actions: 'Actions',
+    },
+    missingCopy: 'Missing',
+    noSuchCopy: 'This copy does not exist.',
+    notPublished: 'not published',
+    jsonValue: 'JSON — open the copy to see it',
+    /** A field added in the browser: the fields route reads the saved version (§16.14). */
+    notSavedYet: 'Save to see its translations.',
+    inheritedValue: (locale: string) => `inherited from ${locale}`,
+    rowActions: (field: string) => `Actions for ${field}`,
+    openCopy: 'Open copy',
+    removeField: 'Remove field',
+    fieldInput: (key: string) => `Field name for ${key}`,
+    emptyLakeTitle: 'No copies in this data lake yet',
+    emptyLakeDescription:
+      'Add copies and give each a field name, then save and publish. A site then loads them all for one locale in one request.',
+    howToLoad: 'How to load',
+    fixNamesFirst: 'Fix the field names first',
+    conflictTitle: 'This data lake moved on',
+    conflictBody:
+      'Someone saved this data lake after you opened it. Compare and resolve keeps both; Reload keeps theirs.',
+    lakeActions: 'Data lake actions',
+    deleteLake: 'Delete data lake',
+    deleteTitle: 'Delete this data lake?',
+    deleteDescription:
+      'Sites loading it get a 404 from then on. The copies stay as they are, and its history is kept.',
   },
 } as const

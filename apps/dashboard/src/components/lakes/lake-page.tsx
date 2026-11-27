@@ -1,0 +1,326 @@
+import { useCallback, useId, useMemo, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { MoreHorizontal } from 'lucide-react'
+import { isApiError } from '@/api/errors'
+import { useLakeFields, type LakeField } from '@/api/hooks/lakes'
+import { usePublish, useUnpublish } from '@/api/hooks/publishing'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { ConflictRecovery } from '@/components/editor/conflict-recovery'
+import { DocumentStatus } from '@/components/editor/document-status'
+import { UnsavedGuard } from '@/components/editor/unsaved-guard'
+import { PageHeader } from '@/components/page-header'
+import { PageBarMeta, TopBarActions } from '@/components/shell/slots'
+import { Banner } from '@/components/states/banner'
+import { EmptyState } from '@/components/states/empty-state'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Separator } from '@/components/ui/separator'
+import { HistorySheet } from '@/components/versions/history-sheet'
+import { PublishControls } from '@/components/versions/publish-controls'
+import { copy } from '@/lib/copy'
+import { lakeKeyOf } from '@/lib/key'
+import { lakeLoadSnippet } from '@/lib/lakes'
+import { DeleteLake } from './delete-lake'
+import { FieldTable } from './field-table'
+import { useLakeDraft } from './use-lake-draft'
+import type { components } from '@/api/schema'
+
+type DocumentView = components['schemas']['DocumentView']
+type EnvironmentView = components['schemas']['EnvironmentView']
+type ProjectView = components['schemas']['ProjectView']
+
+/**
+ * A failure as a sentence for the person reading it — the builder's rule: the
+ * API writes its own, and anything else was written for a developer.
+ */
+function readMessage(error: unknown): string {
+  return isApiError(error) ? error.message : copy.somethingWentWrong
+}
+
+interface LakePageProps {
+  project: ProjectView
+  env: EnvironmentView
+  /** The `?env=` the URL carries, so a link out of here stays put. */
+  urlEnv: string | undefined
+  name: string
+  /** The `?locale=` the URL carries; one the project does not have is read as the default. */
+  locale: string | undefined
+  doc: DocumentView
+  /** Re-reads the lake, after the conflict comparison saved one. */
+  refetch: () => Promise<unknown>
+}
+
+/**
+ * One data lake (design §8.2): its fields in a table, edited in a local draft
+ * until Save, with the document editor's history, publish controls, conflict
+ * handling and unsaved-changes guard over it — a lake is a document, so those
+ * are the editor's own components rather than copies of them.
+ *
+ * Mounted keyed by environment and name (`lakes/$name.tsx`), so switching
+ * either is a new draft from that environment's read: an edit made on staging
+ * can never be saved into main (Review Focus 5).
+ */
+export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: LakePageProps) {
+  const navigate = useNavigate()
+  const draft = useLakeDraft(project.slug, env.key, doc)
+  const fields = useLakeFields(project.slug, env.key, name)
+  const publish = usePublish(project.slug, env.key)
+  const unpublish = useUnpublish(project.slug, env.key)
+  const [comparing, setComparing] = useState(false)
+  const [confirmReload, setConfirmReload] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const localeId = useId()
+  const saveHintId = useId()
+
+  const shown =
+    locale !== undefined && project.locales.includes(locale) ? locale : project.defaultLocale
+  const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
+
+  const info = useMemo(() => {
+    if (fields.data === undefined) return null
+    const byKey = new Map<string, LakeField>()
+    for (const field of fields.data.fields) byKey.set(field.key, field)
+    return byKey
+  }, [fields.data])
+
+  /**
+   * Which addresses keep the draft on screen: a locale switch is a view of
+   * this lake, while a past version, or the same lake in another environment,
+   * is leaving it. Stable for the page's life — the page is remounted when
+   * `?env=` changes.
+   */
+  const keepsDraft = useCallback(
+    (search: Record<string, unknown>) => search.version === undefined && search.env === urlEnv,
+    [urlEnv],
+  )
+
+  const resolving = comparing && draft.conflict
+  const named = draft.problems.size === 0
+  const savable = draft.dirty && named && !draft.saving && !resolving
+
+  const save = (
+    <>
+      {/* `aria-disabled` rather than `disabled`, the editor's trade: a
+          keyboard user can land on Save and hear why it does nothing. */}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-disabled={!savable || undefined}
+        aria-describedby={named ? undefined : saveHintId}
+        title={named ? undefined : copy.lakes.fixNamesFirst}
+        className="aria-disabled:opacity-70"
+        onClick={() => {
+          if (savable) void draft.save()
+        }}
+      >
+        Save
+      </Button>
+      {named ? null : (
+        <span id={saveHintId} className="sr-only">
+          {copy.lakes.fixNamesFirst}
+        </span>
+      )}
+    </>
+  )
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-8">
+      <PageBarMeta>
+        <DocumentStatus version={doc.version} publishedVersion={doc.publishedVersion} />
+      </PageBarMeta>
+      <TopBarActions>
+        <HistorySheet
+          slug={project.slug}
+          env={env.key}
+          documentKey={doc.key}
+          locale={doc.locale}
+          quiet
+        />
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={copy.lakes.lakeActions}>
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+              {copy.lakes.deleteLake}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <PublishControls
+          slug={project.slug}
+          env={env.key}
+          document={doc}
+          dirty={draft.dirty}
+          defaultLocale={project.defaultLocale}
+          // Said on the bar's left instead, by `DocumentStatus`.
+          status={false}
+          onPublish={async (version) => {
+            await publish.mutateAsync([{ key: doc.key, locale: doc.locale, version }])
+          }}
+          onUnpublish={async () => {
+            await unpublish.mutateAsync(targets)
+          }}
+          publishError={publish.error === null ? null : readMessage(publish.error)}
+          publishErrorCode={isApiError(publish.error) ? publish.error.code : null}
+          onPublishClosed={publish.reset}
+          unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
+          onUnpublishClosed={unpublish.reset}
+        >
+          <Separator orientation="vertical" className="h-6 w-px" />
+          {save}
+        </PublishControls>
+      </TopBarActions>
+
+      <UnsavedGuard
+        dirty={draft.dirty}
+        what="content"
+        target={lakeKeyOf(name)}
+        keepsDraft={keepsDraft}
+      />
+
+      <DeleteLake
+        slug={project.slug}
+        env={env.key}
+        name={name}
+        open={deleting}
+        onOpenChange={setDeleting}
+        onDeleted={() =>
+          void navigate({
+            to: '/p/$project/lakes',
+            params: { project: project.slug },
+            search: { env: urlEnv },
+            // The lake is gone, and with it anything there was to save.
+            ignoreBlocker: true,
+          })
+        }
+      />
+
+      <PageHeader title={name} description={doc.title ?? undefined} />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <label htmlFor={localeId} className="text-sm font-medium">
+            {copy.lakes.locale}
+          </label>
+          <NativeSelect
+            id={localeId}
+            value={shown}
+            onChange={(event) =>
+              void navigate({
+                to: '.',
+                search: (previous) => ({ ...previous, locale: event.target.value }),
+                replace: true,
+              })
+            }
+          >
+            {project.locales.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        {/* The picker is the next screen's to add; until then the button says
+            where it will be rather than doing nothing when pressed. */}
+        <Button type="button" variant="outline" size="sm" disabled>
+          {copy.lakes.addCopies}
+        </Button>
+      </div>
+
+      {draft.conflict ? (
+        <Banner
+          tone="error"
+          title={copy.lakes.conflictTitle}
+          // Comparing keeps both sides, reloading keeps theirs — and with
+          // anything unsaved, reloading asks first (spec §9.2).
+          action={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setComparing(true)}>
+                Compare and resolve
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => (draft.dirty ? setConfirmReload(true) : void draft.reload())}
+              >
+                Reload
+              </Button>
+            </>
+          }
+        >
+          {copy.lakes.conflictBody}
+        </Banner>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmReload}
+        onOpenChange={setConfirmReload}
+        title="Discard your changes?"
+        target={doc.key}
+        description="Reload replaces your unsaved edits with the version saved by someone else."
+        confirmLabel="Discard and reload"
+        destructive
+        onConfirm={() => draft.reload()}
+      />
+
+      {draft.refusal === null ? null : (
+        <Banner tone="error" title="Could not save this data lake">
+          {draft.refusal}
+        </Banner>
+      )}
+
+      {resolving ? (
+        <ConflictRecovery
+          slug={project.slug}
+          env={env.key}
+          document={doc}
+          draft={draft.serialized}
+          baseline={draft.baseline}
+          conflictMetadata={null}
+          onResolved={(saved) => {
+            draft.resolved(saved)
+            setComparing(false)
+            void refetch()
+          }}
+          onCancel={() => setComparing(false)}
+        />
+      ) : draft.fields.length === 0 ? (
+        <EmptyState
+          title={copy.lakes.emptyLakeTitle}
+          description={copy.lakes.emptyLakeDescription}
+        />
+      ) : (
+        <FieldTable
+          slug={project.slug}
+          urlEnv={urlEnv}
+          locales={project.locales}
+          defaultLocale={project.defaultLocale}
+          locale={shown}
+          fields={draft.fields}
+          info={info}
+          infoError={fields.error}
+          onRetry={() => void fields.refetch()}
+          problems={draft.problems}
+          onRename={draft.rename}
+          onRemove={draft.remove}
+        />
+      )}
+
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-medium">{copy.lakes.howToLoad}:</span>
+        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+          {lakeLoadSnippet(name, shown)}
+        </code>
+      </p>
+    </div>
+  )
+}

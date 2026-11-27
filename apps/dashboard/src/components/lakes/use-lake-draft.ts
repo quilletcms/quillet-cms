@@ -1,0 +1,243 @@
+import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ApiError, bodyErrorMessage, isApiError } from '@/api/errors'
+import { documentQuery, usePutDocument } from '@/api/hooks/documents'
+import { CONFLICT_CODE, UNPROCESSABLE } from '@/components/editor/use-document-draft'
+import {
+  fieldNameProblem,
+  MAX_LAKE_FIELDS,
+  readLakeBody,
+  writeLakeBody,
+  type LakeEntry,
+} from '@/lib/lakes'
+import type { components } from '@/api/schema'
+
+type DocumentView = components['schemas']['DocumentView']
+
+/**
+ * One row of the field table: a field name and the copy it points at.
+ *
+ * `id` is the row's own, not its name: the name is the thing being edited, and
+ * a row keyed by it would remount — and lose focus — on every keystroke, and
+ * two rows that briefly share a name would be one row to React.
+ */
+export interface DraftField {
+  id: string
+  name: string
+  key: string
+}
+
+export interface LakeDraft {
+  fields: DraftField[]
+  dirty: boolean
+  /** Why each row cannot be saved, by row id: the browser's check, then the last save's 422. */
+  problems: ReadonlyMap<string, string>
+  /** What the last save was refused for that no row can hold, or `null`. */
+  refusal: string | null
+  saving: boolean
+  conflict: boolean
+  /** The body a save would send, as the conflict comparison prints it. */
+  serialized: string
+  /** The body the draft started from, printed the same way. */
+  baseline: string
+  full: boolean
+  rename(id: string, name: string): void
+  remove(id: string): void
+  add(entries: LakeEntry[]): void
+  save(): Promise<void>
+  reload(): Promise<void>
+  resolved(saved: DocumentView): void
+}
+
+/** Where a 422 files a message about one field: `content.<name>`. */
+const FIELD_PATH = /^content\.(.+)$/
+
+const NONE: ReadonlyMap<string, string> = new Map()
+
+let rows = 0
+const nextId = () => `field-${++rows}`
+
+function seed(content: unknown): DraftField[] {
+  return readLakeBody(content).map((entry) => ({ id: nextId(), ...entry }))
+}
+
+/** The body as text — two spaces, as the editor and the version viewer print JSON. */
+function print(entries: readonly LakeEntry[]): string {
+  return JSON.stringify(writeLakeBody(entries), null, 2)
+}
+
+/**
+ * The draft compared as pairs rather than as the body: `writeLakeBody` folds
+ * two rows with one name into one property, and a draft with a duplicate in it
+ * must never compare equal to a body that has neither.
+ */
+function pairs(entries: readonly LakeEntry[]): string {
+  return JSON.stringify(entries.map(({ name, key }) => [name, key]))
+}
+
+/**
+ * Everything between the field table on screen and the lake in the API.
+ *
+ * The lake page's `useDocumentDraft`: the same conflict contract (a save is
+ * conditioned on the head this page last agreed with the API, a 409 is a
+ * banner with two ways out, and `resolved` adopts what the comparison saved),
+ * over rows instead of text. The rows are seeded once, on the way in — the
+ * page is keyed by environment and name, so another lake or another
+ * environment is a new draft rather than this one reseeded underneath an edit.
+ *
+ * `dirty` is a comparison with what was last agreed, not a flag, so renaming a
+ * field and renaming it back leaves nothing to save.
+ */
+export function useLakeDraft(slug: string, env: string, doc: DocumentView): LakeDraft {
+  const queryClient = useQueryClient()
+  const put = usePutDocument(slug, env)
+  const [fields, setFields] = useState<DraftField[]>(() => seed(doc.content))
+  const [agreed, setAgreed] = useState<LakeEntry[]>(() => readLakeBody(doc.content))
+  // The head this draft is editing on top of, for `If-Match`. State rather
+  // than `doc.contentHash` for the editor's reason: the prop lags a save by a
+  // refetch, and a second save inside that window would conflict with itself.
+  const [head, setHead] = useState(doc.contentHash)
+  const [conflict, setConflict] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  // What the API refused particular rows for, by row id, until the draft
+  // changes: the server judged bytes that no longer exist once anything moves.
+  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(NONE)
+
+  function edit(change: (current: DraftField[]) => DraftField[]) {
+    setFields(change)
+    setRefused((current) => (current.size > 0 ? NONE : current))
+  }
+
+  function reseed(content: unknown, hash: string | null) {
+    setFields(seed(content))
+    setAgreed(readLakeBody(content))
+    setHead(hash)
+    setConflict(false)
+    setRefused(NONE)
+    setRefusal(null)
+  }
+
+  /**
+   * Every row against every other row's *current* name, recomputed on every
+   * edit — so renaming one row away from a clash clears the other row too
+   * (Review Focus 1). By count rather than a list per row: at 1000 fields a
+   * list of the others for each one is a million comparisons a keystroke.
+   */
+  const problems = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const { name } of fields) counts.set(name, (counts.get(name) ?? 0) + 1)
+    const found = new Map<string, string>()
+    for (const { id, name } of fields) {
+      // "The others", as `fieldNameProblem` reads it: the name once more when
+      // another row has it, nothing when no other row does.
+      const others = (counts.get(name) ?? 0) > 1 ? [name] : []
+      const problem = fieldNameProblem(name, others) ?? refused.get(id) ?? null
+      if (problem !== null) found.set(id, problem)
+    }
+    return found.size === 0 ? NONE : found
+  }, [fields, refused])
+
+  const serialized = useMemo(() => print(fields), [fields])
+  const baseline = useMemo(() => print(agreed), [agreed])
+  const dirty = useMemo(() => pairs(fields) !== pairs(agreed), [fields, agreed])
+
+  async function save() {
+    if (problems.size > 0) return
+    setConflict(false)
+    setRefusal(null)
+    const sent = fields
+    try {
+      const saved = await put.mutateAsync({
+        key: doc.key,
+        locale: doc.locale,
+        ifMatch: head,
+        body: {
+          type: 'json',
+          content: writeLakeBody(sent),
+          title: doc.title,
+          order: doc.order,
+          tags: doc.tags,
+          // No note: the request type has no `null` for it, and leaving it out
+          // is how the editor says "none" too.
+        },
+      })
+      // What was sent, not what is on screen now: an edit typed while the save
+      // was in flight is still unsaved.
+      setAgreed(sent.map(({ name, key }) => ({ name, key })))
+      setHead(saved.contentHash)
+    } catch (error) {
+      if (isApiError(error) && error.code === CONFLICT_CODE) {
+        setConflict(true)
+        return
+      }
+      if (isApiError(error) && error.status === UNPROCESSABLE) {
+        // A path naming a field goes under the row that field was sent from
+        // (Review Focus 3); anything else is said in the banner, led by its
+        // path, as the editor says what it cannot place.
+        const placed = new Map<string, string>()
+        const rest: [string, string][] = []
+        for (const [path, message] of Object.entries(error.fields)) {
+          const name = FIELD_PATH.exec(path)?.[1]
+          const row = name === undefined ? undefined : sent.find((field) => field.name === name)
+          if (row) placed.set(row.id, message)
+          else rest.push([path, message])
+        }
+        if (placed.size > 0) {
+          setRefused(placed)
+          if (rest.length > 0) {
+            setRefusal(
+              bodyErrorMessage(
+                new ApiError(error.status, error.code, error.message, Object.fromEntries(rest)),
+              ),
+            )
+          }
+          return
+        }
+      }
+      setRefusal(bodyErrorMessage(error))
+    }
+  }
+
+  /**
+   * Their version, in place of the draft. Lossy, so the page asks first while
+   * anything is unsaved. Read past the cache's staleness so it is the head as
+   * it is now, and written into it so the page's own `doc` moves with it.
+   */
+  async function reload() {
+    const latest = await queryClient.fetchQuery({
+      ...documentQuery(slug, env, doc.key, doc.locale),
+      staleTime: 0,
+    })
+    reseed(latest.content, latest.contentHash)
+  }
+
+  /** The version the comparison saved, adopted whole: it was built from both sides. */
+  function resolved(saved: DocumentView) {
+    reseed(saved.content, saved.contentHash)
+  }
+
+  return {
+    fields,
+    dirty,
+    problems,
+    refusal,
+    saving: put.isPending,
+    conflict,
+    serialized,
+    baseline,
+    full: fields.length >= MAX_LAKE_FIELDS,
+    rename: (id, name) =>
+      edit((current) => current.map((field) => (field.id === id ? { ...field, name } : field))),
+    remove: (id) => edit((current) => current.filter((field) => field.id !== id)),
+    add: (entries) =>
+      edit((current) =>
+        [...current, ...entries.map((entry) => ({ id: nextId(), ...entry }))].slice(
+          0,
+          MAX_LAKE_FIELDS,
+        ),
+      ),
+    save,
+    reload,
+    resolved,
+  }
+}

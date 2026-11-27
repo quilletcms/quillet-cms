@@ -35,6 +35,7 @@ import { Route as AppPProjectComponentsNewRouteImport } from './routes/_app/p.$p
 import { Route as AppPProjectContentIndexRouteImport } from './routes/_app/p.$project/content/index'
 import { Route as AppPProjectContentSplatRouteImport } from './routes/_app/p.$project/content.$'
 import { Route as AppPProjectLakesIndexRouteImport } from './routes/_app/p.$project/lakes/index'
+import { Route as AppPProjectLakesNameRouteImport } from './routes/_app/p.$project/lakes/$name'
 import { Route as AppPProjectSettingsIndexRouteImport } from './routes/_app/p.$project/settings/index'
 import { Route as AppPProjectSettingsEnvironmentsRouteImport } from './routes/_app/p.$project/settings/environments'
 import { Route as AppPProjectSettingsKeysRouteImport } from './routes/_app/p.$project/settings/keys'
@@ -173,6 +174,11 @@ const AppPProjectLakesIndexRoute = AppPProjectLakesIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppPProjectLakesRoute,
 } as any)
+const AppPProjectLakesNameRoute = AppPProjectLakesNameRouteImport.update({
+  id: '/$name',
+  path: '/$name',
+  getParentRoute: () => AppPProjectLakesRoute,
+} as any)
 const AppPProjectSettingsIndexRoute =
   AppPProjectSettingsIndexRouteImport.update({
     id: '/',
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
   '/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/p/$project/content/$': typeof AppPProjectContentSplatRoute
+  '/p/$project/lakes/$name': typeof AppPProjectLakesNameRoute
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
@@ -252,6 +259,7 @@ export interface FileRoutesByTo {
   '/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
   '/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/p/$project/content/$': typeof AppPProjectContentSplatRoute
+  '/p/$project/lakes/$name': typeof AppPProjectLakesNameRoute
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
@@ -286,6 +294,7 @@ export interface FileRoutesById {
   '/_app/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
   '/_app/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/_app/p/$project/content/$': typeof AppPProjectContentSplatRoute
+  '/_app/p/$project/lakes/$name': typeof AppPProjectLakesNameRoute
   '/_app/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/_app/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/_app/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
@@ -320,6 +329,7 @@ export interface FileRouteTypes {
     | '/p/$project/components/$name'
     | '/p/$project/components/new'
     | '/p/$project/content/$'
+    | '/p/$project/lakes/$name'
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
     | '/p/$project/settings/members'
@@ -346,6 +356,7 @@ export interface FileRouteTypes {
     | '/p/$project/components/$name'
     | '/p/$project/components/new'
     | '/p/$project/content/$'
+    | '/p/$project/lakes/$name'
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
     | '/p/$project/settings/members'
@@ -379,6 +390,7 @@ export interface FileRouteTypes {
     | '/_app/p/$project/components/$name'
     | '/_app/p/$project/components/new'
     | '/_app/p/$project/content/$'
+    | '/_app/p/$project/lakes/$name'
     | '/_app/p/$project/settings/environments'
     | '/_app/p/$project/settings/keys'
     | '/_app/p/$project/settings/members'
@@ -580,6 +592,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectLakesIndexRouteImport
       parentRoute: typeof AppPProjectLakesRoute
     }
+    '/_app/p/$project/lakes/$name': {
+      id: '/_app/p/$project/lakes/$name'
+      path: '/$name'
+      fullPath: '/p/$project/lakes/$name'
+      preLoaderRoute: typeof AppPProjectLakesNameRouteImport
+      parentRoute: typeof AppPProjectLakesRoute
+    }
     '/_app/p/$project/settings/': {
       id: '/_app/p/$project/settings/'
       path: '/'
@@ -667,10 +686,12 @@ const AppPProjectContentRouteWithChildren =
   AppPProjectContentRoute._addFileChildren(AppPProjectContentRouteChildren)
 
 interface AppPProjectLakesRouteChildren {
+  AppPProjectLakesNameRoute: typeof AppPProjectLakesNameRoute
   AppPProjectLakesIndexRoute: typeof AppPProjectLakesIndexRoute
 }
 
 const AppPProjectLakesRouteChildren: AppPProjectLakesRouteChildren = {
+  AppPProjectLakesNameRoute: AppPProjectLakesNameRoute,
   AppPProjectLakesIndexRoute: AppPProjectLakesIndexRoute,
 }
 
