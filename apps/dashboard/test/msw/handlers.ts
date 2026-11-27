@@ -3,6 +3,7 @@ import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
 import {
   INDEX_SEGMENT,
+  isCopyKey,
   isIndexKey,
   isSchemaKey,
   isValidLakeName,
@@ -34,8 +35,8 @@ import {
   type EnvironmentView,
   type FolderView,
   type InUse,
-  type LakeFieldsView,
   type KeyView,
+  type LakeFieldsView,
   type MemberView,
   type MintedKeyView,
   type MintedPersonalTokenView,
@@ -418,6 +419,21 @@ function localeInUseMessage(uses: { locale: string; documents: number }[]): stri
       ? clauses.join('')
       : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`
   return `Remove ${joined} first.`
+}
+
+/**
+ * The locales the seeded project has now — `state`'s, not `fx`'s.
+ *
+ * Read off the state so a test that changes them (`seedLakeWorld` adds
+ * `uk-UA`; a project PATCH replaces them) gets the same answer from every
+ * route: the project query, the translations view, the review, references,
+ * the work queue, publish-impact and preview tokens. The fixture is the
+ * fallback for a test that removed the project altogether.
+ */
+function projectLocales(): string[] {
+  return (
+    state.projects.find((project) => project.id === fx.project.id)?.locales ?? fx.project.locales
+  )
 }
 
 /** The signed-in person, or the 401 the API answers when there is nobody. */
@@ -899,8 +915,13 @@ function lakeFieldsViewOf(slug: string, name: string): Response {
 
   const rows = rowsInKeyOrder()
   const fields = readLakeBody(lake.content).map(({ name: field, key }) => {
+    // A key a lake cannot hold — one that does not parse, an `_index`, a schema
+    // or another lake — is reported as no copy without being looked up, as the
+    // API's `usable: false` is.
     const byLocale = new Map(
-      rows.filter((row) => row.key === key).map((row) => [row.locale, row] as const),
+      isCopyKey(key)
+        ? rows.filter((row) => row.key === key).map((row) => [row.locale, row] as const)
+        : [],
     )
     const source = byLocale.get(defaultLocale) ?? byLocale.values().next().value
     if (!source) {
@@ -975,7 +996,7 @@ function translationStatesOf(key: string): TranslationStatus[] | null {
   const body = schemaName === null ? undefined : bodies[schemaName]
   const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
 
-  const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
+  const locales: TranslationStatus[] = projectLocales().map((locale) => {
     const row = byLocale.get(locale)
     if (!row) {
       return {
@@ -1567,7 +1588,7 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as { key?: string; locale?: string }
     const key = body.key ?? ''
     const locale = body.locale ?? fx.project.defaultLocale
-    if (!fx.project.locales.includes(locale)) {
+    if (!projectLocales().includes(locale)) {
       return invalid(
         { locale: `This project does not have a ${locale} locale.` },
         COULD_NOT_OPEN_PREVIEW,
@@ -2223,7 +2244,7 @@ export const handlers: RequestHandler[] = [
     // does it: a reference carries no locale, so the referrers come back in
     // every locale they exist in whatever this said.
     const locale = new URL(request.url).searchParams.get('locale')
-    if (locale !== null && locale !== '' && !fx.project.locales.includes(locale)) {
+    if (locale !== null && locale !== '' && !projectLocales().includes(locale)) {
       return invalid(
         { locale: `This project does not have a ${locale} locale.` },
         COULD_NOT_LIST_REFERENCES,
@@ -2269,7 +2290,7 @@ export const handlers: RequestHandler[] = [
     // left once that segment is taken off.
     const key = decodeKey(path.split('/').slice(KEY_SEGMENT, -1).join('/'))
     const locale = localeOf(request)
-    if (!fx.project.locales.includes(locale)) {
+    if (!projectLocales().includes(locale)) {
       return invalid({ locale: `This project does not have a ${locale} locale.` }, COULD_NOT_REVIEW)
     }
     if (locale === fx.project.defaultLocale) {
@@ -2309,7 +2330,7 @@ export const handlers: RequestHandler[] = [
       )
     }
     const locale = query.get('locale') ?? ''
-    if (locale !== '' && !fx.project.locales.includes(locale)) {
+    if (locale !== '' && !projectLocales().includes(locale)) {
       return invalid(
         { locale: `This project does not have a ${locale} locale.` },
         COULD_NOT_LIST_WORK,
@@ -2333,7 +2354,7 @@ export const handlers: RequestHandler[] = [
       .filter((key) => key.startsWith(prefix))
       .filter((key) => after === null || (after.locale ? key >= after.key : key > after.key))
 
-    const order = new Map(fx.project.locales.map((one, index) => [one, index]))
+    const order = new Map(projectLocales().map((one, index) => [one, index]))
     const matches: WorkQueueItem[] = []
     for (const key of keys) {
       const rows = rowsInKeyOrder().filter((row) => row.key === key)
@@ -2420,7 +2441,7 @@ export const handlers: RequestHandler[] = [
     const key = keyOf(request, 'publish-impact')
     const asked = new URL(request.url).searchParams.get('locale')
     const locale = asked || fx.project.defaultLocale
-    if (!fx.project.locales.includes(locale)) {
+    if (!projectLocales().includes(locale)) {
       return invalid(
         { locale: `This project does not have a ${locale} locale.` },
         COULD_NOT_PUBLISH,
@@ -2452,7 +2473,7 @@ export const handlers: RequestHandler[] = [
         .map((row) => row.locale),
     )
     const fallbackLocales = isDefault
-      ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
+      ? projectLocales().filter((other) => other !== locale && !live.has(other))
       : []
     // The one refusal a screen needs shown: a reference to something not live.
     // Reported both ways the API reports it — the map, and the list that names
