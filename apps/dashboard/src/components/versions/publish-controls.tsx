@@ -71,6 +71,13 @@ interface PublishControlsProps {
   status?: boolean
   /** The publish confirmation's question; `PublishDialog`'s own when omitted. */
   publishTitle?: string
+  /** The unpublish confirmation's question; "Unpublish this document?" when omitted. */
+  unpublishTitle?: string
+  /**
+   * What the unpublish confirmation says happens; the document's own sentence
+   * — what its readers get instead — when omitted.
+   */
+  unpublishDescription?: string
   /** Drawn first in the publish confirmation's lists — see `PublishDialog`'s `notice`. */
   publishNotice?: ReactNode
   /** Whether the publish confirmation names the locales served by fallback. */
@@ -123,6 +130,8 @@ export function PublishControls({
   defaultLocale,
   status = true,
   publishTitle,
+  unpublishTitle = 'Unpublish this document?',
+  unpublishDescription,
   publishNotice,
   publishFallbacks,
   children,
@@ -214,12 +223,13 @@ export function PublishControls({
               ;(done ? publishButton.current : menuTrigger.current)?.focus()
             }}
             error={unpublishError}
-            title="Unpublish this document?"
+            title={unpublishTitle}
             target={`${document.key} (${document.locale})`}
             description={
-              defaultLocale && defaultLocale !== document.locale
+              unpublishDescription ??
+              (defaultLocale && defaultLocale !== document.locale
                 ? `Readers will get the ${defaultLocale} version, or a 404 if there is none.`
-                : 'Readers will get a 404 for this document until it is published again.'
+                : 'Readers will get a 404 for this document until it is published again.')
             }
             confirmLabel="Unpublish"
             destructive

@@ -191,7 +191,11 @@ describe('publishing a data lake', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Publishing actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Unpublish this document?' })
+    const dialog = await screen.findByRole('dialog', { name: copy.lakes.unpublishTitle })
+    expect(dialog).toHaveTextContent('Unpublish this data lake?')
+    expect(dialog).toHaveTextContent(
+      'Sites loading it get a 404 from then on. Its copies stay published.',
+    )
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
     await waitFor(() =>

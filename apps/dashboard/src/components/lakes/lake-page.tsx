@@ -27,7 +27,7 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
-import { lakeLoadSnippet, lakeNotice, readLakeBody } from '@/lib/lakes'
+import { lakeLoadSnippet, lakeNotice, MAX_LAKE_FIELDS, readLakeBody } from '@/lib/lakes'
 import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
 import { EditTitleDialog } from './edit-title-dialog'
@@ -254,6 +254,8 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
           publishTitle={copy.lakes.publishTitle}
+          unpublishTitle={copy.lakes.unpublishTitle}
+          unpublishDescription={copy.lakes.unpublishDescription}
           publishNotice={publishNotice}
           // A lake lives in the default locale only: the API counts every
           // other locale as served by fallback, which for a lake is not news.
@@ -269,6 +271,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         what="content"
         target={lakeKeyOf(name)}
         keepsDraft={keepsDraft}
+        noun={copy.lakes.noun}
       />
 
       <DeleteLake
@@ -339,7 +342,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
           size="sm"
           aria-disabled={draft.full || undefined}
           aria-describedby={draft.full ? fullHintId : undefined}
-          title={draft.full ? copy.lakes.tooManyFields : undefined}
+          title={draft.full ? copy.lakes.tooManyFields(MAX_LAKE_FIELDS) : undefined}
           className="aria-disabled:opacity-70"
           onClick={() => {
             if (!draft.full) setAdding(true)
@@ -349,7 +352,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         </Button>
         {draft.full ? (
           <span id={fullHintId} className="sr-only">
-            {copy.lakes.tooManyFields}
+            {copy.lakes.tooManyFields(MAX_LAKE_FIELDS)}
           </span>
         ) : null}
       </div>
@@ -382,9 +385,9 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
       <ConfirmDialog
         open={confirmReload}
         onOpenChange={setConfirmReload}
-        title="Discard your changes?"
+        title={copy.lakes.discardTitle}
         target={doc.key}
-        description="Reload replaces your unsaved edits with the version saved by someone else."
+        description={copy.lakes.discardDescription}
         confirmLabel="Discard and reload"
         destructive
         onConfirm={() => draft.reload()}

@@ -29,11 +29,12 @@ export type Unsaved = 'content' | 'metadata' | 'both'
  * somebody who had only retyped a title that the text was at stake, which is
  * a reason to press Cancel and go looking for an edit that was never made.
  */
-const DESCRIPTIONS: Record<Unsaved, string> = {
-  content: 'This document has unsaved changes to its content. Leaving now discards them.',
-  metadata:
-    'The title, tags and other details of this document have unsaved changes. Leaving now discards them.',
-  both: 'This document has unsaved changes to its content and its details. Leaving now discards them.',
+const DESCRIPTIONS: Record<Unsaved, (noun: string) => string> = {
+  content: (noun) => `This ${noun} has unsaved changes to its content. Leaving now discards them.`,
+  metadata: (noun) =>
+    `The title, tags and other details of this ${noun} have unsaved changes. Leaving now discards them.`,
+  both: (noun) =>
+    `This ${noun} has unsaved changes to its content and its details. Leaving now discards them.`,
 }
 
 /**
@@ -54,6 +55,7 @@ export function UnsavedGuard({
   what,
   target,
   keepsDraft,
+  noun = 'document',
 }: {
   dirty: boolean
   /** Which half is dirty; only read while `dirty` is true. */
@@ -66,6 +68,12 @@ export function UnsavedGuard({
    * itself. Must be stable; see `ALWAYS`.
    */
   keepsDraft?: Keeps
+  /**
+   * What the screen calls the thing being edited, in "This … has unsaved
+   * changes". A data lake is a document underneath, and its page says
+   * "data lake" everywhere else.
+   */
+  noun?: string
 }) {
   const shouldBlock = useCallback<ShouldBlockFn>(
     ({ current, next }) =>
@@ -91,7 +99,7 @@ export function UnsavedGuard({
       }}
       title="Leave without saving?"
       target={target}
-      description={DESCRIPTIONS[what]}
+      description={DESCRIPTIONS[what](noun)}
       confirmLabel="Leave"
       destructive
       onConfirm={() => {

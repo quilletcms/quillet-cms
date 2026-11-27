@@ -469,7 +469,8 @@ export const copy = {
     lakeName:
       'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or a number — checkout-errors.',
     lakeNameTaken: 'A data lake with this name already exists in this environment.',
-    tooManyFields: 'A data lake holds at most 1000 fields.',
+    /** Given the bound rather than spelling it, so `MAX_LAKE_FIELDS` is its one home. */
+    tooManyFields: (max: number) => `A data lake holds at most ${max} fields.`,
     /** What a translation mark says to someone who cannot see the mark (§8.2). */
     localeState: {
       published: (locale: string) => `${locale}: published`,
@@ -496,7 +497,7 @@ export const copy = {
     fieldNames: 'Field names',
     /** The picker's confirm button; with nothing chosen it is the dialog's own name, disabled. */
     addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${n} cop${n === 1 ? 'y' : 'ies'}`),
-    roomFor: (n: number) => `A data lake holds at most 1000 fields; ${n} more fit.`,
+    roomFor: (n: number, max: number) => `A data lake holds at most ${max} fields; ${n} more fit.`,
     /** The field table's column headings; the last is for screen readers only. */
     columns: {
       field: 'Field',
@@ -540,6 +541,14 @@ export const copy = {
     deleteDescription:
       'Sites loading it get a 404 from then on. The copies stay as they are, and its history is kept.',
     publishTitle: 'Publish this data lake?',
+    unpublishTitle: 'Unpublish this data lake?',
+    unpublishDescription: 'Sites loading it get a 404 from then on. Its copies stay published.',
+    /** What the page's guard calls a lake: "This data lake has unsaved changes…". */
+    noun: 'data lake',
+    /** Reload over unsaved edits, asked first (spec §9.2). */
+    discardTitle: 'Discard your changes?',
+    discardDescription:
+      'Reload replaces your unsaved edits with the version saved by someone else.',
     /** The publish confirmation's notice (§5.4): a field whose copy has nothing live is `null`. */
     emptyOnDelivery: (n: number) =>
       `${n} field${n === 1 ? '' : 's'} will be empty in some or all locales:`,

@@ -225,7 +225,9 @@ function AddCopiesForm({
       {list}
 
       {capped ? (
-        <p className="text-xs text-muted-foreground">{copy.lakes.roomFor(room - picks.length)}</p>
+        <p className="text-xs text-muted-foreground">
+          {copy.lakes.roomFor(room - picks.length, MAX_LAKE_FIELDS)}
+        </p>
       ) : null}
 
       {picks.length === 0 ? null : (

@@ -454,6 +454,9 @@ describe('a data lake’s page', () => {
     // The guard asks first, and the address has not moved while it does.
     const leaving = await screen.findByRole('dialog')
     expect(leaving).toHaveTextContent('Leave without saving?')
+    expect(leaving).toHaveTextContent(
+      'This data lake has unsaved changes to its content. Leaving now discards them.',
+    )
     expect(router.state.location.search).toMatchObject({ env: 'main' })
     await userEvent.click(within(leaving).getByRole('button', { name: 'Leave' }))
 

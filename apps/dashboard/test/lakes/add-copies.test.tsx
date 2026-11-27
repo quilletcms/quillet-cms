@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { copy } from '@/lib/copy'
+import { MAX_LAKE_FIELDS } from '@/lib/lakes'
 import { fx } from '../msw/fixtures'
 import { gate } from '../msw/gate'
 import { server } from '../msw/server'
@@ -267,10 +268,12 @@ describe('Add copies', () => {
     seedFullLake(999)
     const dialog = await openPicker('/p/acme/lakes/big')
     await group()
-    expect(within(dialog).getByText(copy.lakes.roomFor(1))).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('A data lake holds at most 1000 fields; 1 more fit.'),
+    ).toBeInTheDocument()
 
     await userEvent.click(box('buttons/done'))
-    expect(within(dialog).getByText(copy.lakes.roomFor(0))).toBeInTheDocument()
+    expect(within(dialog).getByText(copy.lakes.roomFor(0, MAX_LAKE_FIELDS))).toBeInTheDocument()
     expect(box('buttons/done')).toBeEnabled()
     for (const key of ['common/done', 'errors/404', 'errors/retry']) {
       expect(box(key)).toBeDisabled()
@@ -286,7 +289,7 @@ describe('Add copies', () => {
     // The draft is full now: the page's own button says why it does nothing.
     const button = screen.getByRole('button', { name: copy.lakes.addCopies })
     expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(button).toHaveAccessibleDescription(copy.lakes.tooManyFields)
+    expect(button).toHaveAccessibleDescription(copy.lakes.tooManyFields(MAX_LAKE_FIELDS))
     await userEvent.click(button)
     expect(dialogNow()).toBeNull()
   }, 30_000)

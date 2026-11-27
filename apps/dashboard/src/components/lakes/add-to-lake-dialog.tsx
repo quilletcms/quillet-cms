@@ -134,7 +134,7 @@ function AddToLakeForm({
       const fresh = await readDocument(project.slug, env, lakeKeyOf(lake), project.defaultLocale)
       const current = readLakeBody(fresh.content)
       if (current.length >= MAX_LAKE_FIELDS) {
-        setFailure(copy.lakes.tooManyFields)
+        setFailure(copy.lakes.tooManyFields(MAX_LAKE_FIELDS))
         return
       }
       const taken = fieldNameProblem(
@@ -225,7 +225,7 @@ function AddToLakeForm({
 
   // What is said under the name: the lake's cap first, since no name fixes
   // that; then what is wrong with the name.
-  const said = full ? copy.lakes.tooManyFields : problem
+  const said = full ? copy.lakes.tooManyFields(MAX_LAKE_FIELDS) : problem
 
   return (
     <form

@@ -215,7 +215,9 @@ describe('Add to data lake', () => {
     const dialog = await openDialog('/p/acme/content/errors/retry')
     await chooseLake(dialog, 'big')
 
-    expect(await within(dialog).findByText(copy.lakes.tooManyFields)).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('A data lake holds at most 1000 fields.'),
+    ).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled()
   })
 
