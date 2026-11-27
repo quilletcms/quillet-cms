@@ -18,7 +18,7 @@ import { folderOf } from '@/lib/key'
 import { MAX_FIELD_NAME, servedIn } from '@/lib/lakes'
 import { documentPath } from '@/lib/tree'
 import { TranslationMarks } from './translation-marks'
-import type { DraftField } from './use-lake-draft'
+import { fieldInputId, type DraftField } from './use-lake-draft'
 
 interface FieldTableProps {
   slug: string
@@ -126,6 +126,9 @@ export function FieldTable({
   onRemove,
 }: FieldTableProps) {
   const failed = infoError !== null && infoError !== undefined
+  // How many rows before each one point at the same copy, so two rows for one
+  // copy — which a lake may hold — do not share an input name.
+  const seen = new Map<string, number>()
   return (
     <TableCard>
       <table aria-label="Fields" className="w-full text-left text-sm">
@@ -154,6 +157,8 @@ export function FieldTable({
             const field = known === undefined ? undefined : { ...known, name: row.name }
             const problem = problems.get(row.id) ?? null
             const label = row.name === '' ? row.key : row.name
+            const occurrence = (seen.get(row.key) ?? 0) + 1
+            seen.set(row.key, occurrence)
             // In flight, failed, not saved yet, or described: four different
             // things for the two columns the fields route draws.
             const pending = info === null && !failed
@@ -171,6 +176,7 @@ export function FieldTable({
               <tr key={row.id} className="align-top">
                 <td className="px-4 py-3">
                   <Input
+                    id={fieldInputId(row.id)}
                     value={row.name}
                     onChange={(event) => onRename(row.id, event.target.value)}
                     // A ceiling for typing; a pasted name past it is still
@@ -178,7 +184,7 @@ export function FieldTable({
                     maxLength={MAX_FIELD_NAME}
                     spellCheck={false}
                     autoComplete="off"
-                    aria-label={copy.lakes.fieldInput(row.key)}
+                    aria-label={copy.lakes.fieldInput(row.key, occurrence)}
                     aria-invalid={problem !== null || undefined}
                     aria-describedby={problem === null ? undefined : problemId(row.id)}
                     className="min-w-40 font-mono"

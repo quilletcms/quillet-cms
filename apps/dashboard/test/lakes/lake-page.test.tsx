@@ -326,6 +326,47 @@ describe('a data lake’s page', () => {
     expect(writes).toEqual([])
   })
 
+  it('hands focus on after a removal: the next row, the previous one, then Add copies', async () => {
+    seedLakeWorld()
+    await renderRoute(CHECKOUT)
+    await table()
+    const remove = async (field: string) => {
+      await userEvent.click(screen.getByRole('button', { name: copy.lakes.rowActions(field) }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: copy.lakes.removeField }))
+    }
+
+    // A middle row: the one after it.
+    await remove('cardDeclined')
+    await waitFor(() => expect(input('errors/expired')).toHaveFocus())
+    // The last row: the one before it.
+    await remove('retry')
+    await waitFor(() => expect(input('errors/expired')).toHaveFocus())
+
+    await remove('done')
+    await remove('expired')
+    // No row left: the way to add one.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: copy.lakes.addCopies })).toHaveFocus(),
+    )
+  })
+
+  it('names two rows for one copy apart', async () => {
+    seedLakeWorld()
+    const id = documentId('_lakes/checkout-errors', 'en-US')
+    state.documents.set(id, {
+      ...state.documents.get(id)!,
+      content: { done: { $ref: 'common/done' }, finished: { $ref: 'common/done' } },
+    })
+    await renderRoute(CHECKOUT)
+    await table()
+
+    expect(input('common/done')).toHaveValue('done')
+    expect(
+      screen.getByRole('textbox', { name: copy.lakes.fieldInput('common/done', 2) }),
+    ).toHaveValue('finished')
+    expect(copy.lakes.fieldInput('common/done', 2)).toBe('Field name for common/done (2)')
+  })
+
   it('offers Open copy for a copy that exists and not for one that does not', async () => {
     seedLakeWorld()
     await renderRoute(CHECKOUT)

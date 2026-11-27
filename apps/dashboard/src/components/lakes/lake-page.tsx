@@ -33,12 +33,15 @@ import { DeleteLake } from './delete-lake'
 import { EditTitleDialog } from './edit-title-dialog'
 import { FieldTable } from './field-table'
 import { UnpublishedNotice } from './unpublished-notice'
-import { useLakeDraft } from './use-lake-draft'
+import { fieldInputId, useLakeDraft } from './use-lake-draft'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
 type EnvironmentView = components['schemas']['EnvironmentView']
 type ProjectView = components['schemas']['ProjectView']
+
+/** `focusAfterRemove`'s answer when no row is left; never a row id, which is `field-<n>`. */
+const ADD_COPIES = 'add-copies'
 
 /**
  * A failure as a sentence for the person reading it — the builder's rule: the
@@ -87,6 +90,32 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   const fullHintId = useId()
   const titleHintId = useId()
   const actionsTrigger = useRef<HTMLButtonElement>(null)
+  const addCopiesButton = useRef<HTMLButtonElement>(null)
+
+  /**
+   * Where focus goes once a row is removed: the menu it was removed from went
+   * with the row, and a keyboard user would land on `<body>`. The next row's
+   * name, or the previous one's for the last row, or Add copies when no row
+   * is left — which is still there when the table itself is not. A row id,
+   * or `ADD_COPIES`, held until the draft has drawn without the row.
+   */
+  const focusAfterRemove = useRef<string | null>(null)
+  const removeField = (id: string) => {
+    const at = draft.fields.findIndex((field) => field.id === id)
+    const next = draft.fields[at + 1] ?? draft.fields[at - 1]
+    focusAfterRemove.current = next === undefined ? ADD_COPIES : next.id
+    draft.remove(id)
+  }
+  useEffect(() => {
+    const target = focusAfterRemove.current
+    if (target === null) return
+    focusAfterRemove.current = null
+    const element =
+      target === ADD_COPIES
+        ? addCopiesButton.current
+        : document.getElementById(fieldInputId(target))
+    element?.focus()
+  }, [draft.fields])
 
   const shown =
     locale !== undefined && project.locales.includes(locale) ? locale : project.defaultLocale
@@ -337,6 +366,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         {/* `aria-disabled` for Save's reason: a full lake's button is still
             there to land on, and says why it does nothing. */}
         <Button
+          ref={addCopiesButton}
           type="button"
           variant="outline"
           size="sm"
@@ -441,7 +471,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
             onRetry={() => void fields.refetch()}
             problems={draft.problems}
             onRename={draft.rename}
-            onRemove={draft.remove}
+            onRemove={removeField}
           />
         </>
       )}

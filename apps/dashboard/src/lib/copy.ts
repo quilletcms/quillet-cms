@@ -516,7 +516,12 @@ export const copy = {
     rowActions: (field: string) => `Actions for ${field}`,
     openCopy: 'Open copy',
     removeField: 'Remove field',
-    fieldInput: (key: string) => `Field name for ${key}`,
+    /**
+     * A row's name input, by its copy. A copy can be in a lake twice, so the
+     * second and later rows for one copy are numbered; the first is not.
+     */
+    fieldInput: (key: string, occurrence = 1) =>
+      occurrence === 1 ? `Field name for ${key}` : `Field name for ${key} (${occurrence})`,
     emptyLakeTitle: 'No copies in this data lake yet',
     emptyLakeDescription:
       'Add copies and give each a field name, then save and publish. A site then loads them all for one locale in one request.',

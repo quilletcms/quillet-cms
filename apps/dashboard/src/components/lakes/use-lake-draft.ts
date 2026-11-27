@@ -57,6 +57,13 @@ export interface LakeDraft {
   resolved(saved: DocumentView): void
 }
 
+/**
+ * The DOM id of a row's name input, by the row's id — so the page can hand
+ * focus to a row after another is removed. Here rather than beside the table,
+ * which exports components only.
+ */
+export const fieldInputId = (id: string) => `${id}-name`
+
 /** Where a 422 files a message about one field: `content.<name>`. */
 const FIELD_PATH = /^content\.(.+)$/
 
