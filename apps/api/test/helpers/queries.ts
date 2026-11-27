@@ -14,14 +14,16 @@ import type { Connection } from 'mongoose'
  *
  * The hook is the connection's, not the global `mongoose.set('debug')`: the app
  * owns its connection, and a suite in another worker shares nothing with it.
- * Reset to `false` in a `finally`, so a failing `run` cannot leave every later
- * test in the file counting — or logging — its queries.
+ * Put back to whatever it was before in a `finally`, so a failing `run` cannot
+ * leave every later test in the file counting its queries, and a suite that
+ * turned query logging on keeps it on rather than losing it to the count.
  */
 export async function countQueries(
   app: INestApplication,
   run: () => Promise<unknown>,
 ): Promise<number> {
   const connection = app.get<Connection>(getConnectionToken())
+  const before: unknown = connection.get('debug')
   let count = 0
   connection.set('debug', () => {
     count += 1
@@ -29,7 +31,7 @@ export async function countQueries(
   try {
     await run()
   } finally {
-    connection.set('debug', false)
+    connection.set('debug', before)
   }
   return count
 }

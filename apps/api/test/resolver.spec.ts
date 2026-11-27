@@ -530,6 +530,22 @@ describe('locale fallback resolution', () => {
       expect(two).toBe(2)
     })
 
+    it('reads the shared paths once per component, not once per key bound to it', async () => {
+      // `shelf/lamp` in both, so both ask the folder once: what differs is only
+      // that the second also holds `components/shared`, bound to the same
+      // `part`. In de-DE, so both keys merge and the component is asked about.
+      const one = await countQueries(app, () =>
+        resolver.resolvePublishedMany(fx.ctx, ['shelf/lamp'], 'de-DE'),
+      )
+      const several = await countQueries(app, () =>
+        resolver.resolvePublishedMany(fx.ctx, ['shelf/lamp', 'components/shared'], 'de-DE'),
+      )
+      expect(several).toBe(one)
+      // More than the row and version reads of plain copies: the folder and
+      // the component were asked about, so the claim is not about nothing.
+      expect(one).toBeGreaterThan(2)
+    })
+
     it('reads a draft never', async () => {
       await fx.api.put('docs/intro', 'en-US', { type: 'md', content: '# Draft' }).expect(200)
       const many = await resolver.resolvePublishedMany(fx.ctx, ['docs/intro'], 'en-US')
