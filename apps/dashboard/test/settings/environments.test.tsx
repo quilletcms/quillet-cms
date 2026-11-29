@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { qk } from '@/api/keys'
@@ -196,12 +197,14 @@ describe('/settings/environments — deleting one', () => {
 
   it('announces the count as it arrives, in the region that described the dialog', async () => {
     bindKeyToStaging()
-    // Held long enough that the dialog is read in its counting state: without
-    // the delay the answer is already there by the time the click resolves,
-    // and the transition this test is about never happens.
+    // Held until the dialog has been read in its counting state: without it
+    // the answer is already there by the time the click resolves, and the
+    // transition this test is about never happens. A timer would be a race
+    // the other way, lost whenever the click takes longer than the timer.
+    const counts = gate()
     server.use(
       http.get('/api/v1/projects/:project/environments/:env', async () => {
-        await delay(50)
+        await counts.held
         return HttpResponse.json({ ...fx.environments[1], documents: 42, keys: 1 })
       }),
     )
@@ -214,6 +217,7 @@ describe('/settings/environments — deleting one', () => {
     // information is the whole reason the dialog waits for it.
     const region = within(dialog).getByRole('status')
     expect(region).toHaveTextContent('Counting its documents and keys…')
+    counts.release()
     await waitFor(() =>
       expect(region).toHaveTextContent(
         'Its 42 documents and 1 key go with it. This cannot be undone.',
@@ -242,6 +246,8 @@ describe('/settings/environments — deleting one', () => {
   })
 
   it('holds the button until the counts are in, and lets a failed count be retried', async () => {
+    // The retry is held until its counting state has been read.
+    const retried = gate()
     let attempts = 0
     server.use(
       http.get('/api/v1/projects/:project/environments/:env', async () => {
@@ -252,7 +258,7 @@ describe('/settings/environments — deleting one', () => {
             { status: 500 },
           )
         }
-        await delay(50)
+        await retried.held
         return HttpResponse.json({ ...fx.environments[1], documents: 3, keys: 0 })
       }),
     )
@@ -267,6 +273,7 @@ describe('/settings/environments — deleting one', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: copy.tryAgain }))
     expect(within(dialog).getByText('Counting its documents and keys…')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Delete environment' })).toBeDisabled()
+    retried.release()
     expect(
       await within(dialog).findByText(
         'Its 3 documents and 0 keys go with it. This cannot be undone.',

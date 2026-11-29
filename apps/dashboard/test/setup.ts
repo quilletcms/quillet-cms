@@ -1,8 +1,16 @@
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { server } from './msw/server'
 import { resetFixtures } from './msw/state'
+
+// Three seconds for every `findBy…` and `waitFor`, not Testing Library's one.
+// The first render in a test process compiles React, the router, CodeMirror
+// and the schema form on the way, and on a loaded machine that took 1.2–1.9 s
+// (0.4–0.8 s for the renders after it); a body set over a just-typed editor
+// lands only after CodeMirror's 200-tick hold, up to 0.5 s under load. A wait
+// returns as soon as it is satisfied, so the room costs a passing run nothing.
+configure({ asyncUtilTimeout: 3000 })
 
 // A multipart upload needs one realm, and this environment has two.
 //

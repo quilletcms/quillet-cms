@@ -1,66 +1,63 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { representabilityOf } from '@/lib/markdown/representable'
+import { wholeOverPieces } from '../cost'
 
 /**
  * The check runs on every keystroke (`markdown-document-editor.tsx` memoises
  * one call per body), so the cost of answering §2 by rendering rather than by
  * guessing has to be paid on a big document without anybody noticing.
  *
- * A file of its own on purpose: these two bodies are the shapes four rounds of
- * regular expressions went quadratic on, and a file to themselves keeps the
- * measurement away from two thousand other tests. The bound is loose enough
- * that CI noise cannot flake it and tight enough that a return to a quadratic
- * scan would fail it.
+ * These two bodies are the shapes four rounds of regular expressions went
+ * quadratic on, and what this file guards is that none comes back: that a
+ * body costs about what its thirty-two pieces cost, checked one after another
+ * (`test/cost.ts`). A quadratic scan makes the whole body cost thirty-two
+ * times as much as its pieces; linear work costs about the same. Asked that
+ * way rather than as a time against a bound, because a bound had to choose
+ * between a busy CI runner and the regression and could not have both: the
+ * same steady-state call measured 0.9 s on a developer's machine and 2.3 s,
+ * 2.7 s and 9.9 s on a shared runner, against 2 s.
  *
- * What the bound is not a promise about: round 5's report said the same call
- * took 4.5–7 s in a worker already warmed by the rest of the markdown corpus,
- * and a re-review could not reproduce that, measuring 0.8 s warm. Both are
- * right, and which one you get depends on one thing — whether the worker has
- * answered a *large* body before. Measured after one pass over the whole
- * corpus: first call on the 200 KB prose body 4.65 s, second call on the same
- * body 0.92 s, the dense body 0.85 s. The cost is micromark meeting a 200 KB
- * input in code V8 has just specialised for a few hundred small ones, and it is
- * paid once per worker.
+ * Measured, idle and beside fourteen CPU burners alike: the dense body costs
+ * 0.9–1.0 times its pieces, and the prose body 1.8–2.1 times — its round trip
+ * is not quite linear, and that is the cost the editor has today. With round
+ * 4's tilde scan put back (every lone tilde that opens checked against every
+ * later one), the prose body costs 9.8 times its pieces and the dense one 15.
+ * The bound sits between the two.
  *
- * Which is why `beforeAll` answers a body of the same shape first, outside the
- * timed section. A bound that has to cover that once-per-worker warm-up would
- * have to be 8 s, and a bound of 8 s guards nothing. Paying it up front leaves
- * the assertions measuring the steady state — which is also the state the
- * editor is in from the second keystroke on, and the only one a regression in
- * this check could hide in.
- *
- * Timed in CPU, not by the clock. Vitest runs this file in a process of its own
- * beside the other test files, and on a two-core CI runner the clock also
- * counted the time this process spent waiting for them: the same steady-state
- * call that measures 0.9 s here measured 3.1 s there, against the 2 s bound.
- * `process.cpuUsage` counts only the work this process did, which is what a
- * return to a quadratic scan would multiply.
+ * Both bodies are answered once before anything is measured, which is also
+ * the check that they are accepted: the first call on a large body after
+ * small ones pays for V8 specialising the code for it, once per worker, and
+ * the editor is in the steady state from the second keystroke on.
  */
-const PROSE = 'see ~/dir '.repeat(20000)
-
-beforeAll(() => {
-  representabilityOf(PROSE)
-})
+/** How many pieces the body is also checked in. */
+const PIECES = 32
 
 /**
- * Two seconds of CPU on a developer's machine. A shared CI runner has taken
- * 2.3, 2.7 and 9.9 seconds for the same call on the same code, so there the
- * bound is ten times wider: still far under what a quadratic scan of 200 KB
- * costs, and no longer a coin toss on a release.
+ * Some seconds when linear and minutes when not: the test is to fail on the
+ * ratio, not on vitest's five seconds.
  */
-const LIMIT = process.env.CI ? 20_000 : 2000
+const TIMEOUT = 300_000
 
-describe('the check answers a large document quickly', () => {
+describe('the check answers a large document in time that grows with its length', () => {
   it.each([
-    ['200 KB of prose with a tilde in every path', PROSE],
-    ['a tilde every third character', '~a '.repeat(66000)],
-  ])('answers for %s', (_name, markdown) => {
-    const started = process.cpuUsage()
-    const answer = representabilityOf(markdown)
-    const spent = process.cpuUsage(started)
-    const took = (spent.user + spent.system) / 1000
-    // Both are prose whose tildes pair with nothing: accepted, respelled.
-    expect(answer).toEqual({ representable: true, canonical: false })
-    expect(took).toBeLessThan(LIMIT)
-  })
+    ['200 KB of prose with a tilde in every path', 'see ~/dir ', 20_000],
+    ['200 KB with a tilde every third character', '~a ', 66_560],
+  ])(
+    'answers for %s',
+    async (_name, unit, times) => {
+      const large = unit.repeat(times)
+      const small = unit.repeat(times / PIECES)
+      // Both are prose whose tildes pair with nothing: accepted, respelled.
+      expect(representabilityOf(large)).toEqual({ representable: true, canonical: false })
+      expect(representabilityOf(small)).toEqual({ representable: true, canonical: false })
+
+      const ratio = await wholeOverPieces(
+        () => representabilityOf(large),
+        () => representabilityOf(small),
+        PIECES,
+      )
+      expect(ratio).toBeLessThan(4)
+    },
+    TIMEOUT,
+  )
 })

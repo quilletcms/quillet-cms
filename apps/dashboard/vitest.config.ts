@@ -26,5 +26,8 @@ export default defineConfig({
     setupFiles: ['./test/setup.ts'],
     css: false,
     include: ['test/**/*.test.{ts,tsx}'],
+    // Room for several of setup.ts's three-second waits in one test or hook.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 })

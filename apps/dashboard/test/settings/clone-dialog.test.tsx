@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 
@@ -95,9 +96,12 @@ describe('the clone dialog', () => {
   })
 
   it('says how long this may take, and refuses a second press while it runs', async () => {
+    // Held until the running state has been read, rather than for a timer
+    // that a slow click or a slow query can outlast.
+    const created = gate()
     server.use(
       http.post('/api/v1/projects/:project/environments', async () => {
-        await delay(50)
+        await created.held
         return HttpResponse.json(
           { id: 'e3', key: 'preview', name: 'Preview', isDefault: false, previewUrl: null },
           { status: 201 },
@@ -115,6 +119,7 @@ describe('the clone dialog', () => {
     ).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Clone environment' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    created.release()
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { NOW } from '../msw/fixtures'
+import { gate } from '../msw/gate'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -17,18 +18,22 @@ async function pick(item: string) {
 
 describe('sending a test event', () => {
   it('says it is sending, then what the endpoint answered', async () => {
-    // A beat in front of the double, which otherwise answers in the same tick
-    // the click is dispatched in: the banner's first sentence is a real state
-    // of the screen and this is the only way a test can stand in it. Nothing
-    // is returned, so msw falls through to the double itself.
+    // Held until the first sentence has been read, because the double
+    // otherwise answers in the same tick the click is dispatched in. A timer
+    // in front of it was a race the other way: twenty milliseconds is less
+    // than one `findByRole` takes on a loaded machine, so the answer could
+    // land first and the banner be past "Sending…" before anybody looked.
+    // Nothing is returned, so msw falls through to the double itself.
+    const answer = gate()
     server.use(
       http.post('/api/v1/projects/:project/webhooks/:id/test', async () => {
-        await delay(20)
+        await answer.held
       }),
     )
     await pick('Send test event')
     const status = await screen.findByRole('status', { name: 'Test event' })
     expect(status).toHaveTextContent('Sending a test event to Marketing site…')
+    answer.release()
     // `findByText` rather than `waitFor` over the node captured above: the
     // banner is re-rendered when the answer lands, and a `waitFor` holding the
     // element from before it would be asserting against a node the screen has
@@ -74,9 +79,13 @@ describe('sending a test event', () => {
   })
 
   it('disables the menu item and says "Sending…" while the request is open', async () => {
+    // Open until the test has looked, rather than for half a second: opening
+    // the menu again and finding the item can take longer than that on a
+    // loaded machine, and the request would have closed underneath it.
+    const answer = gate()
     server.use(
       http.post('/api/v1/projects/:project/webhooks/:id/test', async () => {
-        await delay(500)
+        await answer.held
         return HttpResponse.json({ error: 'internal', message: 'Nope.' }, { status: 500 })
       }),
     )
@@ -84,6 +93,7 @@ describe('sending a test event', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Marketing site' }))
     const sending = await screen.findByRole('menuitem', { name: 'Sending…' })
     expect(sending).toHaveAttribute('aria-disabled', 'true')
+    answer.release()
   })
 })
 
