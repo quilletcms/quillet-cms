@@ -42,6 +42,14 @@ beforeAll(() => {
   representabilityOf(PROSE)
 })
 
+/**
+ * Two seconds of CPU on a developer's machine. A shared CI runner has taken
+ * 2.3, 2.7 and 9.9 seconds for the same call on the same code, so there the
+ * bound is ten times wider: still far under what a quadratic scan of 200 KB
+ * costs, and no longer a coin toss on a release.
+ */
+const LIMIT = process.env.CI ? 20_000 : 2000
+
 describe('the check answers a large document quickly', () => {
   it.each([
     ['200 KB of prose with a tilde in every path', PROSE],
@@ -53,6 +61,6 @@ describe('the check answers a large document quickly', () => {
     const took = (spent.user + spent.system) / 1000
     // Both are prose whose tildes pair with nothing: accepted, respelled.
     expect(answer).toEqual({ representable: true, canonical: false })
-    expect(took).toBeLessThan(2000)
+    expect(took).toBeLessThan(LIMIT)
   })
 })

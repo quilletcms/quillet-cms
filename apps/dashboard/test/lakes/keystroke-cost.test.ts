@@ -97,6 +97,7 @@ describe('a keystroke in a lake of 10 000 fields', () => {
     // optimisation lost on its own; this one only catches a keystroke grown
     // by an order of magnitude, with room for a slow or busy CI machine and a
     // collection in the middle of it.
-    expect(took).toBeLessThan(150)
+    // Ten times wider on a shared CI runner, as `test/markdown/speed.test.ts` is.
+    expect(took).toBeLessThan(process.env.CI ? 1500 : 150)
   })
 })
