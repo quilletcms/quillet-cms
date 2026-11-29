@@ -7,6 +7,12 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
+Data lake paths: a lake's field is a dotted path taken from its copy's key, and the lake is
+delivered as the nested object those paths make. A lake holds up to 10,000 fields. Run the
+`migrate` step when upgrading, as for every release: the index behind project restore changes.
+
 ### Changed
 
 - **Data lake paths.** A lake's field name is now a path: up to 8 segments of letters,
