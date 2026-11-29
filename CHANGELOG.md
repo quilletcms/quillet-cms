@@ -7,6 +7,12 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-29
+
+The 1.5.0 image was never published: its release run stopped on a timing test that a shared
+CI runner could not meet. Nothing else differs, so this is the first image to carry what the
+1.5.0 section lists — data lake paths, a lake of up to 10,000 fields, and the restore fix.
+
 ## [1.5.0] - 2026-11-29
 
 Data lake paths: a lake's field is a dotted path taken from its copy's key, and the lake is
