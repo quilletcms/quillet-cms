@@ -4,7 +4,6 @@
 # `node_modules` built against macOS would be the wrong binaries for Alpine.
 .git
 .github
-.superpowers
 .turbo
 **/node_modules
 **/dist

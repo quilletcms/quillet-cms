@@ -8,7 +8,6 @@ apps/dashboard/.tanstack/
 coverage/
 *.log
 .DS_Store
-.superpowers/
 
 # TypeScript incremental build metadata
 *.tsbuildinfo
@@ -27,5 +26,5 @@ charts/quillet/charts/
 # The default ASSET_DISK_ROOT
 apps/api/data/
 
-# Agent worktrees
-.claude/worktrees/
+# Other checkouts of this repository kept inside it
+.*/worktrees/
