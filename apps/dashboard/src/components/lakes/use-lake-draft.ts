@@ -4,8 +4,8 @@ import { ApiError, bodyErrorMessage, isApiError } from '@/api/errors'
 import { documentQuery, readDocument, usePutDocument } from '@/api/hooks/documents'
 import { CONFLICT_CODE, UNPROCESSABLE } from '@/components/editor/use-document-draft'
 import {
-  fieldNameProblem,
   MAX_LAKE_FIELDS,
+  pathProblems,
   readLakeBody,
   writeLakeBody,
   type LakeEntry,
@@ -15,11 +15,11 @@ import type { components } from '@/api/schema'
 type DocumentView = components['schemas']['DocumentView']
 
 /**
- * One row of the field table: a field name and the copy it points at.
+ * One row of the field table: a field's path (`name`) and the copy it points at.
  *
- * `id` is the row's own, not its name: the name is the thing being edited, and
+ * `id` is the row's own, not its path: the path is the thing being edited, and
  * a row keyed by it would remount — and lose focus — on every keystroke, and
- * two rows that briefly share a name would be one row to React.
+ * two rows that briefly share a path would be one row to React.
  */
 export interface DraftField {
   id: string
@@ -28,6 +28,7 @@ export interface DraftField {
 }
 
 export interface LakeDraft {
+  /** The rows in stored order — the order a save sends; the table sorts its own copy. */
   fields: DraftField[]
   dirty: boolean
   /** Why each row cannot be saved, by row id: the browser's check, then the last save's 422. */
@@ -40,15 +41,19 @@ export interface LakeDraft {
   /** Whether the last save landed, for the "Saved." banner; gone with the next edit. */
   saved: boolean
   conflict: boolean
-  /** The body a save would send, as the conflict comparison prints it. */
-  serialized: string
+  /** The body a save would send, as the conflict comparison prints it; printed when read. */
+  readonly serialized: string
   /** The body the draft started from, printed the same way. */
-  baseline: string
+  readonly baseline: string
   full: boolean
   rename(id: string, name: string): void
   remove(id: string): void
   add(entries: LakeEntry[]): void
-  save(): Promise<void>
+  /**
+   * Saves the rows. Answers whether the API refused particular rows — said
+   * under them, so the page can take the person to the first.
+   */
+  save(): Promise<boolean>
   /**
    * Saves a new title over the lake as saved, and answers whether it landed —
    * `false` for a conflict, which is the page's banner to say; any other
@@ -60,13 +65,13 @@ export interface LakeDraft {
 }
 
 /**
- * The DOM id of a row's name input, by the row's id — so the page can hand
- * focus to a row after another is removed. Here rather than beside the table,
+ * The DOM id of a row's path input, by the row's id — so the page can hand
+ * focus to a row after another is removed, or back to one that moved. Here rather than beside the table,
  * which exports components only.
  */
 export const fieldInputId = (id: string) => `${id}-name`
 
-/** Where a 422 files a message about one field: `content.<name>`. */
+/** Where a 422 files a message about one field: `content.<path>`, dots and all. */
 const FIELD_PATH = /^content\.(.+)$/
 
 const NONE: ReadonlyMap<string, string> = new Map()
@@ -89,10 +94,14 @@ function print(entries: readonly LakeEntry[]): string {
 /**
  * The draft compared as pairs rather than as the body: `writeLakeBody` folds
  * two rows with one name into one property, and a draft with a duplicate in it
- * must never compare equal to a body that has neither.
+ * must never compare equal to a body that has neither. Pair by pair rather
+ * than printed, since this runs on every keystroke and a lake holds 10 000.
  */
-function pairs(entries: readonly LakeEntry[]): string {
-  return JSON.stringify(entries.map(({ name, key }) => [name, key]))
+function samePairs(a: readonly LakeEntry[], b: readonly LakeEntry[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((entry, i) => entry.name === b[i].name && entry.key === b[i].key)
+  )
 }
 
 /**
@@ -108,7 +117,9 @@ function pairs(entries: readonly LakeEntry[]): string {
  * nothing on it to lose (see `seen`).
  *
  * `dirty` is a comparison with what was last agreed, not a flag, so renaming a
- * field and renaming it back leaves nothing to save.
+ * field and renaming it back leaves nothing to save. The rows stay in stored
+ * order here, and the body, `dirty` and a save with them: the table draws them
+ * sorted by path, and a sort is never an edit.
  */
 export function useLakeDraft(slug: string, env: string, doc: DocumentView): LakeDraft {
   const queryClient = useQueryClient()
@@ -159,28 +170,22 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
   }
 
   /**
-   * Every row against every other row's *current* name, recomputed on every
-   * edit — so renaming one row away from a clash clears the other row too
-   * (Review Focus 1). By count rather than a list per row: at 1000 fields a
-   * list of the others for each one is a million comparisons a keystroke.
+   * Every row's path against every other row's *current* path, recomputed on
+   * every edit — so renaming one row away from a clash, or a copy away from a
+   * group, clears the other row too (Review Focus 1). `pathProblems` judges
+   * them all in one pass; the last save's 422 comes after it.
    */
   const problems = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const { name } of fields) counts.set(name, (counts.get(name) ?? 0) + 1)
+    const byPath = pathProblems(fields.map((field) => field.name))
     const found = new Map<string, string>()
-    for (const { id, name } of fields) {
-      // "The others", as `fieldNameProblem` reads it: the name once more when
-      // another row has it, nothing when no other row does.
-      const others = (counts.get(name) ?? 0) > 1 ? [name] : []
-      const problem = fieldNameProblem(name, others) ?? refused.get(id) ?? null
+    fields.forEach(({ id }, at) => {
+      const problem = byPath[at] ?? refused.get(id) ?? null
       if (problem !== null) found.set(id, problem)
-    }
+    })
     return found.size === 0 ? NONE : found
   }, [fields, refused])
 
-  const serialized = useMemo(() => print(fields), [fields])
-  const baseline = useMemo(() => print(agreed), [agreed])
-  const dirty = useMemo(() => pairs(fields) !== pairs(agreed), [fields, agreed])
+  const dirty = useMemo(() => !samePairs(fields, agreed), [fields, agreed])
 
   /**
    * A newer version, followed — the Reload path's reseed, unasked — when the
@@ -199,8 +204,8 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     }
   }
 
-  async function save() {
-    if (problems.size > 0) return
+  async function save(): Promise<boolean> {
+    if (problems.size > 0) return false
     setConflict(false)
     setRefusal(null)
     setRefusalOf('save')
@@ -226,20 +231,25 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
       setAgreed(sent.map(({ name, key }) => ({ name, key })))
       setHead(saved.contentHash)
       setSaved(true)
+      return false
     } catch (error) {
       if (isApiError(error) && error.code === CONFLICT_CODE) {
         setConflict(true)
-        return
+        return false
       }
       if (isApiError(error) && error.status === UNPROCESSABLE) {
-        // A path naming a field goes under the row that field was sent from
+        // An error path naming a field goes under the row that field was sent from
         // (Review Focus 3); anything else is said in the banner, led by its
         // path, as the editor says what it cannot place.
         const placed = new Map<string, string>()
         const rest: [string, string][] = []
+        // The first row sent with each path, looked up rather than searched
+        // for per message: a refusal can name thousands of fields.
+        const byName = new Map<string, DraftField>()
+        for (const field of sent) if (!byName.has(field.name)) byName.set(field.name, field)
         for (const [path, message] of Object.entries(error.fields)) {
           const name = FIELD_PATH.exec(path)?.[1]
-          const row = name === undefined ? undefined : sent.find((field) => field.name === name)
+          const row = name === undefined ? undefined : byName.get(name)
           if (row) placed.set(row.id, message)
           else rest.push([path, message])
         }
@@ -252,10 +262,11 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
               ),
             )
           }
-          return
+          return true
         }
       }
       setRefusal(bodyErrorMessage(error))
+      return false
     }
   }
 
@@ -340,8 +351,14 @@ export function useLakeDraft(slug: string, env: string, doc: DocumentView): Lake
     saving: put.isPending,
     saved,
     conflict,
-    serialized,
-    baseline,
+    // Printed when read, not on every edit: only the conflict comparison
+    // reads them, and printing 10 000 fields is a cost per keystroke.
+    get serialized() {
+      return print(fields)
+    },
+    get baseline() {
+      return print(agreed)
+    },
     full: fields.length >= MAX_LAKE_FIELDS,
     rename: (id, name) =>
       edit((current) => current.map((field) => (field.id === id ? { ...field, name } : field))),

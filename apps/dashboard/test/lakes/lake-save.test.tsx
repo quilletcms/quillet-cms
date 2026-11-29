@@ -152,7 +152,7 @@ describe('saving a data lake', () => {
             message: 'Could not save the document.',
             fields: {
               'content.cardDeclined': 'Points at a schema.',
-              content: 'A data lake holds at most 1000 fields.',
+              content: 'A data lake holds at most 10000 fields.',
             },
           },
           { status: 422 },
@@ -173,7 +173,7 @@ describe('saving a data lake', () => {
     expect(input('errors/card-declined')).toHaveAttribute('aria-invalid', 'true')
     // Any other path goes to the banner, led by its path.
     expect(
-      screen.getByText('content: A data lake holds at most 1000 fields.', { exact: false }),
+      screen.getByText('content: A data lake holds at most 10000 fields.', { exact: false }),
     ).toBeInTheDocument()
     expect(screen.queryByText('cardDeclined: Points at a schema.', { exact: false })).toBeNull()
     expect(screen.getByText(copy.lakes.couldNotSave)).toBeInTheDocument()
@@ -220,9 +220,9 @@ describe('saving a data lake', () => {
     expect(screen.queryByText(copy.lakes.conflictTitle)).toBeNull()
     expect(
       screen
-        .getAllByRole('textbox', { name: /^Field name for / })
+        .getAllByRole('textbox', { name: /^Path for / })
         .map((box) => (box as HTMLInputElement).value),
-    ).toEqual(['done', 'declined', 'expired', 'retry', 'extra'])
+    ).toEqual(['declined', 'done', 'expired', 'extra', 'retry'])
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
@@ -244,9 +244,9 @@ describe('saving a data lake', () => {
     expect(input('errors/card-declined')).toHaveValue('cardDeclined')
     expect(
       screen
-        .getAllByRole('textbox', { name: /^Field name for / })
+        .getAllByRole('textbox', { name: /^Path for / })
         .map((box) => (box as HTMLInputElement).value),
-    ).toEqual(['done', 'cardDeclined', 'expired', 'retry', 'extra'])
+    ).toEqual(['cardDeclined', 'done', 'expired', 'extra', 'retry'])
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 

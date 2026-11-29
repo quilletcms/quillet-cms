@@ -1,6 +1,6 @@
 import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import { Types, type Model } from 'mongoose'
+import { mongo, Types, type Model } from 'mongoose'
 import { createReadStream } from 'node:fs'
 import { actorRef, type Actor } from '../auth/actor'
 import { isAssetId } from '../assets/asset-id'
@@ -42,6 +42,7 @@ import { EnvironmentsService } from '../environments/environments.service'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { collectReferences, RESERVED_REFERENCE } from '../schemas/references'
 import { SCHEMAS_PREFIX } from '../schemas/schema-key'
+import { MAX_FIELDS } from '../schemas/validate'
 import {
   AssetConflictException,
   AssetsMissingException,
@@ -68,9 +69,14 @@ import {
   type ArchivedAsset,
   type ArchivedDocument,
   type ArchivedFolder,
+  type ArchivedVersion,
   type StageImportInput,
 } from './inputs'
-import { ImportDocument, type ImportDocumentDocument } from './schemas/import-document.schema'
+import {
+  ImportDocument,
+  type ImportDocumentDocument,
+  type StagedDocument,
+} from './schemas/import-document.schema'
 import type { RawBody } from './raw-body'
 import {
   IMPORT_COMMIT_GRACE_MS,
@@ -110,6 +116,14 @@ export type ImportStateView = {
 
 /** The sentence a `documents` key that names nothing gets. */
 const NO_SUCH_ENVIRONMENT = 'No such environment in this project.'
+
+/**
+ * What a version too large for one database row is told. No CMS could have
+ * written it — each version is a row of its own there — so only an archive
+ * edited by hand reaches this.
+ */
+export const VERSION_TOO_LARGE =
+  'This version is larger than one database row can hold, so it cannot be restored.'
 
 /** What an abort of an import that is mid-commit is told. */
 export const BUSY_COMMITTING =
@@ -206,6 +220,7 @@ export class ImportsService {
     this.checkLakes(ctx, input, fields)
     this.checkAssetIds(input.assets, fields)
     this.checkFolders(input.folders, fields)
+    const rows = this.stagingRows(input, fields)
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
 
     await this.assertEmpty(ctx, resolved)
@@ -240,21 +255,13 @@ export class ImportsService {
     // forty thousand documents is forty thousand rows, and one insert of that
     // size is a request no server should be asked to hold in memory.
     for (const env of envKeys) {
-      const rows = input.documents[env].map((archived) => ({
-        importId: record._id,
-        env,
-        key: archived.document.key,
-        locale: archived.document.locale,
-        document: archived.document,
-        published: archived.published,
-        // Reversed once, here, so every later reader gets history in the order
-        // it has to be written in and nobody has to remember which way round
-        // the archive stores it.
-        versions: [...archived.versions].reverse(),
-        expiresAt,
-      }))
-      for (let at = 0; at < rows.length; at += INSERT_BATCH) {
-        await this.staged.insertMany(rows.slice(at, at + INSERT_BATCH))
+      const staged = rows.get(env) ?? []
+      for (let at = 0; at < staged.length; at += INSERT_BATCH) {
+        await this.staged.insertMany(
+          staged
+            .slice(at, at + INSERT_BATCH)
+            .map((row) => ({ importId: record._id, ...row, expiresAt })),
+        )
       }
     }
 
@@ -267,6 +274,76 @@ export class ImportsService {
       },
       environments: envKeys,
     }
+  }
+
+  /**
+   * Every archived document as the staging rows it is written as, per
+   * environment, and a field error for each version no row could hold.
+   *
+   * A history goes into one row while it fits under `STAGED_ROW_BYTES` and
+   * continues in the next `part` when it does not, so no row passes Mongo's
+   * 16 MB however many times a document was saved. What that relies on is a
+   * single version fitting in a row beside its document, and one written by a
+   * CMS always does: there every version is a row of its own, under the same
+   * limit, and its archived form holds less than that row. A version that does
+   * not fit was made by hand, and is refused here, before anything is written.
+   *
+   * Sized with the driver's own `calculateObjectSize`, against the row as it
+   * will be inserted: the import's id and expiry are fixed-size values, so a
+   * stand-in for each weighs exactly what the real one will.
+   */
+  private stagingRows(
+    input: StageImportInput,
+    fields: FieldErrors,
+  ): Map<string, Omit<ImportDocument, 'importId' | 'expiresAt'>[]> {
+    const rows = new Map<string, Omit<ImportDocument, 'importId' | 'expiresAt'>[]>()
+    for (const [env, archived] of Object.entries(input.documents)) {
+      const staged: Omit<ImportDocument, 'importId' | 'expiresAt'>[] = []
+      for (const entry of archived) {
+        const envelope = {
+          env,
+          key: entry.document.key,
+          locale: entry.document.locale,
+          document: entry.document,
+          published: entry.published,
+        }
+        const empty = mongo.BSON.calculateObjectSize({
+          importId: new Types.ObjectId(),
+          ...envelope,
+          part: 0,
+          versions: [],
+          expiresAt: new Date(0),
+        })
+        let versions: ArchivedVersion[] = []
+        let size = empty
+        // Counted within the document: its first row is part 0 wherever the
+        // document sits in the archive.
+        let part = 0
+        // Reversed once, here, so every later reader gets history in the order
+        // it has to be written in and nobody has to remember which way round
+        // the archive stores it.
+        for (const version of [...entry.versions].reverse()) {
+          const body = mongo.BSON.calculateObjectSize(version)
+          // An array element is a type byte, its index as a C string, and the value.
+          const element = (index: number): number => 2 + String(index).length + body
+          if (versions.length > 0 && size + element(versions.length) > STAGED_ROW_BYTES) {
+            staged.push({ ...envelope, part: part++, versions })
+            versions = []
+            size = empty
+          }
+          if (size + element(versions.length) > STAGED_ROW_BYTES) {
+            const at = `documents.${env}.${entry.document.key}.${entry.document.locale}`
+            fields[`${at}.versions.${version.number}`] ??= VERSION_TOO_LARGE
+            continue
+          }
+          size += element(versions.length)
+          versions.push(version)
+        }
+        if (versions.length > 0) staged.push({ ...envelope, part, versions })
+      }
+      rows.set(env, staged)
+    }
+    return rows
   }
 
   /**
@@ -389,12 +466,18 @@ export class ImportsService {
         if (locale !== ctx.project.defaultLocale)
           fields[`${at}.locale`] ??= LAKE_DEFAULT_LOCALE_ONLY
         if (schema !== null) fields[`${at}.schema`] ??= LAKE_HAS_NO_SCHEMA
+        // At most `MAX_FIELDS` per lake, across its versions, newest first, as
+        // `lakeShapeErrors` caps one body: twenty saves of a lake of 10,000
+        // bad fields would otherwise be a refusal of megabytes.
+        let named = 0
         for (const version of entry.versions) {
           const errors = lakeShapeErrors(bodyOf(version))
           if (errors === null) continue
           for (const [path, message] of Object.entries(errors)) {
+            if (named >= MAX_FIELDS) break
             const field = `${at}.versions.${version.number}${path === '' ? '' : `.${path}`}`
             fields[field] ??= message
+            named += 1
           }
         }
       }
@@ -1069,9 +1152,29 @@ export class ImportsService {
     return swept
   }
 
-  /** The staged documents of one environment, in key then locale order. */
-  async stagedOf(importId: Types.ObjectId, env: string): Promise<ImportDocumentDocument[]> {
-    return this.staged.find({ importId, env }).sort({ key: 1, locale: 1 }).exec()
+  /**
+   * The staged documents of one environment, in key then locale order, each
+   * with its whole history: the parts `stagingRows` cut it into, joined in
+   * `part` order. A row staged before `part` existed has none and sorts first,
+   * which is right — it was the whole history.
+   */
+  async stagedOf(importId: Types.ObjectId, env: string): Promise<StagedDocument[]> {
+    const rows = await this.staged
+      .find({ importId, env })
+      .sort({ key: 1, locale: 1, part: 1 })
+      .lean<ImportDocument[]>()
+      .exec()
+    const documents: StagedDocument[] = []
+    for (const row of rows) {
+      const last = documents.at(-1)
+      if (last !== undefined && last.key === row.key && last.locale === row.locale) {
+        for (const version of row.versions) last.versions.push(version)
+        continue
+      }
+      const { key, locale, document, published, versions } = row
+      documents.push({ key, locale, document, published, versions: [...versions] })
+    }
+    return documents
   }
 
   /** Records that one environment is written, so a retry skips it. */
@@ -1213,6 +1316,12 @@ export class ImportsService {
 
 /** How many staged rows go into one `insertMany`. */
 const INSERT_BATCH = 500
+
+/**
+ * The most one staging row may weigh: Mongo's 16 MB, less 16 KB for what
+ * Mongoose adds to the row (`_id`, `__v`) and for rounding in the sizing.
+ */
+const STAGED_ROW_BYTES = 16 * 1024 * 1024 - 16 * 1024
 
 /**
  * Whether this row's `committing` claim is one no process is behind any more.

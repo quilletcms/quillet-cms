@@ -3,9 +3,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { copy } from '@/lib/copy'
+import { MAX_LAKE_FIELDS } from '@/lib/lakes'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { documentId, seedLakeWorld, state } from '../msw/state'
+import { documentId, seedLakeWorld, seedLargeLake, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const ONE = '/api/v1/projects/:project/envs/:env/documents/*'
@@ -63,11 +64,10 @@ const footerOf = (dialog: HTMLElement) =>
 /** The lake `common-buttons`, as the test double holds it now. */
 const commonButtons = () => state.documents.get(documentId('_lakes/common-buttons', 'en-US'))!
 
-const fieldName = (dialog: HTMLElement) =>
-  within(dialog).getByRole('textbox', { name: 'Field name' })
+const pathInput = (dialog: HTMLElement) => within(dialog).getByRole('textbox', { name: 'Path' })
 
 describe('Add to data lake', () => {
-  it('adds the copy to the chosen lake under a prefilled name, as a draft', async () => {
+  it('adds the copy to the chosen lake under a prefilled path, as a draft', async () => {
     seedLakeWorld()
     // Arranged and tagged, so the save can be seen to keep both.
     state.documents.set(documentId('_lakes/common-buttons', 'en-US'), {
@@ -79,13 +79,13 @@ describe('Add to data lake', () => {
     const dialog = await openDialog('/p/acme/content/errors/retry')
     expect(dialog).toHaveTextContent(copy.lakes.addToLakeDescription('errors/retry'))
     await chooseLake(dialog, 'common-buttons')
-    await waitFor(() => expect(fieldName(dialog)).toHaveValue('retry'))
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('errors.retry'))
 
     const before = commonButtons()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
 
     expect(
-      await within(dialog).findByText(copy.lakes.addedToLake('common-buttons', 'retry')),
+      await within(dialog).findByText(copy.lakes.addedToLake('common-buttons', 'errors.retry')),
     ).toBeInTheDocument()
     expect(within(dialog).getByRole('link', { name: 'Open common-buttons' })).toHaveAttribute(
       'href',
@@ -111,8 +111,11 @@ describe('Add to data lake', () => {
       order: unknown
       tags: unknown
     }
-    expect(Object.keys(body.content)).toEqual(['done', 'retry'])
-    expect(body.content).toEqual({ done: { $ref: 'common/done' }, retry: { $ref: 'errors/retry' } })
+    expect(Object.keys(body.content)).toEqual(['done', 'errors.retry'])
+    expect(body.content).toEqual({
+      done: { $ref: 'common/done' },
+      'errors.retry': { $ref: 'errors/retry' },
+    })
     expect(body.title).toBe('Shared buttons')
     expect(body.order).toBe(3)
     expect(body.tags).toEqual(['shared', 'buttons'])
@@ -129,7 +132,9 @@ describe('Add to data lake', () => {
       name: copy.lakes.inLakes,
     })
     const link = await within(lakes).findByRole('link', { name: 'common-buttons' })
-    expect(within(link.closest('li') as HTMLElement).getByText('as retry')).toBeInTheDocument()
+    expect(
+      within(link.closest('li') as HTMLElement).getByText('as errors.retry'),
+    ).toBeInTheDocument()
   })
 
   it('appends to the lake as it is when Add is pressed, not as the dialog first read it', async () => {
@@ -137,7 +142,7 @@ describe('Add to data lake', () => {
     const seen = recordLake('common-buttons')
     const dialog = await openDialog('/p/acme/content/errors/retry')
     await chooseLake(dialog, 'common-buttons')
-    await waitFor(() => expect(fieldName(dialog)).toHaveValue('retry'))
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('errors.retry'))
 
     // Another editor adds a field while the dialog is open.
     const opened = commonButtons()
@@ -154,41 +159,59 @@ describe('Add to data lake', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
     expect(
-      await within(dialog).findByText(copy.lakes.addedToLake('common-buttons', 'retry')),
+      await within(dialog).findByText(copy.lakes.addedToLake('common-buttons', 'errors.retry')),
     ).toBeInTheDocument()
 
     const put = seen.find((request) => request.method === 'PUT')!
     expect(put.ifMatch).toBe(`W/"${theirs.contentHash}"`)
     await waitFor(() => expect(put.body).not.toBeNull())
     const body = put.body as { content: object }
-    expect(Object.keys(body.content)).toEqual(['done', 'cancel', 'retry'])
+    expect(Object.keys(body.content)).toEqual(['done', 'cancel', 'errors.retry'])
     expect(body.content).toEqual({
       done: { $ref: 'common/done' },
       cancel: { $ref: 'common/cancel' },
-      retry: { $ref: 'errors/retry' },
+      'errors.retry': { $ref: 'errors/retry' },
     })
   })
 
-  it('prefills past names the lake already holds', async () => {
+  it('prefills past paths the lake already holds', async () => {
     seedLakeWorld()
+    state.documents.set(documentId('_lakes/common-buttons', 'en-US'), {
+      ...commonButtons(),
+      content: { 'common.done': { $ref: 'common/done' } },
+    })
     const dialog = await openDialog('/p/acme/content/common/done')
     await chooseLake(dialog, 'common-buttons')
 
-    await waitFor(() => expect(fieldName(dialog)).toHaveValue('done2'))
-    expect(within(dialog).getByText(copy.lakes.alreadyInLake(['done']))).toBeInTheDocument()
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('common.done-2'))
+    expect(within(dialog).getByText(copy.lakes.alreadyInLake(['common.done']))).toBeInTheDocument()
   })
 
-  it('checks the name against the chosen lake', async () => {
+  it('checks the path against the chosen lake', async () => {
     seedLakeWorld()
     const dialog = await openDialog('/p/acme/content/errors/retry')
     await chooseLake(dialog, 'common-buttons')
-    await waitFor(() => expect(fieldName(dialog)).toHaveValue('retry'))
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('errors.retry'))
 
-    await userEvent.clear(fieldName(dialog))
-    await userEvent.type(fieldName(dialog), 'done')
+    await userEvent.clear(pathInput(dialog))
+    await userEvent.type(pathInput(dialog), 'done')
 
-    expect(within(dialog).getByText(copy.lakes.fieldNameTaken)).toBeInTheDocument()
-    expect(fieldName(dialog)).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByText(copy.lakes.pathTaken)).toBeInTheDocument()
+    expect(pathInput(dialog)).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled()
+  })
+
+  it('refuses a path that would sit inside a copy the lake holds', async () => {
+    seedLakeWorld()
+    const dialog = await openDialog('/p/acme/content/errors/retry')
+    await chooseLake(dialog, 'common-buttons')
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('errors.retry'))
+
+    await userEvent.clear(pathInput(dialog))
+    await userEvent.type(pathInput(dialog), 'done.x')
+
+    expect(pathInput(dialog)).toHaveAccessibleDescription(copy.lakes.pathInsideCopy('done'))
+    expect(pathInput(dialog)).toHaveAttribute('aria-invalid', 'true')
     expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled()
   })
 
@@ -203,20 +226,14 @@ describe('Add to data lake', () => {
     expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull()
   })
 
-  it('refuses past 1000 fields', async () => {
+  it('refuses past 10 000 fields', async () => {
     seedLakeWorld()
-    const content = Object.fromEntries(
-      Array.from({ length: 1000 }, (_, i) => [`field${i}`, { $ref: `bulk/copy-${i}` }]),
-    )
-    state.documents.set(
-      documentId('_lakes/big', 'en-US'),
-      fx.documentView({ key: '_lakes/big', title: 'Big', content }),
-    )
+    seedLargeLake(MAX_LAKE_FIELDS)
     const dialog = await openDialog('/p/acme/content/errors/retry')
     await chooseLake(dialog, 'big')
 
     expect(
-      await within(dialog).findByText('A data lake holds at most 1000 fields.'),
+      await within(dialog).findByText('A data lake holds at most 10 000 fields.'),
     ).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled()
   })
@@ -232,7 +249,7 @@ describe('Add to data lake', () => {
     )
     const dialog = await openDialog('/p/acme/content/errors/retry')
     await chooseLake(dialog, 'common-buttons')
-    await waitFor(() => expect(fieldName(dialog)).toHaveValue('retry'))
+    await waitFor(() => expect(pathInput(dialog)).toHaveValue('errors.retry'))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(copy.lakes.lakeMovedOn)

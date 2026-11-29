@@ -39,7 +39,7 @@ import {
 } from './inputs'
 import { AssetConflictException, AssetsMissingException } from './errors'
 import { ImportsService, type ImportContext } from './imports.service'
-import type { ImportDocumentDocument } from './schemas/import-document.schema'
+import type { StagedDocument } from './schemas/import-document.schema'
 import type { ImportAsset, ProjectImportDocument } from './schemas/import.schema'
 
 /** One restored document the schemas now in force refuse. */
@@ -592,7 +592,7 @@ export class ImportCommitService {
   private async writeDocuments(
     session: ClientSession,
     ctx: ContentContext,
-    staged: ImportDocumentDocument[],
+    staged: StagedDocument[],
   ): Promise<{ documents: number; versions: number; published: number }> {
     let versions = 0
     let published = 0
@@ -662,11 +662,8 @@ export class ImportCommitService {
    * The order the rows have to be written in: components, then the default
    * locale, then everything else — each group in key order.
    */
-  private inWriteOrder(
-    ctx: ContentContext,
-    staged: ImportDocumentDocument[],
-  ): ImportDocumentDocument[] {
-    const rank = (row: ImportDocumentDocument): number => {
+  private inWriteOrder(ctx: ContentContext, staged: StagedDocument[]): StagedDocument[] {
+    const rank = (row: StagedDocument): number => {
       if (row.key.startsWith(SCHEMAS_PREFIX)) return 0
       return row.locale === ctx.project.defaultLocale ? 1 : 2
     }
@@ -690,7 +687,7 @@ export class ImportCommitService {
   private async deriveFields(
     session: ClientSession,
     ctx: ContentContext,
-    staged: ImportDocumentDocument[],
+    staged: StagedDocument[],
   ): Promise<void> {
     await this.derived.deriveDerivedFields(
       session,

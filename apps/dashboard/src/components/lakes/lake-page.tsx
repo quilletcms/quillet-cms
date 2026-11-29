@@ -27,21 +27,24 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
-import { lakeLoadSnippet, lakeNotice, MAX_LAKE_FIELDS, readLakeBody } from '@/lib/lakes'
+import { lakeLoadSnippet, lakeNotice, MAX_LAKE_FIELDS, pathSorter, readLakeBody } from '@/lib/lakes'
 import { AddCopiesDialog } from './add-copies-dialog'
 import { DeleteLake } from './delete-lake'
 import { EditTitleDialog } from './edit-title-dialog'
-import { FieldTable } from './field-table'
+import { FieldTable, type FieldTableHandle } from './field-table'
 import { UnpublishedNotice } from './unpublished-notice'
-import { fieldInputId, useLakeDraft } from './use-lake-draft'
+import { useLakeDraft, type DraftField } from './use-lake-draft'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
 type EnvironmentView = components['schemas']['EnvironmentView']
 type ProjectView = components['schemas']['ProjectView']
 
-/** `focusAfterRemove`'s answer when no row is left; never a row id, which is `field-<n>`. */
+/** `focusNext`'s answer when no row is left; never a row id, which is `field-<n>`. */
 const ADD_COPIES = 'add-copies'
+
+/** How long "Moved to row …" stays: news about the edit just made, not about the lake. */
+const MOVED_FOR = 5000
 
 /**
  * A failure as a sentence for the person reading it — the builder's rule: the
@@ -65,10 +68,11 @@ interface LakePageProps {
 }
 
 /**
- * One data lake (design §8.2): its fields in a table, edited in a local draft
- * until Save, with the document editor's history, publish controls, conflict
- * handling and unsaved-changes guard over it — a lake is a document, so those
- * are the editor's own components rather than copies of them.
+ * One data lake (design §8.2): its fields in a table sorted by path, edited in
+ * a local draft until Save, with the document editor's history, publish
+ * controls, conflict handling and unsaved-changes guard over it — a lake is a
+ * document, so those are the editor's own components rather than copies of
+ * them.
  *
  * Mounted keyed by environment and name (`lakes/$name.tsx`), so switching
  * either is a new draft from that environment's read: an edit made on staging
@@ -91,31 +95,98 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   const titleHintId = useId()
   const actionsTrigger = useRef<HTMLButtonElement>(null)
   const addCopiesButton = useRef<HTMLButtonElement>(null)
+  const table = useRef<FieldTableHandle>(null)
 
   /**
-   * Where focus goes once a row is removed: the menu it was removed from went
-   * with the row, and a keyboard user would land on `<body>`. The next row's
-   * name, or the previous one's for the last row, or Add copies when no row
-   * is left — which is still there when the table itself is not. A row id,
-   * or `ADD_COPIES`, held until the draft has drawn without the row.
+   * The row whose path is being typed, and the path it had when the typing
+   * began (spec §6.1). It is drawn where that path sorts until the edit is
+   * committed — focus leaves the input, or Enter — so the row a person is
+   * typing in never jumps away from them a keystroke at a time.
    */
-  const focusAfterRemove = useRef<string | null>(null)
+  const [held, setHeld] = useState<{ id: string; name: string } | null>(null)
+  // One sorter for the page's life, which remembers its last order: while a
+  // path is typed the order cannot change, and 10 000 rows are not sorted
+  // again on every keystroke.
+  const [sortRows] = useState(() => pathSorter<DraftField>())
+  const rows = useMemo(() => sortRows(draft.fields, held), [sortRows, draft.fields, held])
+
+  /**
+   * Where focus goes once the rows are drawn again, a row id or `ADD_COPIES`.
+   *
+   * After a removal: the menu it was removed from went with the row, and a
+   * keyboard user would land on `<body>`. The next row's path in the order
+   * drawn, or the previous one's for the last row, or Add copies when no row
+   * is left — which is still there when the table itself is not.
+   *
+   * After Enter: the row that moved, moved with its input, and a DOM move
+   * does not keep focus where it was.
+   */
+  const focusNext = useRef<string | null>(null)
+  useEffect(() => {
+    const target = focusNext.current
+    if (target === null) return
+    focusNext.current = null
+    // A row through the table, which draws it first if it is out of view.
+    if (target === ADD_COPIES) addCopiesButton.current?.focus()
+    else table.current?.focusRow(target)
+  }, [rows])
+
+  /**
+   * A Save refused for a path — by the browser's check, or by the API under
+   * particular rows — takes the person to the first row in the order drawn
+   * that says why: in a lake of thousands it may be far out of view. Counted
+   * rather than flagged, so a second refusal for the same row goes there again.
+   */
+  const [refusedAt, setRefusedAt] = useState(0)
+  const revealed = useRef(0)
+  useEffect(() => {
+    if (refusedAt === revealed.current) return
+    revealed.current = refusedAt
+    const first = rows.find((row) => draft.problems.has(row.id))
+    if (first !== undefined) table.current?.focusRow(first.id)
+  }, [refusedAt, rows, draft.problems])
+
+  const rename = (id: string, name: string) => {
+    if (held?.id !== id) {
+      const before = draft.fields.find((field) => field.id === id)
+      if (before !== undefined) setHeld({ id, name: before.name })
+    }
+    draft.rename(id, name)
+  }
+  /**
+   * Where a row went that moved when focus left it — a Tab on, a click away —
+   * said in the status line rather than by taking focus after it: the person
+   * has gone on to something else, and the row may now be thousands of rows
+   * from what they see. Enter takes focus with the row, which says it.
+   */
+  const [moved, setMoved] = useState('')
+  useEffect(() => {
+    if (moved === '') return
+    const timer = setTimeout(() => setMoved(''), MOVED_FOR)
+    return () => clearTimeout(timer)
+  }, [moved])
+
+  const commit = (id: string, how: 'blur' | 'enter') => {
+    // Nothing held, nothing moves, and no redraw to hand focus on after.
+    if (held?.id !== id) return
+    if (how === 'enter') focusNext.current = id
+    else {
+      // The order the next render draws, asked for now: the sorter keeps it,
+      // so that render does not sort again.
+      const to = sortRows(draft.fields, null).findIndex((row) => row.id === id)
+      const from = rows.findIndex((row) => row.id === id)
+      // Its row in the table's count, the header being row 1, as a screen
+      // reader names it.
+      if (to !== from) setMoved(copy.lakes.movedToRow(to + 2))
+    }
+    setHeld(null)
+  }
   const removeField = (id: string) => {
-    const at = draft.fields.findIndex((field) => field.id === id)
-    const next = draft.fields[at + 1] ?? draft.fields[at - 1]
-    focusAfterRemove.current = next === undefined ? ADD_COPIES : next.id
+    const at = rows.findIndex((field) => field.id === id)
+    const next = rows[at + 1] ?? rows[at - 1]
+    focusNext.current = next === undefined ? ADD_COPIES : next.id
     draft.remove(id)
   }
-  useEffect(() => {
-    const target = focusAfterRemove.current
-    if (target === null) return
-    focusAfterRemove.current = null
-    const element =
-      target === ADD_COPIES
-        ? addCopiesButton.current
-        : document.getElementById(fieldInputId(target))
-    element?.focus()
-  }, [draft.fields])
 
   const shown =
     locale !== undefined && project.locales.includes(locale) ? locale : project.defaultLocale
@@ -197,7 +268,11 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         title={named ? undefined : copy.lakes.fixNamesFirst}
         className="aria-disabled:opacity-70"
         onClick={() => {
-          if (savable) void draft.save()
+          if (!named) setRefusedAt((n) => n + 1)
+          else if (savable)
+            void draft.save().then((refused) => {
+              if (refused) setRefusedAt((n) => n + 1)
+            })
         }}
       >
         Save
@@ -363,6 +438,12 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
             ))}
           </NativeSelect>
         </div>
+        {/* Always there, empty or not, so what is put in it is announced; between
+            the two controls, where it shifts nothing. A live region without
+            the `status` role, which is the Saved banner's to have. */}
+        <p aria-live="polite" className="text-xs text-muted-foreground">
+          {moved}
+        </p>
         {/* `aria-disabled` for Save's reason: a full lake's button is still
             there to land on, and says why it does nothing. */}
         <Button
@@ -464,17 +545,19 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
             <p className="text-sm text-muted-foreground">{copy.lakes.allRemoved}</p>
           ) : null}
           <FieldTable
+            ref={table}
             slug={project.slug}
             urlEnv={urlEnv}
             locales={project.locales}
             defaultLocale={project.defaultLocale}
             locale={shown}
-            fields={draft.fields}
+            fields={rows}
             info={info}
             infoError={fields.error}
             onRetry={() => void fields.refetch()}
             problems={draft.problems}
-            onRename={draft.rename}
+            onRename={rename}
+            onCommit={commit}
             onRemove={removeField}
           />
         </>

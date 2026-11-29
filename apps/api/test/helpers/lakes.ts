@@ -96,8 +96,8 @@ export async function seedLakeProject(
 }
 
 /**
- * Many published text copies in one locale, for a suite that needs a thousand
- * of them and has no interest in how they got there.
+ * Many published text copies in one locale, for a suite that needs thousands
+ * of them — a full lake is 10,000 — and has no interest in how they got there.
  *
  * The first goes through the API — saved and published — and every other is a
  * clone of its two rows with the key, the body, the hash and the ids changed,

@@ -7,7 +7,7 @@ import { MAX_LAKE_FIELDS } from '@/lib/lakes'
 import { fx } from '../msw/fixtures'
 import { gate } from '../msw/gate'
 import { server } from '../msw/server'
-import { documentId, seedLakeWorld, state } from '../msw/state'
+import { documentId, seedLakeWorld, seedLargeLake, state } from '../msw/state'
 import { renderRoute } from '../render'
 import type { components } from '@/api/schema'
 
@@ -39,13 +39,10 @@ function seed() {
   put(text('errors/404', 'Not found'))
 }
 
-/** A lake of `n` fields, each pointing at a copy of its own. */
+/** The seed, and `_lakes/big` holding `n` fields. */
 function seedFullLake(n: number) {
   seed()
-  const content = Object.fromEntries(
-    Array.from({ length: n }, (_, i) => [`field${i}`, { $ref: `bulk/copy-${i}` }]),
-  )
-  put(fx.documentView({ key: '_lakes/big', title: 'Big', content }))
+  seedLargeLake(n)
 }
 
 /** Every write the page sends, method and address, read off the wire. */
@@ -135,7 +132,7 @@ describe('Add copies', () => {
     expect(within(again).getByRole('button', { name: copy.lakes.addN(0) })).toBeDisabled()
   })
 
-  it('adds a pick under the name the person gave it', async () => {
+  it('adds a pick under the path the person gave it', async () => {
     seed()
     const dialog = await openPicker()
     await group()
@@ -246,33 +243,37 @@ describe('Add copies', () => {
     expect(box('common/done')).toBeChecked()
   })
 
-  it('prefills camelCase names and numbers a collision', async () => {
+  it('prefills the key’s path and numbers a collision', async () => {
     seed()
+    put(text('api/v1.2/title', 'Title'))
+    put(text('api/v1-2/title', 'Title'))
     const dialog = await openPicker()
     await group()
 
-    // Review Focus 2: two picks whose last segments collide with `done`, and
-    // with each other, in one batch.
     await userEvent.click(box('common/done'))
-    expect(nameInput(dialog, 'common/done')).toHaveValue('done2')
+    expect(nameInput(dialog, 'common/done')).toHaveValue('common.done')
     await userEvent.click(box('buttons/done'))
-    expect(nameInput(dialog, 'buttons/done')).toHaveValue('done3')
-    await userEvent.click(box('common/done'))
-    expect(
-      within(dialog).queryByRole('textbox', { name: copy.lakes.fieldInput('common/done') }),
-    ).toBeNull()
-    expect(nameInput(dialog, 'buttons/done')).toHaveValue('done3')
-
-    // Review Focus 4: a segment that is not an identifier.
+    expect(nameInput(dialog, 'buttons/done')).toHaveValue('buttons.done')
     await userEvent.click(box('errors/404'))
-    expect(nameInput(dialog, 'errors/404')).toHaveValue('_404')
-    await userEvent.click(box('errors/card-declined'))
-    expect(nameInput(dialog, 'errors/card-declined')).toHaveValue('cardDeclined2')
+    expect(nameInput(dialog, 'errors/404')).toHaveValue('errors.404')
+
+    // Review Focus 1: two keys that give one path, in one batch. A `.` in a
+    // key segment becomes `-`, so the second is numbered.
+    await userEvent.click(box('api/v1.2/title'))
+    expect(nameInput(dialog, 'api/v1.2/title')).toHaveValue('api.v1-2.title')
+    await userEvent.click(box('api/v1-2/title'))
+    expect(nameInput(dialog, 'api/v1-2/title')).toHaveValue('api.v1-2.title-2')
+    // Unticking the first never renames the second (Review Focus 2).
+    await userEvent.click(box('api/v1.2/title'))
+    expect(
+      within(dialog).queryByRole('textbox', { name: copy.lakes.fieldInput('api/v1.2/title') }),
+    ).toBeNull()
+    expect(nameInput(dialog, 'api/v1-2/title')).toHaveValue('api.v1-2.title-2')
 
     expect(within(dialog).getByRole('heading', { name: copy.lakes.fieldNames })).toBeInTheDocument()
   })
 
-  it('checks the names before adding, against the lake and the batch', async () => {
+  it('checks the paths before adding, against the lake and the batch', async () => {
     seed()
     const dialog = await openPicker()
     await group()
@@ -285,10 +286,10 @@ describe('Add copies', () => {
     await userEvent.clear(field)
     await userEvent.type(field, 'retry')
     expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(field).toHaveAccessibleDescription(copy.lakes.fieldNameTaken)
+    expect(field).toHaveAccessibleDescription(copy.lakes.pathTaken)
     expect(add).toBeDisabled()
 
-    // Against the batch too: two picks given one name are both refused.
+    // Against the batch too: two picks given one path are both refused.
     await userEvent.clear(field)
     await userEvent.type(field, 'ok')
     expect(add).toBeEnabled()
@@ -296,8 +297,8 @@ describe('Add copies', () => {
     const other = nameInput(dialog, 'errors/404')
     await userEvent.clear(other)
     await userEvent.type(other, 'ok')
-    expect(field).toHaveAccessibleDescription(copy.lakes.fieldNameTaken)
-    expect(other).toHaveAccessibleDescription(copy.lakes.fieldNameTaken)
+    expect(field).toHaveAccessibleDescription(copy.lakes.pathTaken)
+    expect(other).toHaveAccessibleDescription(copy.lakes.pathTaken)
     expect(within(dialog).getByRole('button', { name: copy.lakes.addN(2) })).toBeDisabled()
   })
 
@@ -314,11 +315,12 @@ describe('Add copies', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const table = screen.getByRole('table', { name: 'Fields' })
+    // Drawn sorted by path: the picks land where their paths sort, not at the end.
     expect(
       within(table)
         .getAllByRole('textbox')
         .map((input) => (input as HTMLInputElement).value),
-    ).toEqual(['done', 'cardDeclined', 'expired', 'retry', 'done2', '_404'])
+    ).toEqual(['buttons.done', 'cardDeclined', 'done', 'errors.404', 'expired', 'retry'])
     for (const key of ['buttons/done', 'errors/404']) {
       const row = screen
         .getByRole('textbox', { name: copy.lakes.fieldInput(key) })
@@ -329,12 +331,12 @@ describe('Add copies', () => {
     expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled')
   })
 
-  it('stops at 1000 fields', async () => {
-    seedFullLake(999)
+  it('stops at 10 000 fields', async () => {
+    seedFullLake(MAX_LAKE_FIELDS - 1)
     const dialog = await openPicker('/p/acme/lakes/big')
     await group()
     expect(
-      within(dialog).getByText('A data lake holds at most 1000 fields; 1 more fit.'),
+      within(dialog).getByText('A data lake holds at most 10 000 fields; 1 more fit.'),
     ).toBeInTheDocument()
 
     await userEvent.click(box('buttons/done'))

@@ -114,7 +114,9 @@ export class TypesController {
       'the defaults applied reads `quillet/schemas/*.json`, which is the one place they ' +
       'live. A singleton has no type of its own: the site reads `_singletons/settings` ' +
       'as `Settings`. A `Lakes` map follows `Schemas`: one property per data lake, an ' +
-      'object of its fields, each `string | null` for a text or md copy, the bound ' +
+      'object type that follows the lake’s paths — a group is a nested object type, a ' +
+      'segment that is not an identifier is quoted — each leaf `string | null` for a ' +
+      'text or md copy, the bound ' +
       "`Schemas['<name>'] | null` for a json copy, `unknown | null` otherwise, and `null` " +
       'for a copy that does not exist. Published versions by default — what a build ' +
       'against delivery should be typed by — and the drafts with `draft=1`. The `ETag` ' +

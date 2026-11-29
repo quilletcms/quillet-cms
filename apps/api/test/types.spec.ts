@@ -136,6 +136,46 @@ describe('the type generator', () => {
     )
   })
 
+  it('types a nested lake as nested object types, quoting a segment that is not an identifier', async () => {
+    const output = await generateTypes([{ name: 'hero', content: HERO }], ORIGIN, [
+      {
+        name: 'site',
+        fields: [
+          { name: 'errors.card-declined', type: 'text', schema: null },
+          { name: 'done', type: 'md', schema: null },
+          { name: 'errors.expired', type: null, schema: null },
+          { name: 'page.home.hero', type: 'json', schema: 'hero' },
+          { name: 'status.ok', type: 'text', schema: null },
+          { name: 'status.404', type: 'text', schema: null }, // Review Focus 1: stored order, quoted
+          { name: 'constructor', type: 'json', schema: null },
+        ],
+      },
+    ])
+
+    expect(output).toContain(
+      'export interface Lakes {\n' +
+        '  site: {\n' +
+        '    errors: {\n' +
+        "      'card-declined': string | null\n" +
+        '      expired: null\n' +
+        '    }\n' +
+        '    done: string | null\n' +
+        '    page: {\n' +
+        '      home: {\n' +
+        "        hero: Schemas['hero'] | null\n" +
+        '      }\n' +
+        '    }\n' +
+        '    status: {\n' +
+        '      ok: string | null\n' +
+        "      '404': string | null\n" +
+        '    }\n' +
+        '    constructor: unknown | null\n' +
+        '  }\n' +
+        '}\n',
+    )
+    expect(await complaintsAbout(output)).toEqual([])
+  })
+
   it('names the lakes map Lakes2 beside a component of its own called lakes', async () => {
     const output = await generateTypes([{ name: 'lakes', content: CTA }], ORIGIN, [
       { name: 'menu', fields: [{ name: 'label', type: 'md', schema: null }] },
@@ -448,6 +488,14 @@ describe('the type generator', () => {
             { name: 'faq', type: 'json', schema: 'faq-item' },
             { name: 'raw', type: 'json', schema: null },
             { name: 'expired', type: null, schema: null },
+          ],
+        },
+        {
+          name: 'nested',
+          fields: [
+            { name: 'a.b.c.d.e.f.g.h', type: 'text', schema: null },
+            { name: 'a'.repeat(256), type: 'json', schema: 'hero' },
+            { name: 'v1-2.label', type: 'text', schema: null },
           ],
         },
       ],

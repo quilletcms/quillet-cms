@@ -90,7 +90,9 @@ export class ImportController {
       'documents at all, deleted ones included (409 `not_empty`); every key must be a ' +
       'legal key and every locale one of the project’s (422 on `locales`, naming the ' +
       'missing ones); every version history must run consecutively upwards with each ' +
-      '`contentHash` recomputed and matching; a `published` pointer must name a ' +
+      '`contentHash` recomputed and matching, and each version must fit in one 16MB ' +
+      'database row, which every version a CMS wrote does — a history of any length ' +
+      'is staged; a `published` pointer must name a ' +
       'version the archive carries; every asset id must be an asset id, and an id this ' +
       'project already holds with different bytes — or bytes it already holds under ' +
       'another id — is 409 `asset_conflict`; the bytes still to arrive must fit the ' +

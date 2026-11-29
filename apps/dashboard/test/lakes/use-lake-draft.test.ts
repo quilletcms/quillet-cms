@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { act } from '@testing-library/react'
 import { useLakeDraft } from '@/components/lakes/use-lake-draft'
+import { copy } from '@/lib/copy'
 import { MAX_LAKE_FIELDS } from '@/lib/lakes'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
@@ -43,12 +44,55 @@ describe('useLakeDraft', () => {
     expect(draft.current.fields[1].key).toBe('errors/card-declined')
   })
 
-  it('is full at 1000 fields', () => {
+  it('judges each row as a path among the others, and keeps them in stored order', () => {
+    const draft = draftOf()
+    const [done, declined] = draft.current.fields.map((field) => field.id)
+
+    act(() => draft.current.rename(declined, 'errors.card-declined'))
+    expect(draft.current.problems.size).toBe(0)
+
+    act(() => draft.current.rename(done, 'errors'))
+    expect(draft.current.problems.get(done)).toBe(copy.lakes.pathHasCopies('errors.card-declined'))
+    expect(draft.current.problems.get(declined)).toBe(copy.lakes.pathInsideCopy('errors'))
+    expect(draft.current.fields.map((field) => field.name)).toEqual([
+      'errors',
+      'errors.card-declined',
+      'retry',
+    ])
+    expect(JSON.parse(draft.current.serialized)).toEqual({
+      errors: { $ref: 'common/done' },
+      'errors.card-declined': { $ref: 'errors/card-declined' },
+      retry: { $ref: 'errors/retry' },
+    })
+  })
+
+  it('is not full one field short of 10 000', () => {
+    const content = Object.fromEntries(
+      Array.from({ length: MAX_LAKE_FIELDS - 1 }, (_, n) => [`f${n}`, { $ref: `copies/c${n}` }]),
+    )
+    const draft = draftOf(fx.documentView({ key: '_lakes/big', content }))
+
+    expect(draft.current.fields).toHaveLength(9_999)
+    expect(draft.current.full).toBe(false)
+    // An add past the cap keeps what fits and no more.
+    act(() =>
+      draft.current.add([
+        { name: 'one', key: 'copies/one' },
+        { name: 'two', key: 'copies/two' },
+      ]),
+    )
+    expect(draft.current.fields).toHaveLength(10_000)
+    expect(draft.current.fields.at(-1)?.name).toBe('one')
+    expect(draft.current.full).toBe(true)
+  })
+
+  it('is full at 10 000 fields', () => {
     const content = Object.fromEntries(
       Array.from({ length: MAX_LAKE_FIELDS }, (_, n) => [`f${n}`, { $ref: `copies/c${n}` }]),
     )
     const draft = draftOf(fx.documentView({ key: '_lakes/big', content }))
 
+    expect(MAX_LAKE_FIELDS).toBe(10_000)
     expect(draft.current.fields).toHaveLength(MAX_LAKE_FIELDS)
     expect(draft.current.full).toBe(true)
   })

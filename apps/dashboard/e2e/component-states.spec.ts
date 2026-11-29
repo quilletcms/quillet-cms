@@ -32,7 +32,7 @@ import {
   uploadAsset,
   type Receiver,
 } from './helpers'
-import { bindLandingSchema, seedComponents, seedLakeProject } from './seeders'
+import { bindLandingSchema, seedComponents, seedLakeProject, seedNestedLake } from './seeders'
 
 /**
  * The screens the schemas and references work added, photographed in each state
@@ -2523,16 +2523,19 @@ test.describe('a data lake', () => {
     const slug = await seedLakeProject(page.request)
     await serverError(page, lakeFields(slug, 'checkout-errors'))
     const table = await openLake(page, slug, 'checkout-errors')
-    // The names come from the lake itself, so a failed fields read still
-    // draws every one of them; only the columns it describes are missing.
-    await expect(table.getByRole('textbox', { name: /^Field name for / })).toHaveCount(4)
-    for (const [key, name] of [
-      ['common/done', 'done'],
+    // The paths come from the lake itself, so a failed fields read still
+    // draws every one of them, in path order; only the columns it describes
+    // are missing.
+    const paths = table.getByRole('textbox', { name: /^Path for / })
+    await expect(paths).toHaveCount(4)
+    for (const [i, [key, path]] of [
       ['errors/card-declined', 'cardDeclined'],
+      ['common/done', 'done'],
       ['errors/expired', 'expired'],
       ['errors/retry', 'retry'],
-    ]) {
-      await expect(table.getByRole('textbox', { name: `Field name for ${key}` })).toHaveValue(name)
+    ].entries()) {
+      await expect(paths.nth(i)).toHaveAccessibleName(`Path for ${key}`)
+      await expect(paths.nth(i)).toHaveValue(path)
     }
     const card = page.getByRole('main').getByRole('alert')
     await expect(card).toContainText(SERVER_ERROR.message)
@@ -2613,27 +2616,67 @@ test.describe('a data lake', () => {
     await axeIsClean(page)
   })
 
-  test('an invalid name, unsaved', async ({ page }) => {
+  test('an invalid path, unsaved', async ({ page }) => {
     const slug = await seedLakeProject(page.request)
     const table = await openLake(page, slug, 'checkout-errors')
-    const name = table.getByRole('textbox', { name: 'Field name for common/done' })
-    await name.fill('bad-name')
-    await expect(name).toHaveAttribute('aria-invalid', 'true')
-    await expect(name).toHaveAccessibleDescription(
-      'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
+    const path = table.getByRole('textbox', { name: 'Path for common/done' })
+    await path.fill('bad..path')
+    await expect(path).toHaveAttribute('aria-invalid', 'true')
+    await expect(path).toHaveAccessibleDescription(
+      'Use letters, numbers, - and _ between the dots — errors.card-declined.',
     )
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
-    ).toHaveAccessibleDescription('Fix the field names first')
+    ).toHaveAccessibleDescription('Fix the paths first')
     await expectFitsWhenNarrow(page)
     await shot(page, 'lakes-lake-invalid-name')
+    await axeIsClean(page)
+  })
+
+  test('nested, sorted by path', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await seedNestedLake(page.request, slug)
+    const table = await openLake(page, slug, 'site')
+    // Stored as errors.card-declined, done, general.buttons.add; drawn by path.
+    const paths = table.getByRole('textbox', { name: /^Path for / })
+    await expect(paths).toHaveCount(3)
+    for (const [i, path] of ['done', 'errors.card-declined', 'general.buttons.add'].entries()) {
+      await expect(paths.nth(i)).toHaveValue(path)
+    }
+    await expect(table.getByRole('list', { name: 'Translations of done' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-nested')
+    await axeIsClean(page)
+  })
+
+  test('a copy and a group, unsaved', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await seedNestedLake(page.request, slug)
+    const table = await openLake(page, slug, 'site')
+    const copyRow = table.getByRole('textbox', { name: 'Path for common/done' })
+    await copyRow.fill('errors')
+    const inside = table.getByRole('textbox', { name: 'Path for errors/card-declined' })
+    // Both rows, each naming the other path.
+    await expect(copyRow).toHaveAttribute('aria-invalid', 'true')
+    await expect(copyRow).toHaveAccessibleDescription(
+      '"errors.card-declined" is inside this path, so it is a group. A path is a copy or a group, not both.',
+    )
+    await expect(inside).toHaveAttribute('aria-invalid', 'true')
+    await expect(inside).toHaveAccessibleDescription(
+      'This is inside "errors", which is already a copy. A path is a copy or a group, not both.',
+    )
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveAccessibleDescription('Fix the paths first')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'lakes-lake-path-clash')
     await axeIsClean(page)
   })
 
   test('conflict', async ({ page }) => {
     const slug = await seedLakeProject(page.request)
     const table = await openLake(page, slug, 'checkout-errors')
-    await table.getByRole('textbox', { name: 'Field name for common/done' }).fill('doneLabel')
+    await table.getByRole('textbox', { name: 'Path for common/done' }).fill('doneLabel')
 
     // Somebody else's save, behind the page's back.
     await putDocument(page.request, {
@@ -2685,17 +2728,44 @@ test.describe('adding copies', () => {
     const copies = dialog.getByRole('group', { name: 'Copies' })
     await copies.getByRole('checkbox', { name: /common\/done/ }).click()
     await copies.getByRole('checkbox', { name: /errors\/retry/ }).click()
-    // Both are in the lake already, so each name steps past the one it has.
-    await expect(dialog.getByRole('textbox', { name: 'Field name for common/done' })).toHaveValue(
-      'done2',
+    // Both copies are in the lake already, but under 1.4.0 names: neither
+    // path their keys give is in the lake yet, so each is taken as it is.
+    await expect(dialog.getByRole('textbox', { name: 'Path for common/done' })).toHaveValue(
+      'common.done',
     )
-    await expect(dialog.getByRole('textbox', { name: 'Field name for errors/retry' })).toHaveValue(
-      'retry2',
+    await expect(dialog.getByRole('textbox', { name: 'Path for errors/retry' })).toHaveValue(
+      'errors.retry',
     )
     await expect(dialog.getByRole('button', { name: 'Add 2 copies' })).toBeEnabled()
     await settle(dialog)
     await expectBoxToFit(page, dialog)
     await shot(page, 'lakes-add-copies-picked')
+    await axeIsClean(page)
+  })
+
+  test('a folder added', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await seedNestedLake(page.request, slug)
+    await openLake(page, slug, 'site')
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    await dialog.getByLabel('Add a folder').selectOption({ label: 'general/buttons/ (3)' })
+    await dialog.getByRole('button', { name: 'Add folder' }).click()
+    // general/buttons/add is in the lake already, so the other two come in.
+    await expect(dialog.getByRole('status')).toHaveText(
+      'Added 2 copies from general/buttons/. 1 already in this data lake was skipped.',
+    )
+    await expect(
+      dialog.getByRole('textbox', { name: 'Path for general/buttons/cancel' }),
+    ).toHaveValue('general.buttons.cancel')
+    await expect(
+      dialog.getByRole('textbox', { name: 'Path for general/buttons/dialog/close' }),
+    ).toHaveValue('general.buttons.dialog.close')
+    await expect(dialog.getByRole('textbox', { name: /^Path for / })).toHaveCount(2)
+    await expect(dialog.getByRole('button', { name: 'Add 2 copies' })).toBeEnabled()
+    await settle(dialog)
+    await expectBoxToFit(page, dialog)
+    await shot(page, 'lakes-add-folder')
     await axeIsClean(page)
   })
 
@@ -2775,7 +2845,7 @@ test('the edit-title dialog for a data lake', async ({ page }) => {
 test('the data lake actions menu with Edit title held back by a field edit', async ({ page }) => {
   const slug = await seedLakeProject(page.request)
   const table = await openLake(page, slug, 'checkout-errors')
-  await table.getByRole('textbox', { name: 'Field name for common/done' }).fill('finished')
+  await table.getByRole('textbox', { name: 'Path for common/done' }).fill('finished')
   await page.getByRole('button', { name: 'Data lake actions' }).click()
   const menu = page.getByRole('menu')
   const item = menu.getByRole('menuitem', { name: 'Edit title' })
@@ -2827,8 +2897,9 @@ test.describe('a copy in data lakes', () => {
       .click()
     const dialog = page.getByRole('dialog', { name: 'Add to data lake' })
     await expect(dialog.getByRole('combobox', { name: 'Data lake' })).toHaveValue('checkout-errors')
-    // Already there as `done`, so the suggestion steps past it and says why.
-    await expect(dialog.getByLabel('Field name')).toHaveValue('done2')
+    // Already there as `done`, which the path from its key is not, and the
+    // dialog says so.
+    await expect(dialog.getByLabel('Path')).toHaveValue('common.done')
     await expect(dialog.getByText(/^Already in this data lake as done\./)).toBeVisible()
     await settle(dialog)
     await expectBoxToFit(page, dialog)
@@ -2838,7 +2909,7 @@ test.describe('a copy in data lakes', () => {
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(
       dialog.getByText(
-        'Added to checkout-errors as done2. The data lake has to be published before sites get it.',
+        'Added to checkout-errors as common.done. The data lake has to be published before sites get it.',
       ),
     ).toBeVisible()
     await expect(dialog.getByRole('link', { name: 'Open checkout-errors' })).toBeVisible()

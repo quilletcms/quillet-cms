@@ -27,8 +27,8 @@ export const COULD_NOT_READ_LAKE = 'Could not read the data lake.'
  * has to say is what a site reading the lake would get. At most four queries
  * whatever the field count — the lake's row, its two versions, every copy's
  * rows, and the published versions of the ones it previews — through the
- * same batched readers the translations view uses, so a lake of a thousand
- * fields is not a thousand reads.
+ * same batched readers the translations view uses, so a lake of ten thousand
+ * fields is not ten thousand reads.
  */
 @Injectable()
 export class LakesService {
@@ -116,7 +116,7 @@ export class LakesService {
     let fingerprint = ''
     const lakes = bodies.map(({ name, versionId, entries }): LakeTypeInput => {
       fingerprint += `\nlake:${name}:${String(versionId)}`
-      const fields = entries.map(({ name: field, key, usable }) => {
+      const fields = entries.map(({ path: field, key, usable }) => {
         const type = usable ? (typeOf.get(key) ?? null) : null
         const schema = type === null ? null : (effectiveSchema.get(key) ?? null)
         fingerprint += `\n${field}=${key}:${type ?? '-'}:${schema ?? '-'}`
@@ -154,7 +154,7 @@ export class LakesService {
     )
     // Only what a preview is cut from: the published side of a text or md
     // copy. A json copy is never previewed and a draft is never shown, and a
-    // lake of a thousand large json copies would otherwise load every one of
+    // lake of ten thousand large json copies would otherwise load every one of
     // them twice for nothing. The states are decided from the rows alone.
     const versions = await this.translations.publishedVersionsFor(
       rows.filter((row) => row.type === 'text' || row.type === 'md'),
@@ -171,7 +171,7 @@ export class LakesService {
       name,
       version,
       publishedVersion: lakeVersions.numberOf(lake.publishedVersionId),
-      fields: entries.map(({ name: field, key, usable }): LakeFieldView => {
+      fields: entries.map(({ path: field, key, usable }): LakeFieldView => {
         const byLocale = (usable ? byKey.get(key) : undefined) ?? new Map<string, TranslationRow>()
         // The locales of a key share a type; the default locale's row is the
         // one an editor named, so its title wins.

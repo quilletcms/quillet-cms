@@ -438,12 +438,12 @@ export const copy = {
     deny: 'Deny',
   },
   /**
-   * Data lakes (design §8): the field-name rules, the lake-name rules, and the
+   * Data lakes (design §8): the path rules, the lake-name rules, and the
    * words for each locale's state.
    *
-   * The field-name sentences say what the API's `isFieldName` decides, one
-   * reason at a time, so a person typing in a table cell learns which rule
-   * they broke rather than the whole rule at once.
+   * The path sentences say what the API's `lakePathError` decides, one reason
+   * at a time, so a person typing in a table cell learns which rule they
+   * broke rather than the whole rule at once.
    */
   lakes: {
     title: 'Data lakes',
@@ -459,18 +459,24 @@ export const copy = {
     nameHelp: 'Sites load it by this name. It cannot be changed later.',
     titleHelp: 'Optional — what this data lake is called in the dashboard.',
     createLake: 'Create data lake',
-    fieldNameEmpty: 'Name the field.',
-    fieldNameGrammar:
-      'Start with a letter or _, then use only letters, numbers and _ — cardDeclined.',
-    fieldNameLong: 'Use at most 64 characters.',
-    fieldNameTaken: 'Another field in this data lake already has this name.',
-    /** `__proto__` passes the grammar, so the grammar's sentence would tell the person to do what they did. */
-    fieldNameReserved: 'This name is reserved; choose another.',
+    pathEmpty: 'Give this field a path.',
+    pathSegment: 'Use letters, numbers, - and _ between the dots — errors.card-declined.',
+    pathReserved: '__proto__ cannot be part of a path; choose another segment.',
+    /** Given the bounds rather than spelling them, so `lib/lakes.ts` is their one home. */
+    pathLong: (max: number) => `Use at most ${max} characters.`,
+    pathDeep: (max: number) => `Use at most ${max} levels.`,
+    pathTaken: 'Another field in this data lake already has this path.',
+    /** Names the copy the path sits inside, so the person knows which row to change. */
+    pathInsideCopy: (copyPath: string) =>
+      `This is inside "${copyPath}", which is already a copy. A path is a copy or a group, not both.`,
+    /** Names one path inside this one, the first in the table's order. */
+    pathHasCopies: (inner: string) =>
+      `"${inner}" is inside this path, so it is a group. A path is a copy or a group, not both.`,
     lakeName:
       'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or a number — checkout-errors.',
     lakeNameTaken: 'A data lake with this name already exists in this environment.',
     /** Given the bound rather than spelling it, so `MAX_LAKE_FIELDS` is its one home. */
-    tooManyFields: (max: number) => `A data lake holds at most ${max} fields.`,
+    tooManyFields: (max: number) => `A data lake holds at most ${grouped(max)} fields.`,
     /** What a translation mark says to someone who cannot see the mark (§8.2). */
     localeState: {
       published: (locale: string) => `${locale}: published`,
@@ -485,24 +491,49 @@ export const copy = {
     locale: 'Locale',
     addCopies: 'Add copies',
     addCopiesDescription:
-      'Choose copies from any folder. Each becomes a field named after its key; change a name before adding it if you like.',
+      'Choose copies, or a whole folder. Each becomes a field whose path is taken from its key; change a path before adding it if you like.',
     searchCopies: 'Search copies',
     copiesList: 'Copies',
     loadingCopies: 'Loading copies',
     noCopies: 'There are no copies in this environment yet.',
     noCopyMatches: 'No copies match.',
     showingFirst: (shown: number, total: number) =>
-      `Showing ${shown} of ${total}. Type to narrow the list.`,
+      `Showing ${shown} of ${grouped(total)}. Type to narrow the list.`,
     alreadyIn: (names: readonly string[]) => `In this data lake as ${names.join(', ')}`,
-    fieldNames: 'Field names',
+    fieldNames: 'Paths',
+    /** Add a folder: every copy under it, at any depth, ticked into the batch at once. */
+    addFolder: 'Add a folder',
+    chooseFolder: 'Choose a folder',
+    folderOption: (prefix: string, n: number) => `${prefix} (${grouped(n)})`,
+    addFolderButton: 'Add folder',
+    /** What a folder added: how many, and why any of it was not. */
+    folderAdded: (prefix: string, added: number, skipped: number, leftOut: number, max: number) =>
+      [
+        `Added ${grouped(added)} cop${added === 1 ? 'y' : 'ies'} from ${prefix}.`,
+        skipped
+          ? `${grouped(skipped)} already in this data lake ${skipped === 1 ? 'was' : 'were'} skipped.`
+          : '',
+        leftOut
+          ? `${grouped(leftOut)} did not fit: a data lake holds at most ${grouped(max)} fields.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     /** A pick's own way out of the batch, for one the search has hidden from the list. */
     removePick: (key: string) => `Remove ${key}`,
     /** The picker's confirm button; with nothing chosen it is the dialog's own name, disabled. */
-    addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${n} cop${n === 1 ? 'y' : 'ies'}`),
-    roomFor: (n: number, max: number) => `A data lake holds at most ${max} fields; ${n} more fit.`,
+    addN: (n: number) => (n === 0 ? 'Add copies' : `Add ${grouped(n)} cop${n === 1 ? 'y' : 'ies'}`),
+    roomFor: (n: number, max: number) =>
+      `A data lake holds at most ${grouped(max)} fields; ${grouped(n)} more fit.`,
+    /** Beside a batch's disabled Add, when some of its paths cannot be added as they are. */
+    picksToFix: (n: number) =>
+      `${grouped(n)} ${n === 1 ? 'path needs' : 'paths need'} fixing before ${n === 1 ? 'it' : 'they'} can be added.`,
+    showFirstPick: 'Show the first',
+    /** A row that moved to where its new path sorts when focus left it, by its row in the table. */
+    movedToRow: (row: number) => `Moved to row ${grouped(row)}.`,
     /** The field table's column headings; the last is for screen readers only. */
     columns: {
-      field: 'Field',
+      field: 'Path',
       copy: 'Copy',
       value: (locale: string) => `Value (${locale})`,
       translations: 'Translations',
@@ -519,18 +550,18 @@ export const copy = {
     openCopy: 'Open copy',
     removeField: 'Remove field',
     /**
-     * A row's name input, by its copy. A copy can be in a lake twice, so the
+     * A row's path input, by its copy. A copy can be in a lake twice, so the
      * second and later rows for one copy are numbered; the first is not.
      */
     fieldInput: (key: string, occurrence = 1) =>
-      occurrence === 1 ? `Field name for ${key}` : `Field name for ${key} (${occurrence})`,
+      occurrence === 1 ? `Path for ${key}` : `Path for ${key} (${occurrence})`,
     emptyLakeTitle: 'No copies in this data lake yet',
     emptyLakeDescription:
-      'Add copies and give each a field name, then save and publish. A site then loads them all for one locale in one request.',
+      'Add copies and check the path each one is given, then save and publish. A site then loads them all for one locale in one request.',
     /** Every row removed from a lake that still has fields saved: not the onboarding state. */
     allRemoved: 'No fields left. Save to empty this data lake, or add copies.',
     howToLoad: 'How to load',
-    fixNamesFirst: 'Fix the field names first',
+    fixNamesFirst: 'Fix the paths first',
     conflictTitle: 'This data lake moved on',
     /** A save that landed, said the way the document editor says it. */
     saved: 'Saved.',
@@ -585,7 +616,7 @@ export const copy = {
     lakeSelect: 'Data lake',
     noLakesYet: 'There are no data lakes in this environment yet.',
     alreadyInLake: (names: readonly string[]) =>
-      `Already in this data lake as ${names.join(', ')}. It can be added again under another name.`,
+      `Already in this data lake as ${names.join(', ')}. It can be added again under another path.`,
     addedToLake: (lake: string, field: string) =>
       `Added to ${lake} as ${field}. The data lake has to be published before sites get it.`,
     openLake: (lake: string) => `Open ${lake}`,

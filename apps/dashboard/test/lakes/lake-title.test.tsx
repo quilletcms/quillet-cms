@@ -76,7 +76,7 @@ describe('a data lake’s title', () => {
       within(await table())
         .getAllByRole('textbox')
         .map((box) => (box as HTMLInputElement).value),
-    ).toEqual(['done', 'cardDeclined', 'expired', 'retry'])
+    ).toEqual(['cardDeclined', 'done', 'expired', 'retry'])
     // Focus back on the menu it came from, not on `<body>`.
     expect(screen.getByRole('button', { name: copy.lakes.lakeActions })).toHaveFocus()
 

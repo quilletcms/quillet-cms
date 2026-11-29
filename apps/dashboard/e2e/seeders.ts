@@ -201,3 +201,62 @@ export async function seedLakeProject(request: APIRequestContext): Promise<strin
   await lake({ ...published, retry: { $ref: 'errors/retry' } }, 'Added retry')
   return slug
 }
+
+/**
+ * A nested data lake beside `seedLakeProject`'s flat one (nested lake paths
+ * spec §6): three copies under `general/buttons/`, one of them a folder
+ * deeper, published in the default locale, and `_lakes/site` holding a path
+ * two levels deep, a one-segment 1.4.0 name and a path three levels deep —
+ * stored in that order, which is not path order, so the page's sort shows.
+ *
+ * Left unpublished: the states drawn on it are edits, and its publish
+ * confirmation is `checkout-errors`'s to photograph.
+ */
+export async function seedNestedLake(request: APIRequestContext, slug: string): Promise<void> {
+  const buttons = [
+    ['general/buttons/add', 'Add'],
+    ['general/buttons/cancel', 'Cancel'],
+    ['general/buttons/dialog/close', 'Close'],
+  ] as const
+  for (const [key, content] of buttons) {
+    await putDocument(request, { slug, key, locale: 'en-US', type: 'text', content })
+  }
+  await publishDocuments(
+    request,
+    slug,
+    buttons.map(([key]) => ({ key, locale: 'en-US' })),
+  )
+  await putDocument(request, {
+    slug,
+    key: '_lakes/site',
+    type: 'json',
+    title: 'Site',
+    content: {
+      'errors.card-declined': { $ref: 'errors/card-declined' },
+      done: { $ref: 'common/done' },
+      'general.buttons.add': { $ref: 'general/buttons/add' },
+    },
+  })
+}
+
+/**
+ * `_lakes/<name>` holding `n` fields — `group-<i / 100>.item-<i>`, so a
+ * hundred to a group — each pointing at `bulk/copy-<i>`, a copy that does not
+ * exist: for a table too long to draw whole. One write, because the lake is
+ * one document; its copies would be ten thousand, and a missing copy is a
+ * state the page already draws.
+ */
+export async function seedLargeLake(
+  request: APIRequestContext,
+  slug: string,
+  name: string,
+  n: number,
+): Promise<void> {
+  const content = Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [
+      `group-${Math.floor(i / 100)}.item-${i}`,
+      { $ref: `bulk/copy-${i}` },
+    ]),
+  )
+  await putDocument(request, { slug, key: `_lakes/${name}`, type: 'json', title: 'Big', content })
+}

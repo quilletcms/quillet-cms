@@ -95,6 +95,17 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       fields: { done: 'Готово', cardDeclined: 'Card declined', expired: null },
     })
     expect(Object.keys(res.body.fields)).toEqual(['done', 'cardDeclined', 'expired'])
+    // A lake of one-segment paths is answered byte for byte as before nesting.
+    expect(JSON.stringify(res.body.fields)).toBe(
+      '{"done":"Готово","cardDeclined":"Card declined","expired":null}',
+    )
+    expect(res.body._meta.contentHash).toBe(
+      contentHash({
+        name: 'checkout-errors',
+        locale: 'uk-UA',
+        fields: { done: 'Готово', cardDeclined: 'Card declined', expired: null },
+      }),
+    )
     expect(res.body._meta.fields).toEqual({
       done: { key: 'common/done', locale: 'uk-UA', version: 1, fallbacks: [] },
       cardDeclined: {
@@ -360,7 +371,7 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       key: '_lakes/broken',
       content: {
         ok: { $ref: 'common/done' },
-        'Bad-Name': { $ref: 'common/done' },
+        'Bad Name': { $ref: 'common/done' },
         text: 'Done',
         reserved: { $ref: '_schemas/hero' },
       },
@@ -541,8 +552,8 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       expect(res.body).not.toHaveProperty('fields')
     })
 
-    it('answers a 1000-field lake from as many queries as a 2-field one, and refuses a 1001st', async () => {
-      // Its own project, so nothing else in this file waits on a thousand
+    it('answers a 10000-field lake from as many queries as a 2-field one, and refuses a 10001st', async () => {
+      // Its own project, so nothing else in this file waits on ten thousand
       // copies or reads past them.
       const project = await createProject(app, cookie, {
         defaultLocale: 'en-US',
@@ -551,18 +562,19 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       const api = docs(app, cookie, project.slug, 'prod')
       const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
       // Written straight into Mongo, cloned from one the API saved and
-      // published: pushing and publishing a thousand took minutes, and what
-      // this proves is about reading them, not writing them.
+      // published: pushing and publishing ten thousand would take far longer
+      // than the test, and what this proves is about reading them, not
+      // writing them.
       await seedPublishedTextCopies(
         app,
         { projectId: project.id, envId, api },
-        Array.from({ length: 1000 }, (_, i) => [`bulk/k${i}`, `Copy ${i}`] as const),
+        Array.from({ length: 10000 }, (_, i) => [`bulk/k${i}`, `Copy ${i}`] as const),
       )
       const lakeOf = (count: number) =>
         Object.fromEntries(
           Array.from({ length: count }, (_, i) => [`f${i}`, { $ref: `bulk/k${i}` }]),
         )
-      await api.put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1000) }).expect(200)
+      await api.put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(10000) }).expect(200)
       await api.put('_lakes/small', 'en-US', { type: 'json', content: lakeOf(2) }).expect(200)
       await api.put('_lakes/warm', 'en-US', { type: 'json', content: lakeOf(2) }).expect(200)
       await api
@@ -580,30 +592,216 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       const big = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
 
       // Warms the key guard and the project's lookups through a third lake, so
-      // the two counted reads start from the same state and neither finds its
-      // own answer cached.
+      // the counted reads start from the same state and none finds its own
+      // answer cached. Each locale is counted: the default one reads one
+      // locale of every copy, any other reads two.
       await big.lake('warm', { locale: 'uk-UA' }).expect(200)
-      const smallCount = await countQueries(app, () =>
-        big.lake('small', { locale: 'uk-UA' }).expect(200),
-      )
-      const bigCount = await countQueries(app, () =>
-        big.lake('big', { locale: 'uk-UA' }).expect(200),
-      )
-      expect(bigCount).toBe(smallCount)
-      expect(smallCount).toBeGreaterThan(0)
+      for (const locale of ['uk-UA', 'en-US']) {
+        const smallCount = await countQueries(app, () => big.lake('small', { locale }).expect(200))
+        const bigCount = await countQueries(app, () => big.lake('big', { locale }).expect(200))
+        expect(bigCount).toBe(smallCount)
+        expect(smallCount).toBeGreaterThan(0)
+      }
 
       const res = await big.lake('big', { locale: 'uk-UA' }).expect(200)
-      expect(Object.keys(res.body.fields)).toHaveLength(1000)
+      expect(Object.keys(res.body.fields)).toHaveLength(10000)
       expect(res.body.fields.f0).toBe('Copy 0')
       expect(res.body.fields.f1).toBe('Copy 1')
-      expect(res.body.fields.f500).toBe('Copy 500')
-      expect(res.body.fields.f999).toBe('Copy 999')
-      expect(res.body._meta.fields.f999).toMatchObject({ key: 'bulk/k999', fallbacks: ['*'] })
+      expect(res.body.fields.f5000).toBe('Copy 5000')
+      expect(res.body.fields.f9999).toBe('Copy 9999')
+      expect(res.body._meta.fields.f9999).toMatchObject({ key: 'bulk/k9999', fallbacks: ['*'] })
+
+      // The dashboard's view of the same lake: every copy in every locale,
+      // from the queries two take.
+      await api.lakeFields('small').expect(200)
+      const smallFields = await countQueries(app, () => api.lakeFields('small').expect(200))
+      const bigFields = await countQueries(app, () => api.lakeFields('big').expect(200))
+      expect(bigFields).toBe(smallFields)
+      const fields = await api.lakeFields('big').expect(200)
+      expect(fields.body.fields).toHaveLength(10000)
 
       const refused = await api
-        .put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(1001) })
+        .put('_lakes/big', 'en-US', { type: 'json', content: lakeOf(10001) })
         .expect(422)
-      expect(refused.body.fields).toEqual({ content: 'A data lake holds at most 1000 fields.' })
+      expect(refused.body.fields).toEqual({ content: 'A data lake holds at most 10000 fields.' })
+    }, 180_000)
+  })
+
+  describe('nested paths', () => {
+    // A project of its own, so the copy published in uk-UA below moves no
+    // answer the tests above read.
+    let fx: LakeFixture
+    let imageId: string
+
+    const SITE = {
+      'errors.card-declined': { $ref: 'errors/card-declined' },
+      'errors.expired': { $ref: 'errors/expired' },
+      done: { $ref: 'common/done' },
+      'page.home.hero': { $ref: 'page/home/hero' },
+    }
+
+    beforeAll(async () => {
+      fx = await seedLakeProject(app, cookie)
+      const asset = await assets(app, cookie, fx.slug).upload('wide.png').expect(201)
+      imageId = asset.body.id as string
+      await fx.api
+        .put('page/home/hero', 'en-US', { type: 'json', content: { image: { $asset: imageId } } })
+        .expect(200)
+      await fx.api.put('_lakes/site', 'en-US', { type: 'json', content: SITE }).expect(200)
+      await fx.api
+        .put('_lakes/odd', 'en-US', {
+          type: 'json',
+          content: {
+            constructor: { $ref: 'common/done' },
+            'labels.toString': { $ref: 'common/done' },
+          },
+        })
+        .expect(200)
+      await fx.api
+        .put('_lakes/status', 'en-US', {
+          type: 'json',
+          // Sent in this order; a JavaScript object, which is what a body is
+          // held as, puts the plain whole number `1` first before it is sent.
+          content: {
+            'status.ok': { $ref: 'common/done' },
+            'status.500': { $ref: 'common/done' },
+            'status.404': { $ref: 'errors/card-declined' },
+            'status.007': { $ref: 'common/done' },
+            '200.title': { $ref: 'common/done' },
+            title: { $ref: 'common/done' },
+            '1': { $ref: 'common/done' },
+          },
+        })
+        .expect(200)
+      await fx.api
+        .publish([
+          { key: 'page/home/hero', locale: 'en-US' },
+          { key: '_lakes/site', locale: 'en-US' },
+          { key: '_lakes/odd', locale: 'en-US' },
+          { key: '_lakes/status', locale: 'en-US' },
+        ])
+        .expect(200)
     }, 60_000)
+
+    it('answers fields as the tree, groups in stored order', async () => {
+      const res = await fx.d.lake('site', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields).toEqual({
+        errors: { 'card-declined': 'Card declined', expired: null },
+        done: 'Готово',
+        page: { home: { hero: { image: expect.objectContaining({ id: imageId }) } } },
+      })
+      expect(Object.keys(res.body.fields)).toEqual(['errors', 'done', 'page'])
+      expect(Object.keys(res.body.fields.errors)).toEqual(['card-declined', 'expired'])
+    })
+
+    it('keeps _meta.fields flat, keyed by the full path', async () => {
+      const res = await fx.d.lake('site', { locale: 'uk-UA' }).expect(200)
+      expect(res.body._meta.fields).toEqual({
+        'errors.card-declined': {
+          key: 'errors/card-declined',
+          locale: 'en-US',
+          version: 1,
+          fallbacks: ['*'],
+        },
+        'errors.expired': { key: 'errors/expired', missing: true },
+        done: { key: 'common/done', locale: 'uk-UA', version: 1, fallbacks: [] },
+        'page.home.hero': {
+          key: 'page/home/hero',
+          locale: 'en-US',
+          version: 1,
+          fallbacks: ['*'],
+        },
+      })
+    })
+
+    it('reports an asset by its path through the groups', async () => {
+      const res = await fx.d.lake('site').expect(200)
+      expect(res.body._meta.assets).toEqual([{ path: 'page.home.hero.image', id: imageId }])
+    })
+
+    it('takes the hash over the nested answer', async () => {
+      const res = await fx.d.lake('site', { locale: 'uk-UA' }).expect(200)
+      expect(res.body._meta.contentHash).toBe(
+        contentHash({ name: 'site', locale: 'uk-UA', fields: res.body.fields }),
+      )
+    })
+
+    it('serves a constructor segment as an ordinary name', async () => {
+      const res = await fx.d.lake('odd').expect(200)
+      expect(res.text).toContain('"fields":{"constructor":"Done","labels":{"toString":"Done"}}')
+    })
+
+    it('serves a whole-number segment first at its level, ascending, as every JSON object puts it', async () => {
+      const res = await fx.d.lake('status').expect(200)
+      expect(res.body.fields).toEqual({
+        '1': 'Done',
+        '200': { title: 'Done' },
+        status: { ok: 'Done', '500': 'Done', '404': 'Card declined', '007': 'Done' },
+        title: 'Done',
+      })
+      // A group named by a whole number moves as a copy does, at the top level too.
+      expect(Object.keys(res.body.fields)).toEqual(['1', '200', 'status', 'title'])
+      // Stored 500 before 404, served ascending; `007` is not a plain whole
+      // number and keeps its stored place.
+      expect(Object.keys(res.body.fields.status)).toEqual(['404', '500', 'ok', '007'])
+      // `_meta.fields` is keyed by the full path: only the one-segment `1` moves.
+      expect(Object.keys(res.body._meta.fields)).toEqual([
+        '1',
+        'status.ok',
+        'status.500',
+        'status.404',
+        'status.007',
+        '200.title',
+        'title',
+      ])
+    })
+
+    it('lists the fields route in the same order as _meta.fields', async () => {
+      const res = await fx.api.lakeFields('status').expect(200)
+      expect(res.body.fields.map((field: { name: string }) => field.name)).toEqual([
+        '1',
+        'status.ok',
+        'status.500',
+        'status.404',
+        'status.007',
+        '200.title',
+        'title',
+      ])
+    })
+
+    it('moves the ETag when a nested copy is published', async () => {
+      const before = await fx.d.lake('site', { locale: 'uk-UA' }).expect(200)
+      await fx.api
+        .put('errors/card-declined', 'uk-UA', { type: 'text', content: 'Картку відхилено' })
+        .expect(200)
+      await fx.api.publish([{ key: 'errors/card-declined', locale: 'uk-UA' }]).expect(200)
+      const after = await fx.d.lake('site', { locale: 'uk-UA' }).expect(200)
+      expect(after.body.fields.errors['card-declined']).toBe('Картку відхилено')
+      expect(after.headers.etag).not.toBe(before.headers.etag)
+    })
+
+    it('serves a stored copy inside a copy with the deeper path left out', async () => {
+      // No write accepts this body, so it goes straight into Mongo, as
+      // `serves a stored lake that breaks the rules…` does.
+      const { documentId, versionId } = await seedDocument(app, {
+        projectId: fx.projectId,
+        envId: fx.envId,
+        key: '_lakes/clash',
+        content: {
+          errors: { $ref: 'common/done' },
+          'errors.card-declined': { $ref: 'errors/card-declined' },
+        },
+      })
+      await app
+        .get<Model<DocumentDocument>>(getModelToken(Document.name))
+        .updateOne(
+          { _id: new Types.ObjectId(documentId) },
+          { publishedVersionId: new Types.ObjectId(versionId) },
+        )
+
+      const res = await fx.d.lake('clash').expect(200)
+      expect(res.body.fields).toEqual({ errors: 'Done' })
+      expect(Object.keys(res.body._meta.fields)).toEqual(['errors'])
+    })
   })
 })

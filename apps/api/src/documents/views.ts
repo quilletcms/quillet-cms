@@ -562,6 +562,10 @@ export type LakeFieldLocale = {
 
 /** `LakeFieldView`: one field of a lake, and its copy in every project locale. */
 export type LakeFieldView = {
+  /**
+   * The field's path: 1 to 8 segments of `[A-Za-z0-9_-]` joined by `.`, at most
+   * 256 characters, no segment `__proto__`. A copy, never a group of other paths.
+   */
   name: string
   key: string
   /** Any live row of the copy, in any locale. */
@@ -573,7 +577,7 @@ export type LakeFieldView = {
   locales: Record<string, LakeFieldLocale>
 }
 
-/** `LakeFieldsView`: the lake's current version, its fields in body order. */
+/** `LakeFieldsView`: the lake's current version, its fields in stored order. */
 export type LakeFieldsView = {
   name: string
   version: number

@@ -16,7 +16,7 @@ import {
   originalKey,
   type AssetStore,
 } from '../src/assets/store/asset-store'
-import { BUSY_COMMITTING, ImportsService } from '../src/import/imports.service'
+import { BUSY_COMMITTING, ImportsService, VERSION_TOO_LARGE } from '../src/import/imports.service'
 import { SchemasService } from '../src/schemas/schemas.service'
 import {
   ImportDocument,
@@ -28,7 +28,7 @@ import {
   type ProjectImportDocument,
 } from '../src/import/schemas/import.schema'
 import { contentHash } from '../src/documents/content-hash'
-import { BAD_FIELD_NAME } from '../src/documents/lake-rules'
+import { BAD_LAKE_PATH, lakePathInsideCopy } from '../src/documents/lake-rules'
 import { RESERVED_REFERENCE } from '../src/schemas/references'
 import { backup, documentPath, stageBody, type Archive } from './helpers/archive'
 import {
@@ -544,7 +544,7 @@ describe('importing a project archive', () => {
       // Newest first, as the archive writes them.
       const bodies = [
         { ok: { $ref: 'landing/spring' } },
-        { 'Bad-Name': { $ref: 'landing/spring' } },
+        { 'Bad Name': { $ref: 'landing/spring' } },
       ]
       lake.versions = bodies.map((one, at) => ({
         ...lake.versions[0],
@@ -556,10 +556,84 @@ describe('importing a project archive', () => {
 
       const answer = await target.api.stage(body).expect(422)
       const fields = answer.body.fields as Record<string, string>
-      expect(fields['documents.prod._lakes/broken.en-US.versions.1.Bad-Name']).toBe(BAD_FIELD_NAME)
+      expect(fields['documents.prod._lakes/broken.en-US.versions.1.Bad Name']).toBe(BAD_LAKE_PATH)
       expect(
         Object.keys(fields).filter((at) => at.startsWith('documents.prod._lakes/broken.')),
-      ).toEqual(['documents.prod._lakes/broken.en-US.versions.1.Bad-Name'])
+      ).toEqual(['documents.prod._lakes/broken.en-US.versions.1.Bad Name'])
+    })
+
+    it('refuses a data lake whose history holds a copy inside a copy', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/broken'
+      lake.published = null
+      const bodies = [
+        {
+          errors: { $ref: 'landing/spring' },
+          'errors.card-declined': { $ref: 'landing/spring' },
+        },
+      ]
+      lake.versions = bodies.map((one, at) => ({
+        ...lake.versions[0],
+        number: bodies.length - at,
+        body: one,
+        contentHash: contentHash(one),
+      }))
+      prod.push(lake)
+
+      const answer = await target.api.stage(body).expect(422)
+      expect(
+        answer.body.fields['documents.prod._lakes/broken.en-US.versions.1.errors.card-declined'],
+      ).toBe(lakePathInsideCopy('errors.card-declined', 'errors'))
+    })
+
+    it('stages a nested data lake without a refusal', async () => {
+      // Review Focus 5
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find(
+        (one) =>
+          (one.document as { key: string; locale: string }).key === 'landing/spring' &&
+          (one.document as { key: string; locale: string }).locale === 'en-US',
+      )
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/nested'
+      lake.published = null
+      const bodies = [
+        {
+          'errors.card-declined': { $ref: 'landing/spring' },
+          'page.home.hero': { $ref: 'landing/spring' },
+        },
+      ]
+      lake.versions = bodies.map((one, at) => ({
+        ...lake.versions[0],
+        number: bodies.length - at,
+        body: one,
+        contentHash: contentHash(one),
+      }))
+      prod.push(lake)
+
+      await target.api.stage(body).expect(201)
     })
 
     it('refuses a data lake archived in a locale other than the default', async () => {
@@ -599,6 +673,42 @@ describe('importing a project archive', () => {
           'A data lake exists only in the default locale.',
         ],
       ])
+    })
+
+    it('names at most fifty of a lake’s bad fields, across all its versions', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const spring = prod.find((one) => (one.document as { key: string }).key === 'landing/spring')
+      if (!spring) throw new Error('no landing/spring in the archive')
+      const lake = structuredClone(spring) as {
+        document: Record<string, unknown>
+        published: number | null
+        versions: { number: number; body: unknown; contentHash: string }[]
+      }
+      lake.document.key = '_lakes/many'
+      lake.document.locale = 'en-US'
+      lake.document.schema = null
+      lake.published = null
+      // Three versions of sixty bad paths each: a hundred and eighty refusals.
+      const fields = Object.fromEntries(
+        Array.from({ length: 60 }, (_, i) => [`bad path ${i}`, { $ref: 'landing/spring' }]),
+      )
+      lake.versions = [3, 2, 1].map((number) => ({
+        ...lake.versions[0],
+        number,
+        body: fields,
+        contentHash: contentHash(fields),
+      }))
+      prod.push(lake)
+
+      const answer = await target.api.stage(body).expect(422)
+      const named = Object.keys(answer.body.fields as Record<string, string>).filter((at) =>
+        at.startsWith('documents.prod._lakes/many.'),
+      )
+      expect(named).toHaveLength(50)
+      expect(named[0]).toBe('documents.prod._lakes/many.en-US.versions.3.bad path 0')
     })
 
     /**
@@ -957,6 +1067,97 @@ describe('importing a project archive', () => {
       expect(read.body.fields.done).toBe('Done')
       expect(read.body.fields.cardDeclined).toBe('Card declined')
     })
+
+    /**
+     * A project of one text copy whose history is `sizes` versions, each body
+     * that many bytes of one repeated letter — written into the archive by
+     * hand, since saving megabytes through the API eighteen times would be
+     * the slow way to the same archive.
+     */
+    async function longHistory(sizes: number[]): Promise<Archive> {
+      const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: LOCALES })
+      // A document archived before the long one, so a part numbered across the
+      // environment rather than within its document would not start at 0.
+      await docs(app, cookie, project.slug, 'prod')
+        .put('a/before', 'en-US', { type: 'text', content: 'short' })
+        .expect(200)
+      await docs(app, cookie, project.slug, 'prod')
+        .put('notes/long', 'en-US', { type: 'text', content: 'first' })
+        .expect(200)
+      const archive = await backup(app, cookie, {
+        slug: project.slug,
+        projectId: project.id,
+        locales: LOCALES,
+        environments: ['prod'],
+      })
+      const entry = archive.documents.prod.find((one) => one.document.key === 'notes/long')
+      if (!entry) throw new Error('no notes/long in the archive')
+      const [first] = entry.versions
+      entry.versions = sizes
+        .map((size, at) => {
+          const body = String.fromCharCode(97 + (at % 26)).repeat(size)
+          return { ...first, number: at + 1, body, contentHash: contentHash(body) }
+        })
+        .reverse()
+      entry.published = sizes.length
+      return archive
+    }
+
+    it('restores a document whose versions together pass sixteen megabytes', async () => {
+      // Eighteen versions of a megabyte: no one staging row could hold them,
+      // which is what a 10,000-field lake saved twenty times comes to.
+      const archive = await longHistory(Array.from({ length: 18 }, () => 1024 * 1024))
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(archive)).expect(201)
+      // Staged as two rows of one document, each under the limit.
+      const parts = await app
+        .get<Model<ImportDocumentDocument>>(getModelToken(ImportDocument.name))
+        .find({ importId: new Types.ObjectId(staged.body.id as string), key: 'notes/long' })
+        .sort({ part: 1 })
+        .lean<{ part: number; versions: unknown[] }[]>()
+        .exec()
+      expect(parts.map((row) => row.part)).toEqual([0, 1])
+      expect(parts.reduce((total, row) => total + row.versions.length, 0)).toBe(18)
+
+      const committed = await target.api.commit(staged.body.id as string).expect(200)
+      expect(committed.body.committed).toEqual(['prod'])
+      // The long history, and the one version of the document archived before it.
+      expect(committed.body.counts.versions).toBe(18 + 1)
+
+      const restored = await backup(app, cookie, {
+        slug: target.project.slug,
+        projectId: target.project.id,
+        locales: LOCALES,
+        environments: ['prod'],
+      })
+      const long = (from: Archive) => {
+        const entry = from.documents.prod.find((one) => one.document.key === 'notes/long')
+        if (!entry) throw new Error('no notes/long in the archive')
+        return entry
+      }
+      const before = long(archive)
+      const after = long(restored)
+      expect(after.published).toBe(18)
+      // Every version, in order, body and all.
+      expect(after.versions.map((one) => one.number)).toEqual(
+        before.versions.map((one) => one.number),
+      )
+      expect(after.versions).toEqual(before.versions)
+    }, 120_000)
+
+    it('refuses a version too large to restore, before writing anything', async () => {
+      const archive = await longHistory([16 * 1024 * 1024])
+      const target = await makeTarget()
+      const refused = await target.api.stage(stageBody(archive)).expect(422)
+      expect(refused.body.fields).toEqual({
+        'documents.prod.notes/long.en-US.versions.1': VERSION_TOO_LARGE,
+      })
+      const rows = await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .countDocuments({ projectId: new Types.ObjectId(target.project.id) })
+        .exec()
+      expect(rows).toBe(0)
+    }, 120_000)
 
     it('reuses a folder whose name only differs by the spacing around it', async () => {
       const source = await makeSource()

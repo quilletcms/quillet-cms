@@ -5,6 +5,7 @@ import {
   INDEX_SEGMENT,
   isCopyKey,
   isIndexKey,
+  isLakeKey,
   isSchemaKey,
   isValidLakeName,
   isValidPrefix,
@@ -163,6 +164,18 @@ const COULD_NOT_READ_LAKE = 'Could not read the data lake.'
 /** The API's `BAD_LAKE_NAME`, for a name no key under `_lakes/` could have. */
 const BAD_LAKE_NAME =
   'Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or number.'
+/** The API's `BAD_LAKE_PATH`, for a lake field whose name has a segment the grammar refuses. */
+const BAD_LAKE_PATH =
+  'Use letters, numbers, dashes and underscores, in segments joined by dots — such as errors.card-declined.'
+/** The API's `RESERVED_PATH_SEGMENT`. */
+const RESERVED_PATH_SEGMENT = '"__proto__" is reserved; choose another name for that segment.'
+/** The API's `LAKE_PATH_TOO_DEEP`. */
+const LAKE_PATH_TOO_DEEP = 'A path has at most 8 segments.'
+/** The API's `LAKE_PATH_TOO_LONG`. */
+const LAKE_PATH_TOO_LONG = 'A path is at most 256 characters.'
+/** The API's `lakePathInsideCopy`, for a path below another entry, which is a copy. */
+const lakePathInsideCopy = (path: string, copy: string): string =>
+  `"${path}" is inside "${copy}", which is already a copy. A path is a copy or a group, not both.`
 const COULD_NOT_LIST = 'Could not list the documents.'
 const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
@@ -2028,6 +2041,13 @@ export const handlers: RequestHandler[] = [
     const shared = refuseShared(key, locale, body, existing)
     if (shared) return invalid(shared, COULD_NOT_SAVE)
 
+    // A data lake's field names are paths, and a path is a copy or a group,
+    // never both — refused at the path, the first fifty bad entries at once (§3).
+    if (isLakeKey(key)) {
+      const paths = lakeRefusal(body.content)
+      if (paths) return invalid(paths, COULD_NOT_SAVE)
+    }
+
     // Rich text is sanitised before the body is validated or hashed (§8.2), so
     // the answer carries the stored body, `maxLength` is measured after, and a
     // pull after a push converges. The request's own object is rewritten
@@ -3793,6 +3813,50 @@ function refuseShared(
       `This field is shared across locales; edit it in \`${fx.project.defaultLocale}\`.`
   }
   return Object.keys(fields).length === 0 ? null : fields
+}
+
+/**
+ * Why the API refuses a lake body's paths, keyed `content.<path>`, or `null`.
+ *
+ * Written against the API's `lakeShapeErrors` rather than the dashboard's
+ * `pathProblems`, so the double cannot agree with the browser by construction.
+ * Per entry the first failing check wins, in the API's order: a bad segment,
+ * a `__proto__` segment, too deep, too long, then inside a copy — judged among
+ * the names that pass the grammar, naming the nearest enclosing one. The value
+ * of an entry is not looked at; only the paths are this double's to refuse.
+ * The first `MAX_FIELDS` refusals in body order, as the API caps them.
+ */
+function lakeRefusal(content: unknown): Record<string, string> | null {
+  if (!isPlainObject(content)) return null
+  const names = Object.keys(content)
+  const grammarOf = (name: string): string | null => {
+    const segments = name.split('.')
+    if (!segments.every((segment) => /^[A-Za-z0-9_-]+$/.test(segment))) return BAD_LAKE_PATH
+    if (segments.includes('__proto__')) return RESERVED_PATH_SEGMENT
+    if (segments.length > 8) return LAKE_PATH_TOO_DEEP
+    if (name.length > 256) return LAKE_PATH_TOO_LONG
+    return null
+  }
+  const paths = new Set(names.filter((name) => grammarOf(name) === null))
+  // Collected as entries, not assigned, so no name is written through the prototype.
+  const errors: [string, string][] = []
+  for (const name of names) {
+    if (errors.length >= MAX_FIELDS) break
+    const grammar = grammarOf(name)
+    if (grammar !== null) {
+      errors.push([`content.${name}`, grammar])
+      continue
+    }
+    const segments = name.split('.')
+    for (let depth = segments.length - 1; depth > 0; depth--) {
+      const prefix = segments.slice(0, depth).join('.')
+      if (paths.has(prefix)) {
+        errors.push([`content.${name}`, lakePathInsideCopy(name, prefix)])
+        break
+      }
+    }
+  }
+  return errors.length > 0 ? Object.fromEntries(errors) : null
 }
 
 /** Every schema body this environment holds, by name — a walk's closure. */

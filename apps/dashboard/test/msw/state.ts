@@ -681,6 +681,57 @@ export function seedLakeWorld(): void {
   }
 }
 
+/**
+ * A lake whose fields are dotted paths, and a folder of buttons to add to it
+ * (amendment §3, §6.4). Called after `seedLakeWorld()`, whose copies it points at.
+ */
+export function seedNestedLake(): void {
+  const text = (key: string, title: string, content: string) =>
+    fx.documentView({ key, type: 'text', title, content, publishedVersion: 1 })
+  const rows: DocumentView[] = [
+    text('general/buttons/add', 'Add', 'Add'),
+    text('general/buttons/cancel', 'Cancel', 'Cancel'),
+    text('general/buttons/dialog/close', 'Close', 'Close'),
+    fx.documentView({ key: 'general/buttons/_index', title: null, content: {} }),
+    fx.documentView({
+      key: '_lakes/site',
+      title: 'Site',
+      content: {
+        'errors.card-declined': { $ref: 'errors/card-declined' },
+        done: { $ref: 'common/done' },
+        'general.buttons.add': { $ref: 'general/buttons/add' },
+      },
+    }),
+  ]
+  for (const row of rows) {
+    const id = documentId(row.key, row.locale)
+    state.documents.set(id, row)
+    state.versions.set(id, versionsFor(row))
+  }
+}
+
+/**
+ * `_lakes/<name>` holding `n` fields, `field0` … `field<n-1>`, each pointing at
+ * a copy of its own that does not exist — for the tests about a lake's size:
+ * the cap, and a table too long to draw whole. `paths` gives the fields other
+ * names; a field's copy is still `bulk/copy-<i>`.
+ */
+export function seedLargeLake(
+  n: number,
+  {
+    name = 'big',
+    paths = (i: number) => `field${i}`,
+  }: { name?: string; paths?: (i: number) => string } = {},
+): void {
+  const content = Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [paths(i), { $ref: `bulk/copy-${i}` }]),
+  )
+  const row = fx.documentView({ key: `_lakes/${name}`, title: 'Big', content })
+  const id = documentId(row.key, row.locale)
+  state.documents.set(id, row)
+  state.versions.set(id, versionsFor(row))
+}
+
 /** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
 export function resetFixtures(): void {
   Object.assign(state, seed())

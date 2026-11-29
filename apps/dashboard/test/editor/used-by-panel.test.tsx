@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { fx, type ReferencesView } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { documentId, seedLakeWorld, state } from '../msw/state'
+import { documentId, seedLakeWorld, seedNestedLake, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const REFERENCES = '/api/v1/projects/:project/envs/:env/references/*'
@@ -125,6 +125,19 @@ describe('the Used by panel', () => {
     expect(within(lakes).queryByText('Not in any data lake.')).toBeNull()
     // A lake is not a document to go and edit, so it is not listed as one.
     expect(within(panel).queryByRole('region', { name: 'In documents' })).toBeNull()
+  })
+
+  it('names a nested lake’s field by its path', async () => {
+    seedLakeWorld()
+    seedNestedLake()
+    await renderRoute('/p/acme/content/errors/card-declined')
+    const panel = await screen.findByRole('region', { name: 'Used by' })
+    const lakes = await within(panel).findByRole('region', { name: 'In data lakes' })
+
+    const site = await within(lakes).findByRole('link', { name: 'site' })
+    expect(
+      within(site.closest('li') as HTMLElement).getByText('as errors.card-declined'),
+    ).toBeInTheDocument()
   })
 
   it('lists the documents under In documents, apart from the lakes', async () => {

@@ -138,7 +138,7 @@ export const lakeFieldMetaSchema = z
       'served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one ' +
       'document — or `{ key, missing: true }`, meaning the field holds `null`: the copy ' +
       'has nothing published in the locale asked for or the default one, does not exist, ' +
-      'or is not a key a lake can hold.',
+      'or is not a key a lake can hold. `fallbacks` stay relative to that copy.',
   })
 
 /** `ResolvedLakeMeta`: the lake's own version, and where every field came from. */
@@ -149,8 +149,12 @@ export const resolvedLakeMetaSchema = z
     publishedAt: isoDateTime,
     /** The hash of `{ name, locale, fields }`, which is what the ETag is built from. */
     contentHash: z.string(),
+    /** Flat, keyed by each field's full path: a path present here is a copy, not a group. */
     fields: z.record(z.string(), lakeFieldMetaSchema),
-    /** Every `{ "$asset" }` in a json copy, with paths relative to `fields` — `hero.image`. */
+    /**
+     * Every `{ "$asset" }` in a json copy, with paths relative to `fields` that
+     * run through the groups — `page.home.hero.image`.
+     */
     assets: z.array(resolvedAssetReferenceSchema),
     /** Present, and `true`, when more than 500 distinct ids were met. */
     assetsTruncated: z.literal(true).optional(),
@@ -158,8 +162,12 @@ export const resolvedLakeMetaSchema = z
   .meta({
     description:
       'The lake’s published version and instant, the hash the ETag is taken from, and ' +
-      'per field the copy, locale and version that answered. `assets` covers `{ "$asset" }` ' +
-      'pointers in json copies only.',
+      'per field the copy, locale and version that answered. `fields` is flat, keyed by ' +
+      'each field’s full path (`errors.card-declined`): a path present there is a copy, ' +
+      'which is how a json copy is told from a group in the nested `fields` of the lake. ' +
+      '`fallbacks` stay relative to that copy. `assets` covers `{ "$asset" }` pointers in ' +
+      'json copies only, with paths relative to `fields` that run through the groups: ' +
+      '`page.home.hero.image`.',
   })
 
 /** `ResolvedLake`: one data lake as delivery serves it. */
@@ -168,15 +176,20 @@ export const resolvedLakeSchema = z
     name: z.string(),
     /** The locale asked for, after defaulting. */
     locale: z.string(),
-    /** Field name → the copy's content as `content/<key>?refs=0` serves it, or null. */
+    /**
+     * The tree the field paths make: a group is an object of its own paths, a
+     * leaf the copy's content as `content/<key>?refs=0` serves it, or null.
+     */
     fields: z.record(z.string(), content),
     _meta: resolvedLakeMetaSchema,
   })
   .meta({
     description:
-      'A published data lake resolved into one locale: each field holds its copy’s ' +
-      'content exactly as `content/<key>?locale=&refs=0` serves it, or null, in the ' +
-      'order the lake stores them.',
+      'A published data lake resolved into one locale. `fields` is a tree: each field’s ' +
+      'path (dotted segments such as `errors.card-declined`) is split on `.`. A group is ' +
+      'an object holding only its own paths; a leaf holds its copy’s content exactly as ' +
+      '`content/<key>?locale=&refs=0` serves it, or null. A group appears where its first ' +
+      'path appears, and paths keep stored order inside it; order carries no meaning.',
   })
 
 /** `DeliveryFolderMeta`: what a folder's published `_index` says about it. */

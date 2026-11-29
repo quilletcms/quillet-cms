@@ -37,8 +37,15 @@ export class LakesController {
     summary: 'Read the fields of a data lake, and each copy’s state in every locale',
     description:
       'The fields of the data lake `_lakes/{name}` as its **current** version holds them — ' +
-      'the draft head, what an editor is looking at — in the order the lake stores them, ' +
-      'each with the copy it points at in every project locale. The states describe what ' +
+      'the draft head, what an editor is looking at — in the order the lake stores them ' +
+      '(a one-segment path that is a plain whole number from `0` to `4294967294` without ' +
+      'leading zeros, such as `404`, comes first, in ascending order; order carries no ' +
+      'meaning), ' +
+      'each with the copy it points at in every project locale. A field’s `name` is its ' +
+      'path: 1 to 8 segments of letters, numbers, `-` and `_`, joined by `.`, at most 256 ' +
+      'characters, and no segment is `__proto__` — such as `errors.card-declined`. A path ' +
+      'is a copy or a group of other paths, never both. A 1.4.0 field name is a ' +
+      'one-segment path. The states describe what ' +
       'delivery would serve. `published`: the locale has its own published version of the ' +
       'copy. `draft`: the locale has a row with no published version, so delivery falls ' +
       'back to the default locale or, when that has nothing published either, answers ' +

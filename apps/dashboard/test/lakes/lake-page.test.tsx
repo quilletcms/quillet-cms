@@ -20,7 +20,7 @@ const table = () => screen.findByRole('table', { name: 'Fields' })
  * A cell by its column, because the first cell also carries the copy and the
  * value on a stacked line for a phone, and jsdom draws both.
  */
-const COLUMNS = ['Field', 'Copy', 'Value', 'Translations', 'Actions'] as const
+const COLUMNS = ['Path', 'Copy', 'Value', 'Translations', 'Actions'] as const
 const cell = (row: HTMLElement, column: (typeof COLUMNS)[number]) =>
   within(row).getAllByRole('cell')[COLUMNS.indexOf(column)]
 
@@ -76,7 +76,7 @@ async function retype(key: string, name: string) {
 }
 
 describe('a data lake’s page', () => {
-  it('draws one row per field in stored order, with the copy, the value and a mark per locale', async () => {
+  it('draws one row per field sorted by path, with the copy, the value and a mark per locale', async () => {
     seedLakeWorld()
     await renderRoute(`${CHECKOUT}?locale=uk-UA`)
     const fields = await table()
@@ -87,7 +87,7 @@ describe('a data lake’s page', () => {
       within(fields)
         .getAllByRole('textbox')
         .map((box) => (box as HTMLInputElement).value),
-    ).toEqual(['done', 'cardDeclined', 'expired', 'retry'])
+    ).toEqual(['cardDeclined', 'done', 'expired', 'retry'])
 
     const done = rowOf('common/done')
     const link = within(cell(done, 'Copy')).getByRole('link', { name: 'common/done' })
@@ -203,31 +203,31 @@ describe('a data lake’s page', () => {
     await renderRoute(CHECKOUT)
     await table()
 
-    await retype('errors/card-declined', 'card-declined')
-    expect(screen.getByText(copy.lakes.fieldNameGrammar)).toBeInTheDocument()
+    await retype('errors/card-declined', 'card declined')
+    expect(screen.getByText(copy.lakes.pathSegment)).toBeInTheDocument()
     expect(input('errors/card-declined')).toHaveAttribute('aria-invalid', 'true')
-    expect(input('errors/card-declined')).toHaveAccessibleDescription(copy.lakes.fieldNameGrammar)
+    expect(input('errors/card-declined')).toHaveAccessibleDescription(copy.lakes.pathSegment)
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
     expect(saveButton()).toHaveAccessibleDescription(copy.lakes.fixNamesFirst)
 
     await retype('errors/card-declined', 'cardDeclined')
-    expect(screen.queryByText(copy.lakes.fieldNameGrammar)).toBeNull()
+    expect(screen.queryByText(copy.lakes.pathSegment)).toBeNull()
 
     // Review Focus 1: uniqueness is checked across every row on every edit.
     await retype('common/done', 'retry')
-    expect(input('common/done')).toHaveAccessibleDescription(copy.lakes.fieldNameTaken)
-    expect(input('errors/retry')).toHaveAccessibleDescription(copy.lakes.fieldNameTaken)
+    expect(input('common/done')).toHaveAccessibleDescription(copy.lakes.pathTaken)
+    expect(input('errors/retry')).toHaveAccessibleDescription(copy.lakes.pathTaken)
     expect(input('errors/retry')).toHaveAttribute('aria-invalid', 'true')
 
     await retype('errors/retry', 'retryLater')
-    expect(screen.queryByText(copy.lakes.fieldNameTaken)).toBeNull()
+    expect(screen.queryByText(copy.lakes.pathTaken)).toBeNull()
     expect(input('common/done')).not.toHaveAttribute('aria-invalid', 'true')
     expect(input('errors/retry')).not.toHaveAttribute('aria-invalid', 'true')
     expect(saveButton()).not.toHaveAttribute('aria-disabled')
 
-    // The one name the grammar allows that is not a field.
+    // The one segment the grammar allows that cannot be part of a path.
     await retype('errors/expired', '__proto__')
-    expect(input('errors/expired')).toHaveAccessibleDescription(copy.lakes.fieldNameReserved)
+    expect(input('errors/expired')).toHaveAccessibleDescription(copy.lakes.pathReserved)
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
@@ -256,6 +256,7 @@ describe('a data lake’s page', () => {
         onRetry={() => {}}
         problems={new Map()}
         onRename={() => {}}
+        onCommit={() => {}}
         onRemove={() => {}}
       />,
     )
@@ -326,7 +327,7 @@ describe('a data lake’s page', () => {
     expect(writes).toEqual([])
   })
 
-  it('hands focus on after a removal: the next row, the previous one, then Add copies', async () => {
+  it('hands focus on after a removal, in the order drawn: the next row, the previous one, then Add copies', async () => {
     seedLakeWorld()
     await renderRoute(CHECKOUT)
     await table()
@@ -335,14 +336,14 @@ describe('a data lake’s page', () => {
       await userEvent.click(await screen.findByRole('menuitem', { name: copy.lakes.removeField }))
     }
 
-    // A middle row: the one after it.
-    await remove('cardDeclined')
+    // Drawn cardDeclined, done, expired, retry. A middle row: the one after it.
+    await remove('done')
     await waitFor(() => expect(input('errors/expired')).toHaveFocus())
     // The last row: the one before it.
     await remove('retry')
     await waitFor(() => expect(input('errors/expired')).toHaveFocus())
 
-    await remove('done')
+    await remove('cardDeclined')
     await remove('expired')
     // No row left: the way to add one.
     await waitFor(() =>
@@ -364,7 +365,7 @@ describe('a data lake’s page', () => {
     expect(
       screen.getByRole('textbox', { name: copy.lakes.fieldInput('common/done', 2) }),
     ).toHaveValue('finished')
-    expect(copy.lakes.fieldInput('common/done', 2)).toBe('Field name for common/done (2)')
+    expect(copy.lakes.fieldInput('common/done', 2)).toBe('Path for common/done (2)')
   })
 
   it('offers Open copy for a copy that exists and not for one that does not', async () => {
@@ -429,7 +430,8 @@ describe('a data lake’s page', () => {
     await renderRoute(CHECKOUT)
     const fields = await table()
 
-    const card = fields.parentElement as HTMLElement
+    // The card, around the box the rows scroll in.
+    const card = fields.parentElement?.parentElement as HTMLElement
     expect(await within(card).findByRole('alert')).toHaveTextContent(BROKE)
     expect(within(card).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(input('errors/card-declined')).toHaveValue('cardDeclined')

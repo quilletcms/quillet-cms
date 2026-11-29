@@ -21,11 +21,11 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { copy } from '@/lib/copy'
 import { lakeKeyOf } from '@/lib/key'
 import {
-  fieldNameProblem,
   lakePath,
   MAX_LAKE_FIELDS,
+  pathProblems,
   readLakeBody,
-  suggestFieldName,
+  suggestFieldPath,
   writeLakeBody,
 } from '@/lib/lakes'
 import type { components } from '@/api/schema'
@@ -48,7 +48,9 @@ interface AddToLakeDialogProps {
 
 /**
  * Add to data lake (design §8.3): the copy on screen becomes one field of a
- * lake, under a name suggested from its key.
+ * lake, under a path taken from its key (`errors/retry` → `errors.retry`) and
+ * checked against the lake's other paths — taken, inside a copy, or holding
+ * copies — before it is saved.
  *
  * Saved straight away, as a new *draft* of that lake — there is no lake page
  * open to hold the edit until a Save — and conditionally, against the version
@@ -65,7 +67,7 @@ export function AddToLakeDialog({ open, onOpenChange, ...props }: AddToLakeDialo
           <DialogDescription>{copy.lakes.addToLakeDescription(props.copyKey)}</DialogDescription>
         </DialogHeader>
         {/* Unmounted with the dialog, so every opening starts from the first
-            lake and a fresh name rather than from an abandoned one. */}
+            lake and a fresh path rather than from an abandoned one. */}
         {open ? <AddToLakeForm {...props} /> : null}
       </DialogContent>
     </Dialog>
@@ -96,20 +98,20 @@ function AddToLakeForm({
         : null,
     [lake, lakeDoc.data],
   )
-  const names = useMemo(() => (entries ? entries.map((entry) => entry.name) : []), [entries])
+  const paths = useMemo(() => (entries ? entries.map((entry) => entry.name) : []), [entries])
   const already = entries
     ? entries.filter((entry) => entry.key === copyKey).map((entry) => entry.name)
     : []
 
   const [name, setName] = useState('')
   // Reseeded whenever the lake changes — once its body has arrived, since the
-  // suggestion has to step past the names that body already holds. Set while
+  // suggestion has to step past the paths that body already holds. Set while
   // rendering rather than in an effect, so the input never shows the last
   // lake's suggestion for a frame.
   const [seededFor, setSeededFor] = useState<string | null>(null)
   if (lake !== null && entries !== null && seededFor !== lake) {
     setSeededFor(lake)
-    setName(suggestFieldName(copyKey, new Set(names)))
+    setName(suggestFieldPath(copyKey, new Set(paths)))
   }
 
   const put = usePutDocument(project.slug, env)
@@ -120,7 +122,7 @@ function AddToLakeForm({
   const [saving, setSaving] = useState(false)
 
   const full = entries !== null && entries.length >= MAX_LAKE_FIELDS
-  const problem = entries === null ? null : fieldNameProblem(name, names)
+  const problem = entries === null ? null : (pathProblems([...paths, name]).at(-1) ?? null)
   const ready = lake !== null && entries !== null && seededFor === lake
   const canAdd = ready && !full && problem === null && !saving
 
@@ -137,12 +139,9 @@ function AddToLakeForm({
         setFailure(copy.lakes.tooManyFields(MAX_LAKE_FIELDS))
         return
       }
-      const taken = fieldNameProblem(
-        name,
-        current.map((entry) => entry.name),
-      )
-      if (taken !== null) {
-        setFailure(taken)
+      const clash = pathProblems([...current.map((entry) => entry.name), name]).at(-1) ?? null
+      if (clash !== null) {
+        setFailure(clash)
         return
       }
       await put.mutateAsync({
@@ -223,8 +222,8 @@ function AddToLakeForm({
     )
   }
 
-  // What is said under the name: the lake's cap first, since no name fixes
-  // that; then what is wrong with the name.
+  // What is said under the path: the lake's cap first, since no path fixes
+  // that; then what is wrong with the path.
   const said = full ? copy.lakes.tooManyFields(MAX_LAKE_FIELDS) : problem
 
   return (
@@ -265,7 +264,7 @@ function AddToLakeForm({
       ) : (
         <div className="flex flex-col gap-2">
           <label htmlFor={nameId} className="font-medium">
-            Field name
+            Path
           </label>
           <Input
             id={nameId}

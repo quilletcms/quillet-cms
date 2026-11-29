@@ -7,6 +7,37 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Changed
+
+- **Data lake paths.** A lake's field name is now a path: up to 8 segments of letters,
+  numbers, `-` and `_` joined by dots, at most 256 characters, such as `errors.card-declined`.
+  `GET /d/v1/:project/:env/lake/:name` answers `fields` as the nested object those paths make;
+  `_meta.fields` stays flat, keyed by the full path, and `_meta.assets` paths run through the
+  groups. A path is a copy or a group, never both: a lake holding `errors` and
+  `errors.card-declined` is refused, naming both. The generated `Lakes` types follow the tree,
+  quoting a segment that is not an identifier. A lake saved on 1.4.0 is accepted, delivered and
+  typed exactly as before. The dashboard edits a lake's fields as paths, prefilled from each
+  copy's key, sorted by path and checked as a copy or a group as typed, and Add copies can add a
+  whole folder at once.
+- **A data lake holds up to 10,000 fields**, up from 1000, so that one lake can serve a whole
+  application. A lake of 10,000 fields is still answered by delivery and by the fields route
+  from the same fixed number of queries as a lake of two. The dashboard draws a lake's fields, and
+  the paths Add copies is about to add, a window at a time, so a lake that size scrolls and takes
+  typing without lag; a Save refused because of a path takes you to the first row that says why.
+
+### Fixed
+
+- **Restoring a backup with a long version history.** `POST /api/v1/projects/:project/import`
+  answered a 500 for an archive holding a document whose versions together passed 16 MB — a
+  10,000-field lake saved some twenty times, or any large document saved often enough. Such a
+  history is now staged and restored whole. A single version too large for one database row,
+  which only a hand-edited archive can hold, is refused with a 422 naming it, before anything is
+  staged.
+- **A refused data lake names at most 50 fields.** A save or an import of a lake whose paths are
+  wrong answered a 422 naming every bad field, which for a lake of 10,000 could be megabytes; it
+  now names the first 50 in the order the lake holds them, as a refusal against a schema does.
+  An import names at most 50 per lake across its versions.
+
 ## [1.4.0] - 2026-11-28
 
 Data lakes: a named set of copies, each under a field name of the lake's own, loaded as one

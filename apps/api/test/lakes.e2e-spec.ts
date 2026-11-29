@@ -1,15 +1,18 @@
 import type { INestApplication } from '@nestjs/common'
 import {
-  BAD_FIELD_NAME,
   BAD_LAKE_KEY,
   BAD_LAKE_NAME,
+  BAD_LAKE_PATH,
   LAKE_DEFAULT_LOCALE_ONLY,
   LAKE_FIELD_IS_REFERENCE,
   LAKE_HAS_NO_SCHEMA,
   LAKE_IS_JSON,
-  RESERVED_FIELD_NAME,
+  LAKE_PATH_TOO_DEEP,
+  LAKE_PATH_TOO_LONG,
+  RESERVED_PATH_SEGMENT,
   TOO_MANY_LAKE_FIELDS,
   lakeCannotHold,
+  lakePathInsideCopy,
 } from '../src/documents/lake-rules'
 import request from 'supertest'
 import { SOURCE_NOT_REVIEWED } from '../src/documents/translations.service'
@@ -116,8 +119,35 @@ describe('data lakes, end to end', () => {
       [
         '_lakes/x',
         'en-US',
-        { type: 'json', content: { 'card-declined': { $ref: 'a/b' } } },
-        { 'content.card-declined': BAD_FIELD_NAME },
+        { type: 'json', content: { 'card declined': { $ref: 'a/b' } } },
+        { 'content.card declined': BAD_LAKE_PATH },
+      ],
+      [
+        '_lakes/x',
+        'en-US',
+        { type: 'json', content: { 'a.b.c.d.e.f.g.h.i': { $ref: 'a/b' } } },
+        { 'content.a.b.c.d.e.f.g.h.i': LAKE_PATH_TOO_DEEP },
+      ],
+      [
+        '_lakes/x',
+        'en-US',
+        { type: 'json', content: { ['a'.repeat(257)]: { $ref: 'a/b' } } },
+        { [`content.${'a'.repeat(257)}`]: LAKE_PATH_TOO_LONG },
+      ],
+      [
+        '_lakes/x',
+        'en-US',
+        { type: 'json', content: { 'errors.__proto__': { $ref: 'a/b' } } },
+        { 'content.errors.__proto__': RESERVED_PATH_SEGMENT },
+      ],
+      [
+        '_lakes/x',
+        'en-US',
+        {
+          type: 'json',
+          content: { errors: { $ref: 'a/b' }, 'errors.card-declined': { $ref: 'a/b' } },
+        },
+        { 'content.errors.card-declined': lakePathInsideCopy('errors.card-declined', 'errors') },
       ],
       [
         '_lakes/x',
@@ -139,15 +169,40 @@ describe('data lakes, end to end', () => {
         .set('Content-Type', 'application/json')
         .send('{"type":"json","content":{"__proto__":{"$ref":"a/b"},"ok":{"$ref":"a/b"}}}')
         .expect(422)
-      expect(res.body.fields).toEqual({ 'content.__proto__': RESERVED_FIELD_NAME })
+      expect(res.body.fields).toEqual({ 'content.__proto__': RESERVED_PATH_SEGMENT })
     })
 
-    it('refuses the 1001st field and accepts the 1000th', async () => {
+    it('saves a nested lake and reads it back as stored, dotted names and all', async () => {
+      const content = {
+        'errors.card-declined': { $ref: 'errors/card-declined' },
+        'general.buttons.add': { $ref: 'general/buttons/add' },
+        done: { $ref: 'common/done' },
+      }
+      await api.put('_lakes/nested', 'en-US', { type: 'json', content }).expect(200)
+      const read = await api.get('_lakes/nested', 'en-US').expect(200)
+      expect(read.body.content).toEqual(content)
+      expect(Object.keys(read.body.content)).toEqual(Object.keys(content))
+    })
+
+    it('still saves a lake of 1.4.0 field names', async () => {
+      await api
+        .put('_lakes/flat', 'en-US', {
+          type: 'json',
+          content: {
+            cardDeclined: { $ref: 'errors/card-declined' },
+            _private: { $ref: 'common/done' },
+            ['a'.repeat(64)]: { $ref: 'common/done' },
+          },
+        })
+        .expect(200)
+    })
+
+    it('refuses the 10001st field and accepts the 10000th', async () => {
       const refused = await api
-        .put('_lakes/wide', 'en-US', { type: 'json', content: lakeOf(1001) })
+        .put('_lakes/wide', 'en-US', { type: 'json', content: lakeOf(10001) })
         .expect(422)
       expect(refused.body.fields).toEqual({ content: TOO_MANY_LAKE_FIELDS })
-      await api.put('_lakes/wide', 'en-US', { type: 'json', content: lakeOf(1000) }).expect(200)
+      await api.put('_lakes/wide', 'en-US', { type: 'json', content: lakeOf(10000) }).expect(200)
     })
 
     it('applies the same rules to every entry of a push', async () => {
@@ -155,6 +210,26 @@ describe('data lakes, end to end', () => {
         .bulk({ documents: [{ key: '_lakes/x', type: 'json', content: { done: 'Done' } }] })
         .expect(422)
       expect(res.body.fields).toEqual({ 'documents.0.content.done': LAKE_FIELD_IS_REFERENCE })
+    })
+
+    it('refuses a copy inside a copy in a push, by entry', async () => {
+      const res = await pushing
+        .bulk({
+          documents: [
+            {
+              key: '_lakes/x',
+              type: 'json',
+              content: { errors: { $ref: 'a/b' }, 'errors.card-declined': { $ref: 'a/b' } },
+            },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.content.errors.card-declined': lakePathInsideCopy(
+          'errors.card-declined',
+          'errors',
+        ),
+      })
     })
 
     it('ignores a root defaultSchema: a folder default is inert under _lakes/', async () => {
@@ -384,6 +459,25 @@ describe('data lakes, end to end', () => {
       expect(long.locales['de-DE']).toEqual({ state: 'inherited', preview: 'x'.repeat(120) })
     })
 
+    it('names each field by its path, in stored order', async () => {
+      await api
+        .put('_lakes/paths', 'en-US', {
+          type: 'json',
+          content: {
+            'errors.card-declined': { $ref: 'errors/card-declined' },
+            done: { $ref: 'common/done' },
+            'errors.expired': { $ref: 'errors/expired' },
+          },
+        })
+        .expect(200)
+      const res = await api.lakeFields('paths').expect(200)
+      expect(res.body.fields.map((f: { name: string; key: string }) => [f.name, f.key])).toEqual([
+        ['errors.card-declined', 'errors/card-declined'],
+        ['done', 'common/done'],
+        ['errors.expired', 'errors/expired'],
+      ])
+    })
+
     it('answers 404 for an unknown lake and 422 for a bad name', async () => {
       expect((await api.lakeFields('nope').expect(404)).body.message).toBe('No such document.')
       const bad = await api.lakeFields('Bad_Name').expect(422)
@@ -398,7 +492,7 @@ describe('data lakes, end to end', () => {
         key: '_lakes/broken',
         content: {
           ok: { $ref: 'common/done' },
-          'Bad-Name': { $ref: 'common/done' },
+          'Bad Name': { $ref: 'common/done' },
           text: 'Done',
           reserved: { $ref: '_schemas/hero' },
         },
@@ -494,8 +588,9 @@ describe('data lakes, end to end', () => {
 
   // §10: a lake is a document, so what keys on documents and their references
   // works for it with no lake code. One proof each, on the shared fixture. The
-  // tests run in order: the reuse test adds `_lakes/buttons`, and the delete
-  // test, last, empties every lake holding `common/done`.
+  // tests run in order: the nested referrer test adds the draft `_lakes/site`,
+  // the reuse test adds `_lakes/buttons`, and the delete test, last, empties
+  // every lake holding `common/done`.
   describe('what travels for free', () => {
     let cookie: string[]
     let fx: LakeFixture
@@ -522,10 +617,23 @@ describe('data lakes, end to end', () => {
         .set('Cookie', cookie)
         .send({ sourceVersion: 1, version: 1 })
 
-    it('lists a lake as a referrer, with the field name as the path', async () => {
+    it('lists a lake as a referrer, with the field’s path as the path', async () => {
       const res = await references('common/done').expect(200)
       expect(res.body.usedBy).toContainEqual(
         expect.objectContaining({ key: '_lakes/checkout-errors', path: 'done' }),
+      )
+    })
+
+    it('lists a nested lake as a referrer, with the field’s path as the path', async () => {
+      await fx.api
+        .put('_lakes/site', 'en-US', {
+          type: 'json',
+          content: { 'general.buttons.done': { $ref: 'common/done' } },
+        })
+        .expect(200)
+      const res = await references('common/done').expect(200)
+      expect(res.body.usedBy).toContainEqual(
+        expect.objectContaining({ key: '_lakes/site', path: 'general.buttons.done' }),
       )
     })
 
@@ -579,8 +687,8 @@ describe('data lakes, end to end', () => {
           content: { x: { $ref: 'common/done' } },
         })
         .expect(200)
-      // The published holders emptied first, so the draft is all that is left.
-      for (const holder of ['_lakes/checkout-errors', '_lakes/buttons']) {
+      // The other holders emptied first, so this draft is all that is left.
+      for (const holder of ['_lakes/checkout-errors', '_lakes/buttons', '_lakes/site']) {
         await fx.api.put(holder, 'en-US', { type: 'json', content: {} }).expect(200)
       }
       const res = await fx.api.del('common/done').expect(409)

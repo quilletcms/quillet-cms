@@ -1,46 +1,42 @@
 import { isReference } from '../schemas/references'
 import { isSchemaKey } from '../schemas/schema-key'
+import { MAX_FIELDS } from '../schemas/validate'
 import { InvalidKeyError, indexFolderOf, parseKey } from './key.util'
 import { isLakeKey } from './lake-key'
 
 /**
  * What a data lake is allowed to be (design §5.2), with no Nest and no reads.
  *
- * A lake is the json document `_lakes/<name>` whose body maps field names to
- * `{ "$ref": "<copy key>" }`. Two layers live here: `lakeShapeErrors` is the
- * strict one a write must pass, and `readLakeFields` is the tolerant one every
- * reader uses on what is already stored — a body saved before a rule existed,
- * or written past the API, must still be readable rather than a 500.
+ * A lake is the json document `_lakes/<name>` whose body maps paths to
+ * `{ "$ref": "<copy key>" }`. A path is dot-separated segments, such as
+ * `errors.card-declined`; a path is either a copy or a group of deeper paths,
+ * never both. Two layers live here: `lakeShapeErrors` is the strict one a
+ * write must pass, and `readLakeFields` is the tolerant one every reader uses
+ * on what is already stored — a body saved before a rule existed, or written
+ * past the API, must still be readable rather than a 500.
  */
 
 /**
  * The most fields one lake may hold. A bound on every reader's fan-out — each
  * field is a copy to look up in every locale a caller asks for.
  */
-export const MAX_LAKE_FIELDS = 1000
+export const MAX_LAKE_FIELDS = 10_000
+
+/** One segment of a path: what sits between its dots. */
+export const LAKE_PATH_SEGMENT = /^[A-Za-z0-9_-]+$/
+
+/** The most segments one path may have. */
+export const MAX_LAKE_PATH_DEPTH = 8
+
+/** The longest a path may be, dots included. */
+export const MAX_LAKE_PATH_LENGTH = 256
 
 /**
- * A field name: an identifier in every language a site reads its copy from,
- * so `copy.cardDeclined` works without quoting in the generated types.
+ * The one segment the grammar allows that cannot be part of a path: delivery
+ * builds its answer as plain objects, where assigning `__proto__` sets a
+ * prototype instead of adding a field, so the field would vanish without a word.
  */
-export const FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-/** The longest a field name may be. */
-export const MAX_FIELD_NAME_LENGTH = 64
-
-/**
- * The one name the pattern allows that cannot be a field: delivery builds its
- * answer as plain objects, where assigning `__proto__` sets a prototype instead
- * of adding a field, so the field would vanish without a word.
- */
-const RESERVED_FIELD = '__proto__'
-
-/** Whether `name` can be a field of a lake. */
-export function isFieldName(name: string): boolean {
-  return (
-    name !== RESERVED_FIELD && name.length <= MAX_FIELD_NAME_LENGTH && FIELD_NAME_PATTERN.test(name)
-  )
-}
+const RESERVED_SEGMENT = '__proto__'
 
 /** What a key under `_lakes/` that names no one lake is told. */
 export const BAD_LAKE_KEY = 'A data lake lives directly under _lakes/, one segment deep.'
@@ -60,14 +56,41 @@ export const LAKE_IS_OBJECT = 'A data lake is an object of fields.'
 /** What a lake past `MAX_LAKE_FIELDS` is told. */
 export const TOO_MANY_LAKE_FIELDS = `A data lake holds at most ${MAX_LAKE_FIELDS} fields.`
 
-/** What a field whose name `isFieldName` refuses is told. */
-export const BAD_FIELD_NAME = `Start with a letter or an underscore, then use letters, numbers and underscores — at most ${MAX_FIELD_NAME_LENGTH} characters.`
+/** What a path that `LAKE_PATH_SEGMENT` refuses in any segment is told. */
+export const BAD_LAKE_PATH =
+  'Use letters, numbers, dashes and underscores, in segments joined by dots — such as errors.card-declined.'
 
 /**
- * What a field named `__proto__` is told: the pattern allows the name, so
- * `BAD_FIELD_NAME` would tell the author to do what they already did.
+ * What a path with a `__proto__` segment is told: the grammar allows the
+ * segment, so `BAD_LAKE_PATH` would tell the author to do what they already did.
  */
-export const RESERVED_FIELD_NAME = '"__proto__" is reserved; choose another field name.'
+export const RESERVED_PATH_SEGMENT =
+  '"__proto__" is reserved; choose another name for that segment.'
+
+/** What a path past `MAX_LAKE_PATH_DEPTH` is told. */
+export const LAKE_PATH_TOO_DEEP = `A path has at most ${MAX_LAKE_PATH_DEPTH} segments.`
+
+/** What a path past `MAX_LAKE_PATH_LENGTH` is told. */
+export const LAKE_PATH_TOO_LONG = `A path is at most ${MAX_LAKE_PATH_LENGTH} characters.`
+
+/** What a path below another entry, which is a copy and so cannot be a group, is told. */
+export const lakePathInsideCopy = (path: string, copy: string): string =>
+  `"${path}" is inside "${copy}", which is already a copy. A path is a copy or a group, not both.`
+
+/** Why `path` cannot name an entry of a lake, or `null` when it can. */
+export function lakePathError(path: string): string | null {
+  const segments = path.split('.')
+  if (!segments.every((segment) => LAKE_PATH_SEGMENT.test(segment))) return BAD_LAKE_PATH
+  if (segments.includes(RESERVED_SEGMENT)) return RESERVED_PATH_SEGMENT
+  if (segments.length > MAX_LAKE_PATH_DEPTH) return LAKE_PATH_TOO_DEEP
+  if (path.length > MAX_LAKE_PATH_LENGTH) return LAKE_PATH_TOO_LONG
+  return null
+}
+
+/** Whether `path` can name an entry of a lake. */
+export function isLakePath(path: string): boolean {
+  return lakePathError(path) === null
+}
 
 /** What a field whose value is anything but a bare reference is told. */
 export const LAKE_FIELD_IS_REFERENCE =
@@ -100,6 +123,19 @@ function heldKeyError(key: string): string | null {
   return null
 }
 
+/**
+ * The nearest proper prefix of `path` that is one of `paths`, or `null`.
+ * `a.b.c` among `a` and `a.b` sits inside `a.b`.
+ */
+function copyAbove(path: string, paths: ReadonlySet<string>): string | null {
+  const segments = path.split('.')
+  for (let depth = segments.length - 1; depth > 0; depth--) {
+    const prefix = segments.slice(0, depth).join('.')
+    if (paths.has(prefix)) return prefix
+  }
+  return null
+}
+
 /** A body's entries, if it is a plain object at all. */
 function entriesOf(body: unknown): [string, unknown][] | null {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return null
@@ -110,9 +146,16 @@ function entriesOf(body: unknown): [string, unknown][] | null {
  * Everything wrong with a lake body a write is about to store, or `null`.
  *
  * Keyed by path relative to the body — `''` for the body itself, otherwise the
- * field name — so the caller re-keys it under `content` the way every other
- * body refusal is reported. Every bad field is named at once: an author fixing
- * a lake in the form wants the whole list, not one refusal per save.
+ * entry's path — so the caller re-keys it under `content` the way every other
+ * body refusal is reported. The bad entries are named at once, an author fixing
+ * a lake in the form wanting the list rather than one refusal per save — the
+ * first `MAX_FIELDS` of them in body order, as a schema refusal is capped: a
+ * lake of 10,000 bad fields would otherwise be a refusal of megabytes.
+ *
+ * Per entry the first failing check wins: the path grammar, then sitting
+ * inside another entry, then the value, then the key it holds. An entry is a
+ * copy whatever its value, so a path below an entry with a bad value is still
+ * refused at the longer path, naming the nearest copy above it.
  */
 export function lakeShapeErrors(body: unknown): Record<string, string> | null {
   const entries = entriesOf(body)
@@ -122,11 +165,15 @@ export function lakeShapeErrors(body: unknown): Record<string, string> | null {
   // Collected as entries, not assigned: `errors['__proto__'] = …` would set a
   // prototype, and the refusal for that very name would vanish.
   const errors: [string, string][] = []
+  const paths = new Set(entries.map(([name]) => name).filter(isLakePath))
   for (const [name, value] of entries) {
-    if (name === RESERVED_FIELD) {
-      errors.push([name, RESERVED_FIELD_NAME])
-    } else if (!isFieldName(name)) {
-      errors.push([name, BAD_FIELD_NAME])
+    if (errors.length >= MAX_FIELDS) break
+    const pathError = lakePathError(name)
+    const copy = pathError === null ? copyAbove(name, paths) : null
+    if (pathError !== null) {
+      errors.push([name, pathError])
+    } else if (copy !== null) {
+      errors.push([name, lakePathInsideCopy(name, copy)])
     } else if (!isReference(value)) {
       errors.push([name, LAKE_FIELD_IS_REFERENCE])
     } else {
@@ -139,7 +186,7 @@ export function lakeShapeErrors(body: unknown): Record<string, string> | null {
 
 /** One field of a stored lake, as every reader sees it. */
 export type LakeField = {
-  name: string
+  path: string
   key: string
   /** `false` when the key fails rule 7: the field is shown, but resolves to nothing. */
   usable: boolean
@@ -148,18 +195,22 @@ export type LakeField = {
 /**
  * The fields of a stored lake body, in body order, without ever throwing.
  *
- * An entry with a bad name or a value that is not a reference is dropped —
+ * An entry with a bad path or a value that is not a reference is dropped —
  * there is no key to report it by. A reference to a key rule 7 refuses is kept
  * with `usable: false`, so a reader can still say which field is broken.
- * Capped at `MAX_LAKE_FIELDS` entries of the body itself, which bounds the walk
- * over a body no write would have accepted.
+ * A field inside another field is dropped and the outer one kept, whatever the
+ * body order — an unusable field still counts as the copy — so what is
+ * returned never holds a path that is both a copy and a group. Capped at
+ * `MAX_LAKE_FIELDS` entries of the body itself, which bounds the walk over a
+ * body no write would have accepted.
  */
 export function readLakeFields(body: unknown): LakeField[] {
   const entries = entriesOf(body) ?? []
-  const fields: LakeField[] = []
-  for (const [name, value] of entries.slice(0, MAX_LAKE_FIELDS)) {
-    if (!isFieldName(name) || !isReference(value)) continue
-    fields.push({ name, key: value.$ref, usable: heldKeyError(value.$ref) === null })
+  const candidates: LakeField[] = []
+  for (const [path, value] of entries.slice(0, MAX_LAKE_FIELDS)) {
+    if (!isLakePath(path) || !isReference(value)) continue
+    candidates.push({ path, key: value.$ref, usable: heldKeyError(value.$ref) === null })
   }
-  return fields
+  const paths = new Set(candidates.map((field) => field.path))
+  return candidates.filter((field) => copyAbove(field.path, paths) === null)
 }

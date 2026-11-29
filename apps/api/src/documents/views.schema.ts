@@ -310,7 +310,11 @@ export const lakeFieldViewSchema = z
   })
   .meta({
     description:
-      'One field and the copy it points at. `exists` is whether the copy has a live row in ' +
+      'One field and the copy it points at. `name` is the field’s path: 1 to 8 segments ' +
+      'of letters, numbers, `-` and `_`, joined by `.`, at most 256 characters, and no ' +
+      'segment is `__proto__` — such as `errors.card-declined`. A path is a copy or a ' +
+      'group of other paths, never both. A 1.4.0 field name is a one-segment path. ' +
+      '`exists` is whether the copy has a live row in ' +
       'any locale; `type` and `title` come from its default-locale row, otherwise from the ' +
       'first. A copy that does not exist — or a key a lake cannot hold — is `exists: false` ' +
       'with `type` and `title` null and no locales.',

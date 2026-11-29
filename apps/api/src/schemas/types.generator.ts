@@ -1,5 +1,6 @@
 import { compile } from 'json-schema-to-typescript'
 import type { DocumentType } from '../documents/folder-settings'
+import { type LakeTreeEntry, lakeTree } from '../documents/lake-tree'
 import { COMPONENT_KEY, withComponent } from './composition'
 import { referenceNameOf } from './references'
 import { SCHEMA_NAME_PATTERN, typeNameOf } from './schema-key'
@@ -11,8 +12,9 @@ export type SchemaBody = { name: string; content: Record<string, unknown> }
 
 /**
  * One data lake of an environment, as the generator wants it: its fields in
- * body order, each with the type of the copy it points at (`null` when no live
- * row holds that key) and the component in force for that copy.
+ * stored order, each with the type of the copy it points at (`null` when no
+ * live row holds that key) and the component in force for that copy.
+ * `fields[].name` is the field's path, such as `errors.card-declined`.
  */
 export type LakeTypeInput = {
   name: string
@@ -550,8 +552,11 @@ function rootInterface(schemas: SchemaBody[]): string {
 }
 
 /**
- * The map of every data lake: one property per lake, in name order, each an
- * object of its fields in body order.
+ * The map of every data lake: one property per lake, in name order, each the
+ * object its fields' paths make. A path's segments are nested object types: a
+ * group is a non-nullable object written where its first path appears, and
+ * inside a lake or a group the members keep stored order. A lake of one-segment
+ * paths is a flat object of its fields.
  *
  * Every field is nullable whatever its copy holds today, because a copy can be
  * unpublished at any time and delivery answers a field it cannot fill with
@@ -573,10 +578,29 @@ function lakesInterface(
   const sorted = [...lakes].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const entries = sorted.map((lake) => {
     if (lake.fields.length === 0) return `  ${propertyName(lake.name)}: {}`
-    const fields = lake.fields.map((field) => `    ${field.name}: ${fieldType(field, names)}`)
-    return `  ${propertyName(lake.name)}: {\n${fields.join('\n')}\n  }`
+    const tree = lakeTree(
+      lake.fields.map((field) => [field.name, fieldType(field, names)] as const),
+    )
+    return `  ${propertyName(lake.name)}: {\n${lakeMembers(tree, 4)}\n  }`
   })
   return `export interface ${name} {\n${entries.join('\n')}\n}`
+}
+
+/** One level of a lake's tree, each member `indent` spaces in: a leaf its type, a group an object. */
+function lakeMembers(tree: readonly LakeTreeEntry<string>[], indent: number): string {
+  const pad = ' '.repeat(indent)
+  return tree
+    .map(([segment, node]) =>
+      node.kind === 'leaf'
+        ? `${pad}${segmentName(segment)}: ${node.value}`
+        : `${pad}${segmentName(segment)}: {\n${lakeMembers(node.children, indent + 2)}\n${pad}}`,
+    )
+    .join('\n')
+}
+
+/** `ok`, but `'card-declined'` and `'404'` — a path segment is not always an identifier. */
+function segmentName(segment: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment) ? segment : `'${segment}'`
 }
 
 /** What one field of a lake is typed as, from the copy it points at. */

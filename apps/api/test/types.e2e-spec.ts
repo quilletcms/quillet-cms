@@ -472,6 +472,42 @@ describe('the types endpoint', () => {
     expect(draft.text).toContain('    fresh: string | null\n')
   })
 
+  it('types a published nested lake, and moves the tag when a path moves', async () => {
+    const it = await withLakes()
+    await it.api
+      .put('_lakes/site', 'en-US', {
+        type: 'json',
+        content: {
+          'errors.card-declined': { $ref: 'common/done' },
+          'page.hero': { $ref: 'copy/hero' },
+        },
+      })
+      .expect(200)
+    await it.api.publish([{ key: '_lakes/site', locale: 'en-US' }]).expect(200)
+    const live = await types(it).expect(200)
+    expect(live.text).toContain(
+      '  site: {\n' +
+        '    errors: {\n' +
+        "      'card-declined': string | null\n" +
+        '    }\n' +
+        '    page: {\n' +
+        "      hero: Schemas['hero'] | null\n" +
+        '    }\n' +
+        '  }\n',
+    )
+
+    await it.api
+      .put('_lakes/site', 'en-US', {
+        type: 'json',
+        content: { 'errors.declined': { $ref: 'common/done' }, 'page.hero': { $ref: 'copy/hero' } },
+      })
+      .expect(200)
+    await it.api.publish([{ key: '_lakes/site', locale: 'en-US' }]).expect(200)
+    const moved = await types(it).set('If-None-Match', live.headers.etag).expect(200)
+    expect(moved.headers.etag).not.toBe(live.headers.etag)
+    expect(moved.text).toContain('      declined: string | null\n')
+  })
+
   it('lets a CLI key read the types, and no delivery key or stranger at all', async () => {
     const it = await published()
     const path = `/api/v1/projects/${it.slug}/envs/prod/types`

@@ -248,7 +248,7 @@ export class ResolverService {
    * and the published `sharedPaths` decide what of the default shows through
    * regardless, and `documentOf` dresses it. What differs is only how the rows
    * are fetched — a key at a time costs two lookups per locale plus a row read,
-   * which a data lake of a thousand fields cannot pay:
+   * which a data lake of ten thousand fields cannot pay:
    *
    * 1. one `documents.find` for every key in both locales;
    * 2. one `versions.find` for the versions those rows point at;

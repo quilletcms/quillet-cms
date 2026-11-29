@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useAllDocuments } from '@/api/hooks/documents'
-import { nameOf, onePerKey } from '@/components/schema-form/ref-candidates'
+import { nameOf, onePerKey, type Candidate } from '@/components/schema-form/ref-candidates'
 import { isCopyKey } from '@/lib/key'
 
 /**
@@ -36,4 +36,40 @@ export function useCopyCandidates(slug: string, env: string, defaultLocale: stri
     error: documents.error,
     refetch: () => void documents.refetch(),
   }
+}
+
+/** A folder Add copies can add whole, and how many of its copies it would add. */
+export interface CopyFolder {
+  prefix: string
+  count: number
+}
+
+/**
+ * Every folder that holds a candidate, at any depth (`general/`,
+ * `general/buttons/`, …), with how many candidates sit anywhere under it,
+ * sorted by prefix.
+ *
+ * Read from the candidates alone, so a folder holding only what the picker
+ * never offers — `_schemas/`, `_lakes/`, a folder with nothing but its
+ * `_index` — never appears. `_singletons/` does: its copies are offered.
+ */
+export function foldersOf(candidates: readonly Candidate[]): CopyFolder[] {
+  const counts = new Map<string, number>()
+  for (const { key } of candidates) {
+    const segments = key.split('/')
+    for (let depth = 1; depth < segments.length; depth++) {
+      const prefix = `${segments.slice(0, depth).join('/')}/`
+      counts.set(prefix, (counts.get(prefix) ?? 0) + 1)
+    }
+  }
+  return [...counts]
+    .map(([prefix, count]) => ({ prefix, count }))
+    .sort((a, b) => a.prefix.localeCompare(b.prefix))
+}
+
+/** The candidates anywhere under the folder `prefix` (ending in `/`), sorted by key. */
+export function underFolder(candidates: readonly Candidate[], prefix: string): Candidate[] {
+  return candidates
+    .filter((candidate) => candidate.key.startsWith(prefix))
+    .sort((a, b) => a.key.localeCompare(b.key))
 }

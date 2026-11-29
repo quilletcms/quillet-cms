@@ -188,25 +188,33 @@ export type SearchResultView = {
 }
 
 /**
- * Where one field of a data lake came from: the copy, the locale that
- * answered, its version and what the default locale filled in — or `missing`,
- * when the field holds `null` because the copy has nothing published or cannot
- * be held at all.
+ * Where one field of a data lake came from, keyed by the field's full path:
+ * the copy, the locale that answered, its version and what the default locale
+ * filled in — or `missing`, when the field holds `null` because the copy has
+ * nothing published or cannot be held at all.
  *
  * `fallbacks` is `_meta.fallbacks`' encoding on a single document: dotted
- * paths, or `['*']` when the whole copy came from the default locale. `locale`
- * is that document's `_meta.resolvedLocale`, named as the design names it.
+ * paths relative to that copy, or `['*']` when the whole copy came from the
+ * default locale. `locale` is that document's `_meta.resolvedLocale`, named as
+ * the design names it.
  */
 export type LakeFieldMeta =
   | { key: string; locale: string; version: number; fallbacks: string[] }
   | { key: string; missing: true }
 
-/** What `GET /lake/:name` answers. */
+/**
+ * What `GET /lake/:name` answers. `fields` is the tree the lake's paths make;
+ * `_meta.fields` stays flat, keyed by the full path.
+ */
 export type ResolvedLake = {
   name: string
   /** The locale asked for, after defaulting. */
   locale: string
-  /** Each field's copy as `content/<key>?refs=0` serves it, or `null`, in body order. */
+  /**
+   * Each path split on `.`: a group is an object holding only its own paths, a
+   * leaf its copy as `content/<key>?refs=0` serves it, or `null`. A group sits
+   * where its first path sits; inside it, paths keep body order.
+   */
   fields: Record<string, unknown>
   _meta: {
     /** The lake document's published version, not any copy's. */
@@ -215,8 +223,9 @@ export type ResolvedLake = {
     publishedAt: string
     /** `contentHash({ name, locale, fields })` after asset inlining: the ETag's source. */
     contentHash: string
+    /** Flat, by full path: a path present here is a copy, not a group. */
     fields: Record<string, LakeFieldMeta>
-    /** Paths relative to `fields`: `hero.image`. */
+    /** Paths relative to `fields`, through the groups: `page.home.hero.image`. */
     assets: ResolvedAssetReference[]
     assetsTruncated?: true
   }

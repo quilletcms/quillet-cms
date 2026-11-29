@@ -18,7 +18,7 @@ import {
   uploadAsset,
   type Seed,
 } from './helpers'
-import { seedLakeProject } from './seeders'
+import { seedLakeProject, seedNestedLake } from './seeders'
 
 /** The fixture the picker is audited with — one real PNG, one real option. */
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
@@ -689,6 +689,35 @@ test.describe('signed in', () => {
     await expectNoViolations(page)
   })
 
+  test('a nested data lake with a path clash has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await seedLakeProject(page.request)
+    await seedNestedLake(page.request, slug)
+    await page.goto(`/p/${slug}/lakes/site`)
+    const table = page.getByRole('table', { name: 'Fields' })
+    await expect(table.getByRole('list', { name: 'Translations of done' })).toBeVisible()
+    // The problems under both rows are what this state adds.
+    await table.getByRole('textbox', { name: 'Path for common/done' }).fill('errors')
+    await expect(
+      table.getByRole('textbox', { name: 'Path for errors/card-declined' }),
+    ).toHaveAttribute('aria-invalid', 'true')
+    await expectNoViolations(page)
+  })
+
+  test('the Add copies picker with a folder added has no WCAG A/AA violations', async ({
+    page,
+  }) => {
+    const slug = await seedLakeProject(page.request)
+    await seedNestedLake(page.request, slug)
+    await page.goto(`/p/${slug}/lakes/site`)
+    await page.getByRole('button', { name: 'Add copies' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add copies' })
+    await dialog.getByLabel('Add a folder').selectOption({ label: 'general/buttons/ (3)' })
+    await dialog.getByRole('button', { name: 'Add folder' }).click()
+    await expect(dialog.getByRole('button', { name: 'Add 2 copies' })).toBeEnabled()
+    await settle(dialog)
+    await expectNoViolations(page)
+  })
+
   test('the data lake edit-title dialog has no WCAG A/AA violations', async ({ page }) => {
     const slug = await seedLakeProject(page.request)
     await page.goto(`/p/${slug}/lakes/checkout-errors`)
@@ -720,7 +749,7 @@ test.describe('signed in', () => {
       .getByRole('button', { name: 'Add to data lake' })
       .click()
     const dialog = page.getByRole('dialog', { name: 'Add to data lake' })
-    await expect(dialog.getByLabel('Field name')).toHaveValue('done2')
+    await expect(dialog.getByLabel('Path')).toHaveValue('common.done')
     await settle(dialog)
     await expectNoViolations(page)
   })

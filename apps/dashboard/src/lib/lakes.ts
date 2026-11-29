@@ -3,25 +3,38 @@ import { copy } from './copy'
 
 /**
  * A data lake as the dashboard handles it: the document `_lakes/<name>`, whose
- * body maps field names to `{ "$ref": "<copy key>" }` (design §5.1).
+ * body maps paths to `{ "$ref": "<copy key>" }` (design §5.1, amendment §3).
  *
- * The rules are the API's (`apps/api/src/documents/lake-rules.ts`), spelled a
- * second time for the reason `key.ts` spells the key grammar twice: a cell
- * that has to save before it can say "no" makes the person wait for a round
- * trip to learn they typed a dash.
+ * A field's name is a path: dot-separated segments such as
+ * `errors.card-declined`, delivered as nested objects. A path is a copy or a
+ * group of deeper paths, never both. A lake saved on 1.4.0, whose names are
+ * one-segment identifiers, is a lake of one-segment paths and reads as before.
+ *
+ * The rules are the API's `lakeShapeErrors` (`apps/api/src/documents/lake-rules.ts`),
+ * spelled a second time for the reason `key.ts` spells the key grammar twice:
+ * a cell that has to save before it can say "no" makes the person wait for a
+ * round trip to learn they typed a slash.
  */
 
-/** An identifier in every language a site reads its copy from: `copy.cardDeclined`. */
-export const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+export const MAX_LAKE_FIELDS = 10_000
 
-export const MAX_FIELD_NAME = 64
+/** One segment of a path: what sits between its dots. */
+export const LAKE_PATH_SEGMENT = /^[A-Za-z0-9_-]+$/
 
-export const MAX_LAKE_FIELDS = 1000
+/** `LAKE_PATH_SEGMENT`s joined by single dots: no empty segment, none outside the grammar. */
+const SEGMENT = LAKE_PATH_SEGMENT.source.slice(1, -1)
+const LAKE_PATH = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})*$`)
+
+/** The most segments one path may have. */
+export const MAX_LAKE_PATH_DEPTH = 8
+
+/** The longest a path may be, dots included. */
+export const MAX_LAKE_PATH_LENGTH = 256
 
 /**
- * The one name the grammar allows that cannot be a field: an object built by
- * assignment would set its prototype instead of adding a field, so the API
- * refuses it and the dashboard never reads one back.
+ * The one segment the grammar allows that cannot be part of a path: an object
+ * built by assignment would set its prototype instead of adding a field, so
+ * the API refuses it and the dashboard never reads one back.
  */
 const RESERVED_FIELD = '__proto__'
 
@@ -31,8 +44,167 @@ export interface LakeEntry {
   key: string
 }
 
-function isFieldName(name: string): boolean {
-  return name !== RESERVED_FIELD && name.length <= MAX_FIELD_NAME && FIELD_NAME.test(name)
+/**
+ * What is wrong with `path` on its own, as typed, or `null`.
+ *
+ * After the empty check, in the API's `lakePathError` order: a bad segment,
+ * a `__proto__` segment, too deep, too long. Nothing about the other rows —
+ * that is `pathProblems`.
+ */
+export function pathGrammarProblem(path: string): string | null {
+  if (path === '') return copy.lakes.pathEmpty
+  // One pass over the whole path rather than a split and a test per segment:
+  // this runs for every row on every keystroke, and a lake holds 10 000.
+  if (!LAKE_PATH.test(path)) return copy.lakes.pathSegment
+  if (`.${path}.`.includes(`.${RESERVED_FIELD}.`)) return copy.lakes.pathReserved
+  if (depthOf(path) > MAX_LAKE_PATH_DEPTH) return copy.lakes.pathDeep(MAX_LAKE_PATH_DEPTH)
+  if (path.length > MAX_LAKE_PATH_LENGTH) return copy.lakes.pathLong(MAX_LAKE_PATH_LENGTH)
+  return null
+}
+
+/** Whether `path` can name a field of a lake. */
+export function isLakePath(path: string): boolean {
+  return pathGrammarProblem(path) === null
+}
+
+/** How many segments `path` has. */
+function depthOf(path: string): number {
+  let depth = 1
+  for (let at = path.indexOf('.'); at !== -1; at = path.indexOf('.', at + 1)) depth++
+  return depth
+}
+
+/** The proper prefixes of `path`, longest first: `a.b.c` → `a.b`, `a`. */
+function prefixesOf(path: string): string[] {
+  const prefixes: string[] = []
+  for (let at = path.lastIndexOf('.'); at > 0; at = path.lastIndexOf('.', at - 1)) {
+    prefixes.push(path.slice(0, at))
+  }
+  return prefixes
+}
+
+/**
+ * What is wrong with each of `paths` as the fields of one lake: one entry per
+ * index, `null` where nothing is.
+ *
+ * Per path the first that applies wins: the grammar, then taken (the exact
+ * path more than once, case-sensitively), then inside a copy (naming the
+ * nearest), then has copies inside it (naming the first by `comparePaths`).
+ * Only a path the grammar accepts takes part in a clash. `Map` and `Set`
+ * rather than object lookups, so `constructor` is an ordinary name.
+ */
+export function pathProblems(paths: readonly string[]): (string | null)[] {
+  const grammar = paths.map(pathGrammarProblem)
+  const counts = new Map<string, number>()
+  paths.forEach((path, i) => {
+    if (grammar[i] === null) counts.set(path, (counts.get(path) ?? 0) + 1)
+  })
+  // Each path's prefixes, worked out once; and each copy that is also a
+  // group, with the first path inside it. Only such a copy is ever named, so
+  // a lake without a clash makes no comparison at all — which is what keeps
+  // this linear enough to run on every keystroke at 10 000 rows.
+  const prefixes = new Map<string, string[]>()
+  const firstInside = new Map<string, string>()
+  for (const path of counts.keys()) {
+    const own = prefixesOf(path)
+    prefixes.set(path, own)
+    for (const prefix of own) {
+      if (!counts.has(prefix)) continue
+      const current = firstInside.get(prefix)
+      if (current === undefined || comparePaths(path, current) < 0) firstInside.set(prefix, path)
+    }
+  }
+  return paths.map((path, i) => {
+    if (grammar[i] !== null) return grammar[i]
+    if ((counts.get(path) ?? 0) > 1) return copy.lakes.pathTaken
+    const copyAbove = prefixes.get(path)?.find((prefix) => counts.has(prefix))
+    if (copyAbove !== undefined) return copy.lakes.pathInsideCopy(copyAbove)
+    const inner = firstInside.get(path)
+    if (inner !== undefined) return copy.lakes.pathHasCopies(inner)
+    return null
+  })
+}
+
+const segmentCollator = new Intl.Collator('en', { numeric: true })
+
+/**
+ * The order a lake's rows are drawn in: segment by segment, so a group's rows
+ * sit together, numbers by value (`item-2` before `item-10`), and a path
+ * before the paths it is a prefix of. A collator tie falls back to code
+ * points, so the order is total.
+ */
+export function comparePaths(a: string, b: string): number {
+  return compareSegments(a.split('.'), b.split('.'))
+}
+
+/** `comparePaths` on paths already split at their dots. */
+function compareSegments(left: readonly string[], right: readonly string[]): number {
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (left[i] === right[i]) continue
+    const order = segmentCollator.compare(left[i], right[i])
+    if (order !== 0) return order
+    return left[i] < right[i] ? -1 : 1
+  }
+  return left.length - right.length
+}
+
+/**
+ * `rows` in the order the field table draws them: by `comparePaths`, rows
+ * with one path in the order they were given. A new array; `rows` is left in
+ * stored order, which is the order a save sends.
+ *
+ * `held` is the row whose path is being typed: it sorts by `held.name`, the
+ * path it had before the edit began, so it stays where it was until the edit
+ * is committed rather than jumping on every keystroke.
+ */
+export function sortByPath<T extends { id: string; name: string }>(
+  rows: readonly T[],
+  held?: { id: string; name: string } | null,
+): T[] {
+  return rows
+    .map((row, index) => ({
+      row,
+      index,
+      // Split once per row, not once per comparison.
+      segments: (row.id === held?.id ? held.name : row.name).split('.'),
+    }))
+    .sort((a, b) => compareSegments(a.segments, b.segments) || a.index - b.index)
+    .map(({ row }) => row)
+}
+
+/**
+ * `sortByPath` that remembers its last answer, for the field table, which
+ * asks again on every keystroke.
+ *
+ * While a path is typed, every row is where it was in stored order and sorts
+ * by the path it sorted by before — the held one by the path it had — so the
+ * order cannot have changed: it is reused, and only the rows are read through
+ * it again, which is linear where a sort of 10 000 paths is not. Anything
+ * else (a row added, removed or renamed without being held, the hold let go)
+ * sorts afresh.
+ */
+export function pathSorter<T extends { id: string; name: string }>(): (
+  rows: readonly T[],
+  held?: { id: string; name: string } | null,
+) => T[] {
+  let lastIds: string[] = []
+  let lastPaths: string[] = []
+  let order: number[] = []
+  return (rows, held) => {
+    const ids = rows.map((row) => row.id)
+    const paths = rows.map((row) => (row.id === held?.id ? held.name : row.name))
+    const same =
+      ids.length === lastIds.length &&
+      ids.every((id, i) => id === lastIds[i] && paths[i] === lastPaths[i])
+    if (!same) {
+      order = sortByPath(paths.map((name, index) => ({ id: ids[index], name, index }))).map(
+        ({ index }) => index,
+      )
+      lastIds = ids
+      lastPaths = paths
+    }
+    return order.map((index) => rows[index])
+  }
 }
 
 /** `{ "$ref": "<key>" }` and nothing else — the API's `isReference`. */
@@ -47,20 +219,24 @@ function isReference(value: unknown): value is { $ref: string } {
 /**
  * A stored body's fields, in stored order, without ever throwing.
  *
- * Tolerant in the way the API's `readLakeFields` is (§16.2): an entry with a
- * bad name or a value that is not a bare reference has no key to show, so it
- * is dropped rather than drawn as a broken row. Own properties only, through
- * `Object.entries`, so a `__proto__` that `JSON.parse` made a real field is
- * read as the name it is — and then dropped by the same rule.
+ * Tolerant in the way the API's `readLakeFields` is (§16.2): an entry whose
+ * name is not a path or whose value is not a bare reference has no key to
+ * show, so it is dropped rather than drawn as a broken row. A field inside
+ * another field is dropped and the outer one kept, whatever the body order,
+ * so what is read never holds a path that is both a copy and a group. Own
+ * properties only, through `Object.entries`, so a `__proto__` that
+ * `JSON.parse` made a real field is read as the name it is — and then dropped
+ * by the same rule.
  */
 export function readLakeBody(content: unknown): LakeEntry[] {
   if (content === null || typeof content !== 'object' || Array.isArray(content)) return []
-  const entries: LakeEntry[] = []
+  const candidates: LakeEntry[] = []
   for (const [name, value] of Object.entries(content).slice(0, MAX_LAKE_FIELDS)) {
-    if (!isFieldName(name) || !isReference(value)) continue
-    entries.push({ name, key: value.$ref })
+    if (!isLakePath(name) || !isReference(value)) continue
+    candidates.push({ name, key: value.$ref })
   }
-  return entries
+  const paths = new Set(candidates.map((entry) => entry.name))
+  return candidates.filter((entry) => !prefixesOf(entry.name).some((prefix) => paths.has(prefix)))
 }
 
 /**
@@ -76,47 +252,46 @@ export function writeLakeBody(entries: readonly LakeEntry[]): Record<string, { $
 }
 
 /**
- * What is wrong with `name` as a field beside `others`, or `null`.
+ * A path for the copy at `key`, from the key itself (spec §6.2), suffixed
+ * `-2`, `-3`, … on its last segment while `taken` has it.
  *
- * `others` is every *other* field's name, so a row is never taken by itself.
- * Case-sensitive, as the API is: `done` and `Done` are two properties.
+ * The key's segments become the path's, without a leading `_singletons`; a
+ * `.` inside a segment becomes `-`, since a key segment has no other
+ * character the path grammar refuses. Past 8 levels the rest is folded into
+ * the eighth with `-`; past 256 characters the last segment alone is used, cut
+ * to 256. The suffix is fitted inside the 256, so every suggestion is a path
+ * `pathGrammarProblem` accepts. Only an exact path is taken: a suggestion that
+ * meets another row leaf-with-group is that row's problem to show, not renamed.
  */
-export function fieldNameProblem(name: string, others: readonly string[]): string | null {
-  if (name === '') return copy.lakes.fieldNameEmpty
-  if (!FIELD_NAME.test(name)) return copy.lakes.fieldNameGrammar
-  if (name.length > MAX_FIELD_NAME) return copy.lakes.fieldNameLong
-  if (name === RESERVED_FIELD) return copy.lakes.fieldNameReserved
-  if (others.includes(name)) return copy.lakes.fieldNameTaken
-  return null
-}
-
-/**
- * A field name for the copy at `key`, from its last segment in camelCase
- * (`card-declined` → `cardDeclined`), suffixed `2`, `3`, … while `taken` has it.
- *
- * A key segment is lowercase letters, digits and `.-_`, so splitting on the
- * punctuation leaves only letters and digits; a segment that starts with a
- * digit gets a leading `_`, because a field name may not (`404` → `_404`).
- * Cut to 64, and the suffix is fitted *inside* the 64 rather than after it, so
- * every suggestion is one `fieldNameProblem` accepts.
- */
-export function suggestFieldName(key: string, taken: ReadonlySet<string>): string {
-  const segment = key.split('/').at(-1) ?? ''
-  const parts = segment.split(/[-._]+/).filter(Boolean)
-  let base =
-    (parts[0] ?? '') +
-    parts
-      .slice(1)
-      .map((part) => part[0].toUpperCase() + part.slice(1))
-      .join('')
-  if (base === '' || /^[0-9]/.test(base)) base = `_${base}`
-  base = base.slice(0, MAX_FIELD_NAME)
-  if (!taken.has(base)) return base
-  for (let n = 2; ; n++) {
-    const suffix = String(n)
-    const candidate = base.slice(0, MAX_FIELD_NAME - suffix.length) + suffix
-    if (!taken.has(candidate)) return candidate
+export function suggestFieldPath(key: string, taken: ReadonlySet<string>): string {
+  let segments = key.split('/')
+  if (segments[0] === '_singletons') segments.shift()
+  segments = segments.map((segment) => segment.replaceAll('.', '-'))
+  if (segments.length > MAX_LAKE_PATH_DEPTH) {
+    segments = [
+      ...segments.slice(0, MAX_LAKE_PATH_DEPTH - 1),
+      segments.slice(MAX_LAKE_PATH_DEPTH - 1).join('-'),
+    ]
   }
+  let path = segments.join('.')
+  if (path.length > MAX_LAKE_PATH_LENGTH) {
+    path = (segments.at(-1) ?? '').slice(0, MAX_LAKE_PATH_LENGTH)
+  }
+  const base = path
+  const head = base.slice(0, base.lastIndexOf('.') + 1)
+  const last = base.slice(head.length)
+  for (let n = 2; taken.has(path); n++) {
+    const suffix = `-${n}`
+    // With no room left for even one character of the last segment beside
+    // its groups, the last segment alone carries the suffix, as it does when
+    // the whole path is too long.
+    const room = MAX_LAKE_PATH_LENGTH - head.length - suffix.length
+    path =
+      room >= 1
+        ? head + last.slice(0, room) + suffix
+        : last.slice(0, MAX_LAKE_PATH_LENGTH - suffix.length) + suffix
+  }
+  return path
 }
 
 /** What delivery would serve one locale of a copy (§7). */

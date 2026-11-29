@@ -35,6 +35,7 @@
     "@tailwindcss/typography": "^0.5.20",
     "@tanstack/react-query": "^5.102.8",
     "@tanstack/react-router": "^1.170.34",
+    "@tanstack/react-virtual": "^3.14.28",
     "@tiptap/extension-image": "^3.31.3",
     "@tiptap/extension-link": "^3.31.3",
     "@tiptap/extension-table": "^3.31.3",

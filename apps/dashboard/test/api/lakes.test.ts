@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
 import { lakeFieldsQuery, useLakeFields, useLakes } from '@/api/hooks/lakes'
 import { usePublish } from '@/api/hooks/publishing'
 import { qk } from '@/api/keys'
 import { fx } from '../msw/fixtures'
-import { documentId, seedLakeWorld, state } from '../msw/state'
+import { documentId, seedLakeWorld, seedNestedLake, state } from '../msw/state'
 import { renderHookWithProviders } from '../render'
 
 const acme = { project: 'acme', env: 'main' }
@@ -104,6 +105,15 @@ describe('the fields route', () => {
     })
   })
 
+  it('reads a nested lake’s fields by path, in stored order', async () => {
+    seedNestedLake()
+    expect((await fieldsOf('site')).map((f) => f.name)).toEqual([
+      'errors.card-declined',
+      'done',
+      'general.buttons.add',
+    ])
+  })
+
   it('answers a lake that does not exist with the document 404', async () => {
     await expect(
       api.GET(FIELDS, { params: { path: { ...acme, name: 'nope' } } }),
@@ -142,7 +152,7 @@ describe('the fields route', () => {
 
   it('leaves a malformed entry out of the answer', async () => {
     seedLake('mixed', {
-      'bad-name': { $ref: 'common/done' },
+      'bad..name': { $ref: 'common/done' },
       extra: { $ref: 'common/done', label: 'Done' },
       plain: 'Done',
       ok: { $ref: 'common/done' },
@@ -230,5 +240,90 @@ describe('what moves a lake’s fields', () => {
         preview: 'Гаразд',
       }),
     )
+  })
+})
+
+describe('the double’s lake write rules', () => {
+  const ref = (key: string) => ({ $ref: key })
+  const COULD_NOT_SAVE = 'Could not save the document.'
+
+  /** Writes `content` as `_lakes/site` through the dashboard's own hook: the refusal, or `null`. */
+  async function putLake(content: unknown): Promise<unknown> {
+    const { result } = renderHookWithProviders(() => usePutDocument('acme', 'main'))
+    let refusal: unknown = null
+    await act(async () => {
+      refusal = await result.current
+        .mutateAsync({ key: '_lakes/site', locale: 'en-US', body: { type: 'json', content } })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        )
+    })
+    return refusal
+  }
+
+  /** The fields of the refusal a write of `content` gets, exactly. */
+  async function refusalOf(content: unknown): Promise<Record<string, string>> {
+    const error = await putLake(content)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 422, message: COULD_NOT_SAVE })
+    return (error as ApiError).fields
+  }
+
+  it('refuses a clash at the longer path, naming both', async () => {
+    expect(
+      await refusalOf({
+        errors: ref('common/done'),
+        'errors.card-declined': ref('errors/card-declined'),
+      }),
+    ).toEqual({
+      'content.errors.card-declined':
+        '"errors.card-declined" is inside "errors", which is already a copy. A path is a copy or a group, not both.',
+    })
+    expect(state.documents.has(documentId('_lakes/site', 'en-US'))).toBe(false)
+  })
+
+  it('refuses a name that is not a path, and a __proto__ segment, at that path', async () => {
+    const body: unknown = JSON.parse(
+      JSON.stringify({
+        ok: ref('common/done'),
+        'a..b': ref('common/done'),
+        'a.b.c.d.e.f.g.h.i': ref('common/done'),
+        ['a'.repeat(257)]: ref('common/done'),
+      }).replace('{', '{"x.__proto__":{"$ref":"common/done"},'),
+    )
+    expect(await refusalOf(body)).toEqual({
+      'content.x.__proto__': '"__proto__" is reserved; choose another name for that segment.',
+      'content.a..b':
+        'Use letters, numbers, dashes and underscores, in segments joined by dots — such as errors.card-declined.',
+      'content.a.b.c.d.e.f.g.h.i': 'A path has at most 8 segments.',
+      [`content.${'a'.repeat(257)}`]: 'A path is at most 256 characters.',
+    })
+  })
+
+  it('names the nearest copy in a chain', async () => {
+    const inside = (path: string, copy: string) =>
+      `"${path}" is inside "${copy}", which is already a copy. A path is a copy or a group, not both.`
+    expect(await refusalOf({ 'a.b.c': ref('x/c'), a: ref('x/a'), 'a.b': ref('x/b') })).toEqual({
+      'content.a.b': inside('a.b', 'a'),
+      'content.a.b.c': inside('a.b.c', 'a.b'),
+    })
+  })
+
+  it('accepts a nested lake and a 1.4.0 lake', async () => {
+    const nested = {
+      'errors.card-declined': ref('errors/card-declined'),
+      done: ref('common/done'),
+      'general.buttons.add': ref('general/buttons/add'),
+    }
+    expect(await putLake(nested)).toBeNull()
+    const stored = state.documents.get(documentId('_lakes/site', 'en-US'))!.content
+    expect(stored).toEqual(nested)
+    expect(Object.keys(stored as object)).toEqual(Object.keys(nested))
+
+    const flat = { done: ref('common/done'), cardDeclined: ref('errors/card-declined') }
+    expect(await putLake(flat)).toBeNull()
+    const again = state.documents.get(documentId('_lakes/site', 'en-US'))!.content
+    expect(Object.keys(again as object)).toEqual(['done', 'cardDeclined'])
   })
 })

@@ -12,6 +12,7 @@ import {
 import type { Request, Response } from 'express'
 import { contentHash } from '../documents/content-hash'
 import { joinKey } from '../documents/inputs'
+import { MAX_LAKE_FIELDS } from '../documents/lake-rules'
 import type { ResolvedDocument } from '../documents/resolved'
 import { ResolverService, type ResolveContext } from '../documents/resolver.service'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
@@ -258,21 +259,32 @@ export class DeliveryController {
     id: 'delivery.lake',
     summary: 'Read a published data lake',
     description:
-      'The data lake `_lakes/{name}` resolved into one locale: `fields` maps each field ' +
-      'name to its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it ' +
-      '— a string for a `text` or Markdown copy, the merged object for a `json` copy, ' +
-      'with the same per-field fallback to the default locale — in the order the lake ' +
-      'stores them. A field whose copy has nothing published in the locale asked for or ' +
-      'the default one, or does not exist, is `null`, and `_meta.fields` says ' +
-      '`{ key, missing: true }` for it; otherwise it names the copy, the locale that ' +
-      'answered, the version and what was filled from the default locale. ' +
+      'The data lake `_lakes/{name}` resolved into one locale. `fields` is a tree: each ' +
+      'field’s path (dotted segments such as `errors.card-declined`) is split on `.`. A ' +
+      'group is an object holding only its own paths. A leaf holds its copy’s `content`, ' +
+      'exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or ' +
+      'Markdown copy, the merged object for a `json` copy, with the same per-field ' +
+      'fallback to the default locale. A group appears where its first path appears, and ' +
+      'paths keep stored order inside it, except that a segment written as a plain whole ' +
+      'number from `0` to `4294967294` without leading zeros (such as `404`, not `007`) ' +
+      'comes first at its level of `fields`, in ascending order, whether it names a copy ' +
+      'or a group. In the flat `_meta.fields` only a one-segment path that is such a ' +
+      'number moves (`404`, not `errors.404`). Order carries no meaning. A field whose ' +
+      'copy has nothing published in the locale asked for or the default one, or does not exist, ' +
+      'is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it ' +
+      'names the copy, the locale that answered, the version and what was filled from the ' +
+      'default locale, `fallbacks` relative to that copy. `_meta.fields` is flat, keyed by ' +
+      'the full path: a path present there is a copy, which is how a json copy is told ' +
+      'from a group. ' +
       'Only the **published** lake and published copies are ever served — never a draft. ' +
       '`preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not ' +
       'followed: a site that needs the nested document reads that copy through ' +
       '`content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in ' +
-      '`_meta.assets` with paths relative to `fields`; a Markdown copy is served as its ' +
-      'string, and its asset URLs are not reported here. A lake holds at most 1000 ' +
-      'fields. An unknown name, a malformed one and a lake with no published version ' +
+      '`_meta.assets` with paths relative to `fields` that run through the groups ' +
+      '(`page.home.hero.image`); a Markdown copy is served as its ' +
+      'string, and its asset URLs are not reported here. ' +
+      `A lake holds at most ${MAX_LAKE_FIELDS} fields. ` +
+      'An unknown name, a malformed one and a lake with no published version ' +
       'are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, ' +
       'so it moves when the lake or any copy in it changes for this locale — and not ' +
       'when the fields are only reordered.',
