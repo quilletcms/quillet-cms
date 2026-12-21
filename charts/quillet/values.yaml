@@ -26,7 +26,7 @@ nameOverride: ''
 fullnameOverride: ''
 
 serviceAccount:
-  # Create a ServiceAccount for the app and the migrate hook.
+  # Create a ServiceAccount for the app. The migrate hook gets its own, <fullname>-migrate, because a hook runs before the release's resources exist.
   create: true
   # Name to use; generated from the release name when empty.
   name: ''
@@ -72,7 +72,8 @@ ingress:
     secretName: ''
 
 # One Node process; the memory limit is the one that matters. 768Mi because a
-# transform of a 50-megapixel image holds about 200 MB.
+# transform of a 50-megapixel image holds about 200 MB. Raise
+# config.assetTransformConcurrency only together with this limit.
 resources:
   requests:
     cpu: 100m
@@ -133,6 +134,9 @@ config:
   # Uploads per actor per window.
   assetUploadRateLimit: 60
   assetUploadRateLimitWindowMs: 60000
+  # Image resizes one pod runs at once. It moves with resources.limits.memory:
+  # one resize of a 50-megapixel image holds about 200 MB.
+  assetTransformConcurrency: 2
 
   # Compares, promotions and clones per actor per window — one budget across
   # the three, so a key that has spent its compares cannot go on promoting.
@@ -224,8 +228,8 @@ assets:
 # WEBHOOK_SECRET_KEY — plus ASSET_S3_ACCESS_KEY_ID and
 # ASSET_S3_SECRET_ACCESS_KEY when `assets.backend` is s3 — plus
 # AUTH_GITHUB_CLIENT_SECRET and AUTH_GOOGLE_CLIENT_SECRET for the providers
-# that are enabled. Wins over `secret` below, and is what external secret
-# management should use.
+# that are enabled — plus ASSET_SIGNING_SECRET (optional). Wins over `secret`
+# below, and is what external secret management should use.
 existingSecret: ''
 
 # Rendered into a Secret when `existingSecret` is empty. `mongoUri` and
@@ -247,8 +251,8 @@ secret:
   # Optional, unlike sessionSecret: leave it empty and ASSET_SIGNING_SECRET is
   # left out of the pod's environment entirely, so the app derives the key from
   # SESSION_SECRET instead. Set it to rotate asset links without a logout. An
-  # `existingSecret` that carries an ASSET_SIGNING_SECRET key of its own still
-  # needs this set to any non-empty value, to opt that key into the env.
+  # `existingSecret` needs nothing here: its ASSET_SIGNING_SECRET key is read
+  # when the Secret has one and skipped when it does not.
   assetSigningSecret: ''
   # Required when the matching `auth.*.enabled` is true and `existingSecret` is
   # empty. An `existingSecret` must then carry AUTH_GITHUB_CLIENT_SECRET or
@@ -274,9 +278,16 @@ lifecycle:
 # SIGKILL lands mid-drain.
 terminationGracePeriodSeconds: 30
 
-# The two probes are not interchangeable: /healthz means "restart me" and
-# /readyz means "send me traffic". Do not point either at anything else.
+# The liveness and readiness probes are not interchangeable: /healthz means
+# "restart me" and /readyz means "send me traffic". Do not point either at
+# anything else.
 probes:
+  # Holds the other two off until the first /healthz answers, so a slow first
+  # boot is not restarted by the liveness probe: up to 60 × 2s = 2 minutes.
+  startup:
+    path: /healthz
+    periodSeconds: 2
+    failureThreshold: 60
   liveness:
     path: /healthz
     initialDelaySeconds: 5

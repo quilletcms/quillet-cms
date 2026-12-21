@@ -605,14 +605,16 @@ describe('the compile the image ships', () => {
    * The runtime layer copies `apps/api/dist` whole, so whatever this config
    * emits is in the production image. The OpenAPI generator boots `AppModule`
    * to build a Swagger document; it is a developer tool, and a tool that boots
-   * the application is the last thing a production layer should carry.
+   * the application is the last thing a production layer should carry. The
+   * account commands are the other script it ships: an operator runs them
+   * inside the container, so they have to be in it.
    */
-  it('compiles the migrate script and neither developer tool', () => {
+  it('compiles the migrate script and the account commands, and neither developer tool', () => {
     const config = JSON.parse(
       readFileSync(join(apiDirectory(), 'tsconfig.migrate.json'), 'utf8'),
     ) as { include: string[] }
     const scripts = config.include.filter((entry) => entry.startsWith('scripts/'))
-    expect(scripts).toEqual(['scripts/migrate.ts'])
+    expect(scripts).toEqual(['scripts/migrate.ts', 'scripts/admin.ts'])
   })
 
   /**

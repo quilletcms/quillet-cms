@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 CH=charts/quillet
 helm dependency build "$CH" >/dev/null
 helm lint --strict "$CH" --set image.repository=r/quillet --set config.baseUrl=https://cms.example.com --set existingSecret=s
+# `helm template` never renders NOTES.txt, so the closed-registration notes are
+# pinned twice here: they name the account command, and they lint. The install
+# smoke is what actually renders them.
+grep -q 'admin.js user create' "$CH/templates/NOTES.txt" || { echo "MISSING: the account command in NOTES.txt"; exit 1; }
+helm lint --strict "$CH" --set image.repository=r/quillet --set config.baseUrl=https://cms.example.com --set existingSecret=s --set config.authRegistration=closed
 
 render() { helm template quillet "$CH" --set image.repository=r/quillet --set config.baseUrl=https://cms.example.com "$@"; }
 has() { grep -qE -- "$1" <<<"$2" || { echo "MISSING: $1"; exit 1; }; }
@@ -102,4 +107,39 @@ has 'SERVE_API: "off"' "$OUT"; has 'SERVE_DASHBOARD: "off"' "$OUT"; has 'SERVE_M
 has 'MCP_ISSUER_URL: "https://cms.example.com"' "$OUT"
 has 'MCP_RESOURCE_URLS: "https://mcp-a.example.com/mcp,https://mcp-b.example.com/mcp"' "$OUT"
 has 'MCP_RATE_LIMIT: "50"' "$OUT"
+
+# The migrate hook brings its own ServiceAccount: a pre-install hook runs before
+# the release's ServiceAccount exists, and the Job's pod could not be created.
+HOOK=$(render --set existingSecret=s --show-only templates/job-migrate.yaml)
+has 'kind: ServiceAccount' "$HOOK"; has 'serviceAccountName: quillet-migrate' "$HOOK"
+[ "$(grep -c 'helm.sh/hook: pre-install,pre-upgrade' <<<"$HOOK")" = 3 ] || { echo "expected 3 hook resources: ConfigMap, ServiceAccount, Job"; exit 1; }
+SA=$(render --set existingSecret=s --show-only templates/serviceaccount.yaml)
+has '^  name: quillet$' "$SA"; lacks 'helm.sh/hook' "$SA"                 # the release's own account is untouched
+# …and boots against a writable disk root of its own, because the asset claim
+# does not exist before a first install and the root filesystem is read-only.
+grep -A1 'name: ASSET_DISK_ROOT' <<<"$HOOK" | grep -q 'value: /tmp/assets' || { echo "MISSING: the hook's scratch ASSET_DISK_ROOT"; exit 1; }
+lacks 'ASSET_DISK_ROOT' "$(render --set existingSecret=s --set assets.backend=s3 --set assets.s3.endpoint=https://e --set assets.s3.bucket=b --show-only templates/job-migrate.yaml)"
+HOOK=$(render --set existingSecret=s --set serviceAccount.create=false --set serviceAccount.name=ext --show-only templates/job-migrate.yaml)
+lacks 'kind: ServiceAccount' "$HOOK"; has 'serviceAccountName: ext' "$HOOK"
+
+# Two resizes at a time fit the 768Mi limit; a slow first boot is given a
+# startup probe rather than restarted by the liveness one; an existing Secret's
+# ASSET_SIGNING_SECRET is read when it is there, and not required to be.
+INLINE=(--set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=)
+OUT=$(render --set existingSecret=s)
+has 'ASSET_TRANSFORM_CONCURRENCY: "2"' "$OUT"
+has 'startupProbe:' "$OUT"; has 'failureThreshold: 60' "$OUT"
+# Read from an existing Secret when the key is there, and not required to be.
+grep -A1 'key: ASSET_SIGNING_SECRET' <<<"$OUT" | grep -q 'optional: true' || { echo "MISSING: an optional ASSET_SIGNING_SECRET reference"; exit 1; }
+OUT=$(render "${INLINE[@]}")
+lacks 'key: ASSET_SIGNING_SECRET' "$OUT"                                 # inline secrets: only when the value is set
+has 'ASSET_TRANSFORM_CONCURRENCY: "4"' "$(render --set existingSecret=s --set config.assetTransformConcurrency=4)"
+# `helm upgrade --reuse-values` from a release made before these two values
+# existed hands the templates values without them; both fall back to the
+# defaults rather than failing the render.
+OUT=$(render --set existingSecret=s --set probes.startup=null --set config.assetTransformConcurrency=null)
+has 'ASSET_TRANSFORM_CONCURRENCY: "2"' "$OUT"
+grep -A5 'startupProbe:' <<<"$OUT" | grep -q 'path: /healthz' || { echo "MISSING: the default startup probe path"; exit 1; }
+grep -A5 'startupProbe:' <<<"$OUT" | grep -q 'periodSeconds: 2' || { echo "MISSING: the default startup probe period"; exit 1; }
+grep -A5 'startupProbe:' <<<"$OUT" | grep -q 'failureThreshold: 60' || { echo "MISSING: the default startup probe threshold"; exit 1; }
 echo "chart check: ok"

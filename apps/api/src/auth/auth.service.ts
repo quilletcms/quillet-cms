@@ -28,6 +28,21 @@ export type UserProfile = { id: string; email: string; name: string }
  */
 export type PersonProfile = UserProfile & { hasPassword: boolean }
 
+/**
+ * `setPassword` saved the new password and then could not end the sessions,
+ * so the old ones still work. Its own error, so the command can say that
+ * half of it happened rather than report a failure that changed nothing.
+ */
+export class SessionsNotEndedError extends Error {
+  constructor(
+    readonly email: string,
+    options: { cause: unknown },
+  ) {
+    super(`Set the password for ${email}, but could not end the sessions.`, options)
+    this.name = 'SessionsNotEndedError'
+  }
+}
+
 function toProfile(user: UserDocument): UserProfile {
   return { id: user._id.toString(), email: user.email, name: user.name }
 }
@@ -139,6 +154,36 @@ export class AuthService {
     }
     user.passwordHash = await argon2.hash(next, HASH_OPTIONS)
     await user.save()
+  }
+
+  /**
+   * Sets the password of the account at `email`, with no current password
+   * asked for, and ends every session that account has. The operator's
+   * recovery path: it has no route, and only someone who can run a command
+   * inside the API's container can reach it. `null` when no account has the
+   * address, looked up as `login` looks it up.
+   *
+   * Saved first and the sessions ended second, so a sign-in that races this
+   * is one that already needed the new password. The other order would leave
+   * a moment in which the old password could still open a session that the
+   * sweep had already gone past. A sweep that fails after the save throws
+   * `SessionsNotEndedError`, since the password has changed by then.
+   */
+  async setPassword(
+    email: string,
+    password: string,
+  ): Promise<{ email: string; sessionsEnded: number } | null> {
+    const user = await this.users.findOne({ email: email.trim().toLowerCase() }).exec()
+    if (!user) return null
+    user.passwordHash = await argon2.hash(password, HASH_OPTIONS)
+    await user.save()
+    let sessionsEnded: number
+    try {
+      sessionsEnded = await this.sessions.destroyAllFor(user._id.toString())
+    } catch (cause) {
+      throw new SessionsNotEndedError(user.email, { cause })
+    }
+    return { email: user.email, sessionsEnded }
   }
 
   async logout(token: string | undefined): Promise<void> {

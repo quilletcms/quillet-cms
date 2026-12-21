@@ -13,7 +13,7 @@ self-contained evaluation install and are off unless you turn them on.
 Build and push the image first (`docker build --platform linux/amd64 …` from
 the repository root; see the repository README).
 
-Create the Secret. Its three keys are the ones the application refuses to start
+Create the Secret. Its four keys are the ones the application refuses to start
 without, and keeping them out of `values.yaml` keeps them out of your history:
 
 ```bash
@@ -70,6 +70,15 @@ so a host that disagrees with `config.baseUrl` shows up as a refused callback.
 helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.5.1 --wait
 ```
 
+Upgrade with `-f values.yaml`, as above, or with `--reset-then-reuse-values`,
+which starts from this chart's defaults and lays the previous release's values
+over them. `--reuse-values` does not: it keeps the previous release's values
+exactly as they were, shape included, so a key the chart has added since is
+simply absent. The two this release adds, `probes.startup` and
+`config.assetTransformConcurrency`, fall back to their defaults when absent, so
+an upgrade from 1.5.1 with `--reuse-values` still renders, but it is not the way
+to upgrade.
+
 Every upgrade runs the index migration first, as a `pre-upgrade` hook
 (`syncIndexes()` — it creates what is missing, drops what the schemas stopped
 declaring, and does nothing when the two agree). The hook's `backoffLimit` is
@@ -83,6 +92,15 @@ this chart renders the Secret rather than being handed an `existingSecret`, a
 deleted once the Job succeeds. They are copies on purpose: a `pre-upgrade` hook
 runs _before_ Helm updates the release's own resources, so a hook that read the
 release ConfigMap would read the previous revision's values every time.
+
+The hook runs under a ServiceAccount of its own, `<fullname>-migrate`, a hook
+resource like the two copies, because a `pre-install` hook runs before the
+release's ServiceAccount exists. An upgrade of an older release moves it off the
+chart-created account, so anything attached to that account by hand — an image
+pull secret, a cloud identity annotation, a mesh policy — no longer applies to
+the hook. `imagePullSecrets` reaches the hook's pod as well as the app's; for the
+rest, set `serviceAccount.create: false` and `serviceAccount.name` to an account
+you manage, which the hook then uses too.
 
 A change to `config` rolls the pods by itself: the Deployment carries a
 `checksum/config` annotation. A `checksum/secret` annotation joins it only when
@@ -106,6 +124,20 @@ an install left on the default `disk` backend **creates a PersistentVolumeClaim
 on upgrade**: point `assets.disk.existingClaim` at a claim you already have, or
 set `assets.backend: s3`, if you would rather it did not.
 
+Two more things an upgrade of an older release will notice. An `existingSecret`
+that already holds `ASSET_SIGNING_SECRET` is now read without
+`secret.assetSigningSecret` set to opt it in, so such an install starts signing
+asset links with that key after the upgrade, and links signed before the
+upgrade stop verifying, once: sign them again. A non-empty value there under 32
+characters, ignored until now, is refused by the configuration, so the upgrade
+stops at the migration: make it at least 32 characters, or remove it. And each
+pod now runs two image resizes at a time by default, not four;
+`config.assetTransformConcurrency` changes it, together with the memory limit.
+A third resize asked of a pod while two are running answers 503 with
+`Retry-After`; it does not queue. An `extraEnv` entry for
+`ASSET_TRANSFORM_CONCURRENCY` from before still wins over the new value, since
+`env` takes precedence over the ConfigMap the pods read with `envFrom`.
+
 ## Values
 
 | Key                                          | Default                                                                     | What it does                                                                                                                                                                                                                      |
@@ -116,7 +148,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `image.pullPolicy`                           | `IfNotPresent`                                                              |                                                                                                                                                                                                                                   |
 | `imagePullSecrets`                           | `[]`                                                                        | e.g. `[{ name: docr }]`.                                                                                                                                                                                                          |
 | `nameOverride` / `fullnameOverride`          | `''`                                                                        | Override the generated names.                                                                                                                                                                                                     |
-| `serviceAccount.create`                      | `true`                                                                      | A ServiceAccount for the app and the hook.                                                                                                                                                                                        |
+| `serviceAccount.create`                      | `true`                                                                      | A ServiceAccount for the app. The migrate hook gets its own, `<fullname>-migrate`.                                                                                                                                                |
 | `serviceAccount.name`                        | `''`                                                                        | Generated from the release name when empty.                                                                                                                                                                                       |
 | `podAnnotations`                             | `{}`                                                                        | Added alongside the checksum annotations.                                                                                                                                                                                         |
 | `podSecurityContext`                         | `runAsNonRoot`, uid/gid/fsGroup `1000`                                      | The image's `node` user.                                                                                                                                                                                                          |
@@ -130,7 +162,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `ingress.tls.enabled`                        | `true`                                                                      |                                                                                                                                                                                                                                   |
 | `ingress.tls.issuer`                         | `''`                                                                        | A cert-manager ClusterIssuer. Adds the annotation.                                                                                                                                                                                |
 | `ingress.tls.secretName`                     | `''`                                                                        | Defaults to `<release>-tls`.                                                                                                                                                                                                      |
-| `resources`                                  | `100m`/`256Mi` requests, `768Mi` limit                                      | One Node process; an image transform holds ~200 MB.                                                                                                                                                                               |
+| `resources`                                  | `100m`/`256Mi` requests, `768Mi` limit                                      | One Node process; an image transform holds ~200 MB. Moves with `config.assetTransformConcurrency`.                                                                                                                                |
 | `autoscaling.enabled`                        | `false`                                                                     | CPU-based HPA; drops `replicas` when on.                                                                                                                                                                                          |
 | `autoscaling.minReplicas` / `maxReplicas`    | `2` / `6`                                                                   |                                                                                                                                                                                                                                   |
 | `autoscaling.targetCPUUtilizationPercentage` | `70`                                                                        |                                                                                                                                                                                                                                   |
@@ -139,7 +171,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `config.trustProxy`                          | `1`                                                                         | Proxy hops in front. The app's own default is `0`.                                                                                                                                                                                |
 | `config.authRateLimit`                       | `10`                                                                        | Sign-in attempts per address per window.                                                                                                                                                                                          |
 | `config.authRateLimitWindowMs`               | `60000`                                                                     |                                                                                                                                                                                                                                   |
-| `config.authRegistration`                    | `open`                                                                      | `closed` turns the password sign-up form off; providers still create accounts for members.                                                                                                                                        |
+| `config.authRegistration`                    | `open`                                                                      | `closed` turns sign-up off everywhere, a provider's first sign-in included. The install notes show how to make accounts with `user create`.                                                                                       |
 | `auth.github.enabled`                        | `false`                                                                     | Sign in with GitHub. Needs `clientId`, `allowedOrgs` and a client secret.                                                                                                                                                         |
 | `auth.github.clientId`                       | `''`                                                                        | **Required when enabled.**                                                                                                                                                                                                        |
 | `auth.github.allowedOrgs`                    | `''`                                                                        | **Required when enabled.** Comma-separated organisation logins.                                                                                                                                                                   |
@@ -156,6 +188,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `config.assetImageWidths`                    | `320,640,960,1280,1920,2560`                                                | The `w=` values a variant may be asked at.                                                                                                                                                                                        |
 | `config.assetUploadRateLimit`                | `60`                                                                        | Uploads per actor per window.                                                                                                                                                                                                     |
 | `config.assetUploadRateLimitWindowMs`        | `60000`                                                                     |                                                                                                                                                                                                                                   |
+| `config.assetTransformConcurrency`           | `2`                                                                         | Image resizes one pod runs at once. Raise it only with `resources.limits.memory`: one resize of a 50-megapixel image holds ~200 MB.                                                                                               |
 | `config.webhookAllowHttp`                    | `false`                                                                     | `true` accepts `http://` webhook URLs. Never in production.                                                                                                                                                                       |
 | `config.webhookAllowPrivateNetworks`         | `false`                                                                     | `true` lets a webhook reach private, loopback and link-local addresses — a consumer in the same cluster.                                                                                                                          |
 | `config.webhookTimeoutMs`                    | `10000`                                                                     | How long one delivery attempt waits for the whole response.                                                                                                                                                                       |
@@ -187,7 +220,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `secret.webhookSecretKey`                    | `''`                                                                        | Always required unless `existingSecret` is set. 32 bytes, base64: `openssl rand -base64 32`.                                                                                                                                      |
 | `secret.s3AccessKeyId`                       | `''`                                                                        | Required under `s3` unless `existingSecret` is set.                                                                                                                                                                               |
 | `secret.s3SecretAccessKey`                   | `''`                                                                        | Required under `s3` unless `existingSecret` is set.                                                                                                                                                                               |
-| `secret.assetSigningSecret`                  | `''`                                                                        | Optional: empty leaves `ASSET_SIGNING_SECRET` out of the pod entirely, so the key is derived from `sessionSecret`.                                                                                                                |
+| `secret.assetSigningSecret`                  | `''`                                                                        | Optional: empty leaves `ASSET_SIGNING_SECRET` out of the pod entirely, so the key is derived from `sessionSecret`. An `existingSecret` needs nothing here: its key is read when present.                                          |
 | `secret.githubClientSecret`                  | `''`                                                                        | Required when `auth.github.enabled` unless `existingSecret` carries `AUTH_GITHUB_CLIENT_SECRET`.                                                                                                                                  |
 | `secret.googleClientSecret`                  | `''`                                                                        | Required when `auth.google.enabled` unless `existingSecret` carries `AUTH_GOOGLE_CLIENT_SECRET`.                                                                                                                                  |
 | `migrate.enabled`                            | `true`                                                                      | The `pre-install`/`pre-upgrade` index migration.                                                                                                                                                                                  |
@@ -195,6 +228,7 @@ set `assets.backend: s3`, if you would rather it did not.
 | `migrate.backoffLimit`                       | `0`                                                                         | No retries: a failure should stop the deploy.                                                                                                                                                                                     |
 | `lifecycle.preStopSeconds`                   | `5`                                                                         |                                                                                                                                                                                                                                   |
 | `terminationGracePeriodSeconds`              | `30`                                                                        | > `shutdownGraceMs` + `preStopSeconds`.                                                                                                                                                                                           |
+| `probes.startup.*`                           | `/healthz`, 2s period, 60 failures                                          | Holds the other two off for up to 2 minutes, so a slow first boot is not restarted.                                                                                                                                               |
 | `probes.liveness.*`                          | `/healthz`, 5s delay, 10s period                                            |                                                                                                                                                                                                                                   |
 | `probes.readiness.*`                         | `/readyz`, 5s delay, 5s period, 3 failures                                  |                                                                                                                                                                                                                                   |
 | `extraEnv`                                   | `[]`                                                                        | `[{ name, value }]` or `[{ name, valueFrom }]`.                                                                                                                                                                                   |
@@ -213,15 +247,20 @@ rather than in a crash loop. What the schema cannot check is the _contents_ of
 an `existingSecret`: under `s3` it must carry `ASSET_S3_ACCESS_KEY_ID` and
 `ASSET_S3_SECRET_ACCESS_KEY`, and `AUTH_GITHUB_CLIENT_SECRET` or
 `AUTH_GOOGLE_CLIENT_SECRET` for each provider that is enabled. A missing key
-shows up as a failed boot.
+fails the migrate hook, which reads the same keys, and the install or upgrade
+with it; with `migrate.enabled: false` it shows as pods that never start. `ASSET_SIGNING_SECRET` is the one optional key: it
+is read from the Secret when it is there, and derived from `SESSION_SECRET`
+when it is not.
 
 ## Operational notes
 
-**The two probes are not interchangeable.** `/readyz` decides whether traffic
+**The liveness and readiness probes are not interchangeable.** `/readyz` decides whether traffic
 arrives, so a shutdown fails it; `/healthz` means _restart this container_ and
 answers 200 for as long as the process runs, a drain included. Pointing
 `livenessProbe` at `/readyz` would have the kubelet kill pods mid-drain. Do not
-repoint either.
+repoint either. A `startupProbe`, also on `/healthz`, holds both off until the
+first boot answers — up to 60 × 2s — so a slow start is waited for rather than
+restarted by the liveness probe.
 
 **Draining.** On `SIGTERM` the process fails `/readyz`, stops accepting
 connections, waits up to `SHUTDOWN_GRACE_MS` for in-flight requests, then closes
@@ -313,7 +352,10 @@ while they are hashed, sniffed and resized.
 
 ## Evaluation install
 
-For a throwaway cluster, with no managed database at all:
+For a throwaway cluster, with no managed database at all. It takes two steps,
+because the subcharts' MongoDB and Redis are ordinary release resources, created
+only after the pre-install hooks have run, so a migration on the first install
+would wait for a database that does not exist yet. The install skips it:
 
 ```bash
 helm install quillet ./charts/quillet \
@@ -322,7 +364,23 @@ helm install quillet ./charts/quillet \
   --set mongodb.enabled=true --set mongodb.auth.rootPassword=... --set mongodb.auth.password=... \
   --set redis.enabled=true --set redis.auth.password=... \
   --set secret.sessionSecret="$(openssl rand -hex 32)" \
-  --set secret.webhookSecretKey="$(openssl rand -base64 32)"
+  --set secret.webhookSecretKey="$(openssl rand -base64 32)" \
+  --set migrate.enabled=false --wait
+```
+
+and the upgrade, the same command as `helm upgrade` without
+`--set migrate.enabled=false`, runs the migration against the stores that now
+exist:
+
+```bash
+helm upgrade quillet ./charts/quillet \
+  --set image.repository=registry.example.com/quillet \
+  --set config.baseUrl=http://localhost:8080 \
+  --set mongodb.enabled=true --set mongodb.auth.rootPassword=... --set mongodb.auth.password=... \
+  --set redis.enabled=true --set redis.auth.password=... \
+  --set secret.sessionSecret=<the same value> \
+  --set secret.webhookSecretKey=<the same value> \
+  --wait
 ```
 
 `MONGO_URI` and `REDIS_URL` are then derived from the subcharts. Neither
@@ -331,10 +389,20 @@ passwords sit in your shell history.
 
 ## Checking a change
 
-`scripts/chart-check.sh` at the repository root lints the chart and renders it
-in the shapes that matter — minimal values with an `existingSecret`, inline
-secrets with autoscaling, a render that must fail for want of a secret, the
-evaluation install, and both asset backends (the claim and its mount on `disk`,
-the refusal of `disk` above one replica, the bucket's ConfigMap and Secret keys
-on `s3`) — asserting the operational contract above. It never talks to a
-cluster.
+Two scripts at the repository root check the chart, and they prove different
+things.
+
+`scripts/chart-check.sh` lints the chart and renders it in the shapes that
+matter — minimal values with an `existingSecret`, inline secrets with
+autoscaling, a render that must fail for want of a secret, the evaluation
+install, both asset backends (the claim and its mount on `disk`, the refusal of
+`disk` above one replica, the bucket's ConfigMap and Secret keys on `s3`), and
+the values of a release older than the startup probe — asserting the
+operational contract above. It proves what the chart renders. It never talks to
+a cluster, so it cannot prove that the hooks, the probes and the image agree.
+
+`scripts/chart-install-smoke.sh` does: it installs the chart, with an image
+already built (`TAG`, default `quillet:local`), into a throwaway kind cluster
+beside a one-member replica set and a Redis, upgrades it, makes and recovers an
+account with registration closed, and deletes the cluster. It needs docker,
+kind, kubectl and helm. A release waits on both.

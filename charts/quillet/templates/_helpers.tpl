@@ -70,6 +70,20 @@ app.kubernetes.io/component: server
 {{- end }}
 
 {{/*
+The ServiceAccount the migrate hook runs under. When the chart creates accounts
+the hook gets its own, created as a hook resource, because a pre-install hook
+runs before the release's ServiceAccount exists. An account the operator brings
+already exists, so the hook shares it.
+*/}}
+{{- define "quillet.migrateServiceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- printf "%s-migrate" (include "quillet.fullname" .) }}
+{{- else }}
+{{- include "quillet.serviceAccountName" . }}
+{{- end }}
+{{- end }}
+
+{{/*
 The image reference. `image.tag` falls back to the chart's appVersion.
 */}}
 {{- define "quillet.image" -}}
@@ -171,6 +185,9 @@ ASSET_PROJECT_QUOTA_BYTES: {{ .Values.config.assetProjectQuotaBytes | quote }}
 ASSET_IMAGE_WIDTHS: {{ .Values.config.assetImageWidths | quote }}
 ASSET_UPLOAD_RATE_LIMIT: {{ .Values.config.assetUploadRateLimit | quote }}
 ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: {{ .Values.config.assetUploadRateLimitWindowMs | quote }}
+{{- /* Absent from the values of a release older than it, which `--reuse-values` keeps. */}}
+{{- $transforms := .Values.config.assetTransformConcurrency }}
+ASSET_TRANSFORM_CONCURRENCY: {{ ternary 2 $transforms (kindIs "invalid" $transforms) | quote }}
 WEBHOOK_ALLOW_HTTP: {{ ternary "1" "0" .Values.config.webhookAllowHttp | quote }}
 WEBHOOK_ALLOW_PRIVATE_NETWORKS: {{ ternary "1" "0" .Values.config.webhookAllowPrivateNetworks | quote }}
 WEBHOOK_TIMEOUT_MS: {{ .Values.config.webhookTimeoutMs | quote }}
@@ -228,11 +245,17 @@ The non-secret environment, as an `envFrom` list. Same dict as `secretName`.
 The shared environment of the app container and the migrate job: the two
 variables the chart pins, the four secret keys, and whatever the operator
 added. Same dict as `secretName`.
+
+ASSET_SIGNING_SECRET is optional. A Secret the chart renders carries it only
+when `secret.assetSigningSecret` is set, so the reference follows that value.
+An `existingSecret` may or may not carry it and the chart cannot look, so the
+reference is always there and marked optional: the key is read when present,
+and the app derives one from SESSION_SECRET when it is not.
 */}}
 {{- define "quillet.env" -}}
 {{- $secret := include "quillet.secretName" . -}}
 {{- $keys := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" "WEBHOOK_SECRET_KEY" -}}
-{{- if .root.Values.secret.assetSigningSecret -}}
+{{- if or .root.Values.existingSecret .root.Values.secret.assetSigningSecret -}}
 {{- $keys = concat $keys (list "ASSET_SIGNING_SECRET") -}}
 {{- end -}}
 {{- if eq .root.Values.assets.backend "s3" -}}
@@ -254,6 +277,9 @@ added. Same dict as `secretName`.
     secretKeyRef:
       name: {{ $secret }}
       key: {{ $key }}
+      {{- if and $.root.Values.existingSecret (eq $key "ASSET_SIGNING_SECRET") }}
+      optional: true
+      {{- end }}
 {{- end }}
 {{- with .root.Values.extraEnv }}
 {{ toYaml . }}

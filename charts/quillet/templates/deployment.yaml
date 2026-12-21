@@ -57,6 +57,17 @@ spec:
           # /healthz means "restart me", /readyz means "send me traffic". They
           # are not interchangeable: /readyz fails during a drain, /healthz
           # does not, and a liveness probe on /readyz would kill a draining pod.
+          # The startup probe holds both off until the first boot answers, so
+          # a slow one is waited for rather than restarted. Its defaults are
+          # written here as well as in values.yaml because `--reuse-values`
+          # from a release older than the probe has no `probes.startup`.
+          {{- $startup := .Values.probes.startup | default dict }}
+          startupProbe:
+            httpGet:
+              path: {{ $startup.path | default "/healthz" }}
+              port: http
+            periodSeconds: {{ $startup.periodSeconds | default 2 }}
+            failureThreshold: {{ $startup.failureThreshold | default 60 }}
           livenessProbe:
             httpGet:
               path: {{ .Values.probes.liveness.path }}

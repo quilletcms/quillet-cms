@@ -184,6 +184,29 @@ describe('parseConfig', () => {
     }
   })
 
+  /**
+   * The key grammar allows one trailing slash, so `assets/` passed the check,
+   * and the store then built `assets//<key>` and refused it: an install that
+   * booted and failed every upload. The prefix is read without the slash.
+   */
+  it('reads a storage prefix with a trailing slash as the prefix without it', () => {
+    const s3 = {
+      ...valid,
+      ASSET_BACKEND: 's3',
+      ASSET_S3_ENDPOINT: 'http://localhost:9000',
+      ASSET_S3_BUCKET: 'b',
+      ASSET_S3_ACCESS_KEY_ID: 'k',
+      ASSET_S3_SECRET_ACCESS_KEY: 's',
+    }
+    expect(parseConfig({ ...s3, ASSET_S3_PREFIX: 'assets/' }).assets.s3?.prefix).toBe('assets')
+    expect(parseConfig({ ...s3, ASSET_S3_PREFIX: 'cms/assets/' }).assets.s3?.prefix).toBe(
+      'cms/assets',
+    )
+    for (const prefix of ['/', 'assets//', '/assets/']) {
+      expect(() => parseConfig({ ...s3, ASSET_S3_PREFIX: prefix })).toThrow(/ASSET_S3_PREFIX/)
+    }
+  })
+
   it('parses byte sizes, widths and the allow-list, and refuses what it cannot read', () => {
     const parsed = parseConfig({
       ...valid,

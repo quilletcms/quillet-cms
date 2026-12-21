@@ -20,6 +20,7 @@ import { DELIVERY_KEY_ON_MANAGEMENT_API } from '../projects/guards/project-role.
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
+import { accountSchema, passwordRule } from './account-rules'
 import { AuthService } from './auth.service'
 import { ActorGuard } from './guards/actor.guard'
 import { RateLimitGuard } from './guards/rate-limit.guard'
@@ -35,17 +36,6 @@ import type { ProviderName } from './oauth/provider'
 import { KeyIdentityService } from './key-identity.service'
 import { SESSION_COOKIE, expiredSessionCookieOptions, sessionCookieOptions } from './session.cookie'
 import type { MeView } from './views'
-
-// `z.email()` is the zod 4 spelling. Twelve characters rather than a character
-// -class rule: length is what actually resists guessing, and rules about
-// symbols only push people towards "Passw0rd!".
-const passwordRule = z.string().min(12, 'Use at least 12 characters.')
-
-const registerSchema = z.object({
-  email: z.email('Enter a valid email address.'),
-  password: passwordRule,
-  name: z.string().trim().min(1, 'Enter your name.'),
-})
 
 // The current password is shape only, as login's is: whether it is *right* is
 // the service's verdict, filed under the same field. The new one is held to
@@ -143,7 +133,7 @@ export class AuthController {
       'Rate limited per address. Registering does not sign you in: call `login` next. ' +
       'Answers 404 while `AUTH_REGISTRATION=closed`, as if the route did not exist.',
     auth: [],
-    body: registerSchema,
+    body: accountSchema,
     status: 201,
     response: view('UserView'),
     responseDescription: 'The account that was created.',
@@ -154,7 +144,7 @@ export class AuthController {
     // 404 rather than 403, like a provider that is off: a closed instance does
     // not have a sign-up route, and should not say that it would if asked nicely.
     if (this.auth.registrationClosed) throw new NotFoundException(REGISTRATION_CLOSED)
-    const parsed = registerSchema.safeParse(body)
+    const parsed = accountSchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the account.')
     }

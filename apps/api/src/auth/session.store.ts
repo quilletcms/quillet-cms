@@ -8,6 +8,9 @@ const ABSOLUTE_TTL_SECONDS = 60 * 60 * 24 * 30
 /** Exported because the session cookie's own lifetime has to match it. */
 export const SESSION_IDLE_TTL_SECONDS = 60 * 60 * 24 * 7
 
+/** How many keys each `SCAN` step asks Redis to look at. */
+const SCAN_COUNT = 500
+
 type SessionRecord = { userId: string; expiresAt: number }
 
 /**
@@ -47,5 +50,53 @@ export class SessionStore {
 
   async destroy(token: string): Promise<void> {
     await this.redis.del(this.key(token))
+  }
+
+  /**
+   * Ends every session `userId` has, wherever it was signed in, and answers
+   * how many it ended.
+   *
+   * Sessions are not indexed by person on purpose. This runs only when an
+   * operator asks for it, and a scan of the sessions then is cheaper than an
+   * index kept up to date on every sign-in and sign-out. `SCAN` rather than
+   * `KEYS`, because `KEYS` blocks the server for the length of the keyspace.
+   *
+   * The client's `keyPrefix` is not applied to a `MATCH` pattern, and the keys
+   * `SCAN` answers with carry it, so it goes on the pattern by hand and comes
+   * off again before the read and the delete, as `DeliveryCacheService.purge`
+   * does. A record that will not parse, or a key that expires between the scan
+   * and the read, belongs to nobody we are looking for and is passed over
+   * rather than allowed to stop the rest.
+   */
+  async destroyAllFor(userId: string): Promise<number> {
+    const prefix = this.redis.options.keyPrefix ?? ''
+    let ended = 0
+    let cursor = '0'
+    do {
+      const [next, batch] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        `${prefix}${this.key('*')}`,
+        'COUNT',
+        SCAN_COUNT,
+      )
+      cursor = next
+      if (batch.length === 0) continue
+      const keys = batch.map((key) => key.slice(prefix.length))
+      const records = await this.redis.mget(...keys)
+      const theirs = keys.filter((_, i) => ownerOf(records[i]) === userId)
+      if (theirs.length > 0) ended += await this.redis.del(...theirs)
+    } while (cursor !== '0')
+    return ended
+  }
+}
+
+/** The user a stored session record names, or `null` if it names nobody. */
+function ownerOf(raw: string | null): string | null {
+  if (!raw) return null
+  try {
+    return (JSON.parse(raw) as Partial<SessionRecord>).userId ?? null
+  } catch {
+    return null
   }
 }

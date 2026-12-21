@@ -7,6 +7,59 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Added
+
+- **Account commands for an operator.** In a running container,
+  `node apps/api/dist/.scripts/scripts/admin.js user create --email … --name …` makes an
+  account and `user set-password --email …` replaces a lost password and ends every session
+  that person has, so an install with registration closed can make and recover accounts.
+  `set-password` leaves that person's personal access tokens and connected apps' tokens
+  working; revoke those on the dashboard's Account page. The password comes from one line of
+  standard input with `--password-stdin`, then from `QUILLET_PASSWORD`, then from a hidden
+  prompt on a terminal, never an argument; a final line ending is removed, and a password
+  with a line break in it is refused. Neither command has an HTTP route.
+- **Install notes for closed registration.** With `config.authRegistration: closed` the chart's
+  install notes show the `kubectl exec` that makes the first account.
+- **A startup probe** in the chart (`probes.startup`), so a slow first boot is waited for
+  rather than restarted by the liveness probe. An upgrade from 1.5.1 with `--reuse-values`,
+  whose values have neither `probes.startup` nor `config.assetTransformConcurrency`, still
+  renders: both fall back to their defaults. `--reuse-values` keeps the old values' shape,
+  though, so upgrade with `-f values.yaml` or `--reset-then-reuse-values`.
+- **A real install before every release.** The release gate installs the chart into a throwaway
+  kind cluster, upgrades it, and makes and recovers an account with registration closed
+  (`scripts/chart-install-smoke.sh`); the image smoke makes an account with `user create`.
+
+### Changed
+
+- **Two image resizes per pod by default, not four.** The chart sets
+  `config.assetTransformConcurrency` to `2`, which fits the `768Mi` limit; raise it together
+  with the memory limit. A third resize asked of a pod while two are running answers 503 with
+  `Retry-After`; it does not queue. An existing `extraEnv` entry for
+  `ASSET_TRANSFORM_CONCURRENCY` still wins over the new value.
+- **An `existingSecret`'s `ASSET_SIGNING_SECRET` is read without an opt-in.** It no longer
+  needs `secret.assetSigningSecret` set to any value first. An install whose Secret already
+  holds the key starts signing asset links with it after the upgrade, so links signed before
+  the upgrade stop verifying, once. A non-empty value there under 32 characters, ignored until now, is
+  refused by the configuration, so the upgrade stops at the migration: make it at least 32
+  characters, or remove it.
+
+### Fixed
+
+- **A first `helm install` no longer times out on the migrate hook.** The hook ran under the
+  release's ServiceAccount, which Helm creates only after the pre-install hooks, so its pod
+  could never be created; it now runs under a hook ServiceAccount of its own,
+  `<fullname>-migrate`, removed when the hook succeeds. The release's ServiceAccount is
+  unchanged, but anything attached to it by hand — an image pull secret, a cloud identity
+  annotation, a mesh policy — no longer applies to the hook; `imagePullSecrets` reaches both,
+  and `serviceAccount.create: false` with `serviceAccount.name` makes both use an account you
+  manage.
+- **The migrate hook no longer fails on the default `disk` backend.** It boots the whole app,
+  which refuses a disk root it cannot write, and the hook has a read-only root filesystem and
+  no asset claim, which does not exist yet on a first install. Its disk root is now a scratch
+  directory on its own `/tmp` volume; the migration never touches an asset.
+- **An `ASSET_S3_PREFIX` written with a trailing slash**, such as `assets/`, no longer boots a
+  store that refuses every upload: the slash is removed.
+
 ## [1.5.1] - 2026-11-29
 
 The 1.5.0 image was never published: its release run stopped on a timing test that a shared

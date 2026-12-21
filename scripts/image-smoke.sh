@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 # step after it silently stopped running for weeks. A count is the one guard
 # that cannot be satisfied by not asserting.
 CHECKS=0
-EXPECTED_CHECKS=15
+EXPECTED_CHECKS=17
 ok() { CHECKS=$((CHECKS + 1)); }
 
 TAG=${TAG:-quillet:local}
@@ -60,16 +60,30 @@ curl -sf "http://localhost:$PORT/" | grep -qi '<!doctype html' || { echo "dashbo
 curl -sf "http://localhost:$PORT/p/acme/docs" | grep -qi '<!doctype html' || { echo "SPA fallback missing"; exit 1; }; ok
 # The migrate script is in the image and runs against the same database.
 docker exec "$NAME" node apps/api/dist/.scripts/scripts/migrate.js | grep -q '"event":"migrate.complete"'; ok
-# …and nothing else from `.scripts` is: the developer tools — the OpenAPI
-# generator and the Swagger app it boots — stay out of the image.
-SHIPPED=$(docker exec "$NAME" ls apps/api/dist/.scripts/scripts)
-[ "$SHIPPED" = "migrate.js" ] || { echo "dist/.scripts/scripts holds: $SHIPPED"; exit 1; }; ok
+# …and so are the account commands an operator runs in the container, and
+# nothing else from `.scripts` is: the developer tools — the OpenAPI generator
+# and the Swagger app it boots — stay out of the image.
+SHIPPED=$(docker exec "$NAME" ls apps/api/dist/.scripts/scripts | tr '\n' ' ')
+[ "$SHIPPED" = "admin.js migrate.js " ] || { echo "dist/.scripts/scripts holds: $SHIPPED"; exit 1; }; ok
 # argon2 works in this libc: register, log in, write, publish, read through delivery.
 EMAIL="smoke+$(date +%s)@example.com"; PASS='correct horse battery staple'
 curl -sf -X POST "http://localhost:$PORT/api/v1/auth/register" -H 'content-type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke\"}" >/dev/null
 COOKIE=$(curl -si -X POST "http://localhost:$PORT/api/v1/auth/login" -H 'content-type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" | grep -i '^set-cookie:' | sed 's/^[Ss]et-[Cc]ookie: //; s/;.*//')
+# The account command an operator runs when registration is closed makes an
+# account that signs in. The password is a throwaway made for this run and
+# reaches the command only on its standard input, never its arguments:
+# `printf` is a shell builtin, so it is on no process's command line either.
+# The address carries the time, like the one above, because the database
+# outlives a local run and a second `user create` of one address is refused.
+ADMIN_EMAIL="smoke-admin+$(date +%s)@example.com"; ADMIN_PASS=$(openssl rand -hex 8)
+printf '%s\n' "$ADMIN_PASS" | docker exec -i "$NAME" node apps/api/dist/.scripts/scripts/admin.js \
+  user create --email "$ADMIN_EMAIL" --name Smoke --password-stdin | grep -qxF "Created the account $ADMIN_EMAIL." \
+  || { echo "user create did not create the account"; exit 1; }; ok
+curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$PORT/api/v1/auth/login" -H 'content-type: application/json' \
+  -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" | grep -qx 200 \
+  || { echo "the account user create made cannot sign in"; exit 1; }; ok
 SLUG="smoke-$(date +%s)"
 curl -sf -X POST "http://localhost:$PORT/api/v1/projects" -H 'content-type: application/json' -H "cookie: $COOKIE" \
   -d "{\"slug\":\"$SLUG\",\"name\":\"Smoke\",\"defaultLocale\":\"en-US\",\"locales\":[\"en-US\"]}" >/dev/null

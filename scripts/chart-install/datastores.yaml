@@ -1,0 +1,88 @@
+# The Mongo and Redis the install smoke points the chart at. Throwaway: no
+# volume, no auth, one replica each, deleted with the kind cluster.
+#
+# Mongo runs as a one-member replica set because Quillet writes with
+# multi-document transactions, which a standalone mongod refuses; the smoke
+# initiates it with the host `mongo:27017`, the Service name the pods resolve.
+# Mongo 7.0, not 8: every 8.x image refuses or crashes on Linux 6.19–7.0.13 (its
+# vendored TCMalloc, SERVER-121912), which is the kernel of the CI runner. 7.0
+# uses gperftools' tcmalloc and starts on any of them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7.0
+          # The smoke loads it into the node, and the node uses that copy.
+          imagePullPolicy: IfNotPresent
+          args: ['--replSet', 'rs0', '--bind_ip_all']
+          ports:
+            - containerPort: 27017
+          # A port that accepts, not a `mongosh` ping: starting a shell on
+          # every tick can outlast a probe's timeout on a busy runner, and the
+          # pod then never turns Ready. The smoke waits for a writable primary
+          # itself before anything uses it.
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+            periodSeconds: 2
+            failureThreshold: 60
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+spec:
+  selector:
+    app: mongo
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ['redis-cli', 'ping']
+            periodSeconds: 2
+            failureThreshold: 60
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379

@@ -16,7 +16,8 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 
 # ── build ────────────────────────────────────────────────────────────────────
 # Dashboard first (the API's turbo build depends on it), then the API and the
-# compiled migrate script. Nothing here reads runtime configuration.
+# compiled operator scripts: the migration and the account commands. Nothing
+# here reads runtime configuration.
 FROM deps AS build
 COPY . .
 ENV NODE_ENV=production

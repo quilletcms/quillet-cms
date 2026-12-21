@@ -2502,6 +2502,15 @@ closes it.
 the dashboard's `/register` page is "Page not found" too. No route creates an
 account while it is closed: a provider sign-in with no matching account is
 refused as well, and only signs in, and links, accounts that already exist.
+An operator makes accounts in the running container instead, with
+`node apps/api/dist/.scripts/scripts/admin.js user create --email … --name …`,
+which takes the password from one line of standard input with
+`--password-stdin`, then from `QUILLET_PASSWORD`, then asks for it on a
+terminal; a final line ending is removed, and a password with a line break in
+it is refused. `user set-password --email …` replaces a lost one and signs that
+person out everywhere, ending every session they have; it leaves their personal
+access tokens and connected apps' tokens working, so revoke those on the
+dashboard's **Account** page if they should stop too.
 Everyone who already has an account keeps it, password included. With a
 provider on and a real list, that is the configuration for a team: strangers
 cannot register, and only members who already have an account can get in.
@@ -2856,7 +2865,8 @@ cannot reach, and bytes cached there could outlive the permission to read them
 — but it is a capacity note for any deployment where private files are hot.
 
 **Memory and `/tmp`.** One transform of a 50-megapixel image holds roughly
-200 MB inside `sharp`, and `ASSET_TRANSFORM_CONCURRENCY` (default 4) of them can
+200 MB inside `sharp`, and `ASSET_TRANSFORM_CONCURRENCY` (default 4; the chart sets 2 to fit its `768Mi`
+limit) of them can
 run at once per process — so the container's memory limit and that number have
 to be set together, and raising one without the other is how a pod dies of the
 burst the 503 exists to refuse. Uploads and transforms also spool through
@@ -3039,7 +3049,8 @@ rev-parse HEAD)` and the image reports that commit beside its version at
 `GET /api/v1/about` and at the bottom of the dashboard's account menu, which is
 how the release workflow builds it; without it the version alone is reported.
 
-Two commands come out of it, and the migration is the one that runs first:
+Three commands come out of it. Two run every deployment, and the migration is
+the one that runs first:
 
 ```bash
 # The index migration, which has to finish before new pods take traffic.
@@ -3050,6 +3061,10 @@ docker run --rm --env-file deploy.env quillet:local \
 docker run --rm --env-file deploy.env -p 3000:3000 quillet:local \
   node apps/api/dist/main.js
 ```
+
+The third is run by hand, inside a running container:
+`node apps/api/dist/.scripts/scripts/admin.js` with `user create` or
+`user set-password`, the account commands under **Closing registration** above.
 
 A `.env` written for a checkout will not do as `deploy.env`: a container cannot
 reach a Mongo or a Redis on the host's `localhost`. `scripts/image-smoke.sh` has
@@ -3075,8 +3090,8 @@ challenge.
 Local only, and deliberately not part of `npm test`: it wants Docker and the
 compose services rather than a test harness.
 
-It **counts its own assertions** and refuses to report success unless all
-fifteen ran. `set -e` catches a check that fails; nothing caught the script
+It **counts its own assertions** and refuses to report success unless it made
+exactly as many as `EXPECTED_CHECKS` says. `set -e` catches a check that fails; nothing caught the script
 reaching its final line having skipped them, which is how it stayed silently
 broken for weeks after a locale rule change stopped project creation and every
 step below it. A count is the one guard a script cannot satisfy by asserting
@@ -3110,11 +3125,12 @@ helm dependency build ./charts/quillet
 helm install quillet ./charts/quillet -f values.yaml
 ```
 
-The chart is the Deployment notes above written down: liveness on `/healthz` and
-readiness on `/readyz`, a `preStop` sleep under a termination grace period wider
-than `SHUTDOWN_GRACE_MS`, `TRUST_PROXY=1` because there is an ingress in front,
-an ingress `proxy-body-size` derived from `JSON_BODY_LIMIT` so `sync/bulk` is
-not cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
+The chart is the Deployment notes above written down: a startup probe and
+liveness on `/healthz` and readiness on `/readyz`, a `preStop` sleep under a
+termination grace period wider than `SHUTDOWN_GRACE_MS`, `TRUST_PROXY=1` because
+there is an ingress in front, an ingress `proxy-body-size` derived from
+`ASSET_MAX_BYTES`, the largest body the app accepts, so neither an upload nor a
+`sync/bulk` push is cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
 hook whose failure stops the rollout. Secrets are an `existingSecret` reference
 by default and never reach the ConfigMap; a `config` change rolls the pods
 through `checksum/config`, and so does a change to a Secret the chart itself
@@ -3122,13 +3138,24 @@ renders — but an `existingSecret` carries no checksum, so after rotating one r
 `kubectl rollout restart deploy/<fullname>` or the pods keep the old value. `charts/quillet/README.md` has the values table
 and the upgrade notes.
 
-`./scripts/chart-check.sh` is the proof: it lints the chart and renders it in
-the shapes that matter — minimal values, inline secrets with autoscaling, a
-render that must fail for want of a secret, the evaluation install, and the role
-switches both at their defaults and as an MCP-only release — and asserts each of
-those contracts. It never contacts a cluster, so it is safe to run
-anywhere, and it is local only for the same reason the image smoke is: it wants
-`helm` and the network to fetch the subcharts.
+Two scripts check it. `./scripts/chart-check.sh` lints the chart and renders it
+in the shapes that matter — minimal values, inline secrets with autoscaling, a
+render that must fail for want of a secret, the evaluation install, the role
+switches both at their defaults and as an MCP-only release, and the values of a
+release older than the startup probe — and asserts each of those contracts. It
+proves what the chart renders, never what a cluster does with it: it contacts no
+cluster, so it is safe to run anywhere, and it wants only `helm` and the network
+to fetch the subcharts. CI runs it on every pull request and push to main.
+
+`./scripts/chart-install-smoke.sh` proves the rest: that the hooks, the probes
+and the image agree. It installs the chart with an image already built (`TAG`,
+default `quillet:local`) into a throwaway kind cluster beside a one-member
+replica set and a Redis, upgrades it, makes and recovers an account with
+registration closed, and deletes the cluster. It wants docker, kind, kubectl and
+`helm`, and is not part of `npm test`. A first install once timed out on a hook
+every render showed as correct, which is why a release waits on this one too:
+CI's `image` job runs the image smoke and then this, on a release tag or a
+manual run.
 
 ## The OpenAPI contract
 

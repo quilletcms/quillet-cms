@@ -18,6 +18,17 @@ No ingress is enabled. Reach the release from your machine with:
 
 then open http://localhost:8080.
 {{- end }}
+{{- if eq .Values.config.authRegistration "closed" }}
+
+Registration is closed, so nobody can sign up. Create the first account with:
+
+    kubectl exec -it --namespace {{ .Release.Namespace }} deploy/{{ include "quillet.fullname" . }} -- \
+      node apps/api/dist/.scripts/scripts/admin.js user create --email you@example.com --name "Your Name"
+
+It asks for the password. A script with no terminal sends it on standard input instead:
+add --password-stdin and -i in place of -it. The same command adds another person later, and
+`user set-password --email …` replaces a lost password and signs that person out everywhere.
+{{- end }}
 
 Four things to check before you trust this deployment:
 
@@ -31,7 +42,11 @@ Four things to check before you trust this deployment:
 {{- if eq .Values.assets.backend "s3" }}
      The Secret must hold ASSET_S3_ACCESS_KEY_ID and ASSET_S3_SECRET_ACCESS_KEY —
      an existingSecret's contents cannot be checked at render time, so a missing
-     key shows up as a failed boot rather than a failed install.
+{{- if .Values.migrate.enabled }}
+     key fails the migrate hook, and the install or upgrade with it.
+{{- else }}
+     key shows up as pods that never start rather than as a failed install.
+{{- end }}
 {{- else }}
      Assets are on the claim mounted at {{ .Values.assets.disk.mountPath }}; with more than one
      replica that claim must be ReadWriteMany, since every pod serves every asset.

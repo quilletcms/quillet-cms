@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+  # Run by hand on main before tagging, so the image and install checks have
+  # passed once before the tag that depends on them.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -74,16 +77,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        # An exact Helm, so a new release of it cannot change a run's result.
+        with:
+          version: v4.3.3
       - run: ./scripts/chart-check.sh
 
   # The container build and smoke only gate a release. A release tag runs this
   # workflow through release.yml's `workflow_call`, where `github.ref_type` is the
   # caller's `tag`; pushes to main and pull requests skip it, so they wait on the
-  # tests alone and a broken image still cannot reach Docker Hub.
+  # tests alone and a broken image still cannot reach Docker Hub. The chart install
+  # gates a release the same way: the image the smoke just built is installed into
+  # a throwaway kind cluster, upgraded, and made to create an account, because a
+  # chart that only lints and renders once timed out on its first real install.
+  # A manual run (`workflow_dispatch`) runs it too, so both checks can be run once
+  # on main before the release is tagged; it publishes nothing.
   image:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The smoke needs a replica-set Mongo and a Redis the container can reach. On a Linux
@@ -117,3 +128,12 @@ jobs:
           REDIS_URL: redis://ci-redis:6379/3
           TAG: quillet:ci
         run: ./scripts/image-smoke.sh
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        # An exact Helm, so a new release of it cannot change a run's result.
+        with:
+          version: v4.3.3
+      # kind, kubectl and docker are on the runner image already.
+      - name: Install the chart into a throwaway cluster
+        env:
+          TAG: quillet:ci
+        run: ./scripts/chart-install-smoke.sh

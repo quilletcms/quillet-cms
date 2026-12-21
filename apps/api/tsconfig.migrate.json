@@ -3,5 +3,5 @@
   "compilerOptions": {
     "tsBuildInfoFile": "dist/.scripts/.tsbuildinfo.migrate"
   },
-  "include": ["src/**/*.ts", "scripts/migrate.ts"]
+  "include": ["src/**/*.ts", "scripts/migrate.ts", "scripts/admin.ts"]
 }

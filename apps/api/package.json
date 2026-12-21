@@ -8,6 +8,7 @@
     "test": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest",
     "lint": "eslint .",
     "migrate": "tsc -p tsconfig.migrate.json && node dist/.scripts/scripts/migrate.js",
+    "admin": "tsc -p tsconfig.migrate.json && node dist/.scripts/scripts/admin.js",
     "openapi": "tsc -p tsconfig.scripts.json && node dist/.scripts/scripts/generate-openapi.js"
   },
   "dependencies": {

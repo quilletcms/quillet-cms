@@ -3,6 +3,7 @@ import * as argon2 from 'argon2'
 import type { Model } from 'mongoose'
 import request from 'supertest'
 import { User, type UserDocument } from '../src/auth/schemas/user.schema'
+import { SessionStore } from '../src/auth/session.store'
 import { JsonLogger } from '../src/common/logging/logger'
 import { NOT_YOUR_PASSWORD } from '../src/auth/auth.service'
 import { TOKEN_CANNOT_CHANGE_PASSWORD } from '../src/auth/auth.controller'
@@ -231,6 +232,22 @@ describe('auth', () => {
     expect(await ctx.redis.get(`session:${token}`)).toContain('userId')
     await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)
     expect(await ctx.redis.get(`session:${token}`)).toBeNull()
+  })
+
+  it('ends every session of one person and nobody else’s', async () => {
+    const ann = await registerAndLogin(ctx.app, { email: 'ann-sessions@example.test' })
+    const second = await http()
+      .post('/api/v1/auth/login')
+      .send({ email: 'ann-sessions@example.test', password: 'correct horse battery staple' })
+    const bob = await registerAndLogin(ctx.app)
+
+    const ended = await ctx.app.get(SessionStore).destroyAllFor(ann.user.id)
+
+    expect(ended).toBe(2)
+    await http().get('/api/v1/auth/me').set('Cookie', ann.cookie).expect(401)
+    await http().get('/api/v1/auth/me').set('Cookie', second.headers['set-cookie']).expect(401)
+    await http().get('/api/v1/auth/me').set('Cookie', bob.cookie).expect(200)
+    expect(await ctx.app.get(SessionStore).destroyAllFor(ann.user.id)).toBe(0)
   })
 
   it('says registration is open and no provider is on, by default', async () => {

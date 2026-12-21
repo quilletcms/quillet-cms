@@ -320,14 +320,18 @@ const shape = z.object({
   // Held to the *asset key* grammar, not a looser one of its own: it is
   // prepended to every key an adapter addresses, and a second pattern here is
   // how `../escape` became an accepted prefix while the keys under it were
-  // refused.
+  // refused. A trailing slash is accepted and removed: the grammar allows one
+  // (a key may name a directory), but the store joins prefix and key with a
+  // slash of its own, so `assets/` would build `assets//<key>` and every upload
+  // would be refused. The refine runs first, so `/` and `assets//` still fail.
   ASSET_S3_PREFIX: z
     .string()
     .default('')
     .refine(
       (prefix) => prefix === '' || isAssetKey(prefix),
       'letters, digits, `.`, `_`, `-` and `/` only, with no leading slash and no empty, `.` or `..` segment',
-    ),
+    )
+    .transform((prefix) => (prefix.endsWith('/') ? prefix.slice(0, -1) : prefix)),
   // A CDN in front of `/d/v1/*/assets/*`. No trailing slash, because every URL
   // this API hands out is built by concatenating a path onto it.
   ASSET_PUBLIC_URL: z
@@ -648,9 +652,10 @@ export type AssetConfig = {
    * 23.5-megapixel transforms were measured at 396 MB peak RSS against 172 MB
    * for the same six run one after another.
    *
-   * Four is what the deployment's memory limit holds: at §7.6's ~200 MB for a
-   * 50-megapixel decode, four in flight is roughly 800 MB of transform working
-   * set at the very worst, and the thirty-two this used to permit was several
+   * Four is the application's default, for an install with no memory limit:
+   * at §7.6's ~200 MB for a 50-megapixel decode, four in flight is roughly
+   * 800 MB of transform working set at the very worst. The chart sets two, to
+   * fit its 768Mi limit. The thirty-two this used to permit was several
    * gigabytes — the pod died of it long before anyone saw the 503 that exists
    * to stop the pod dying of it. Raise it only alongside the container's memory
    * limit.
