@@ -7,6 +7,15 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-21
+
+An install with registration closed can make and recover accounts: the image carries two
+account commands that run inside the container. A first `helm install` no longer times out on
+the migrate hook, and the release gate now installs the chart into a real cluster. Before
+upgrading a Helm install, read Changed: image resizes per pod drop to two, and an
+`existingSecret`'s `ASSET_SIGNING_SECRET` is read from now on. Nothing in the database changes;
+run the `migrate` step when upgrading, as for every release.
+
 ### Added
 
 - **Account commands for an operator.** In a running container,
