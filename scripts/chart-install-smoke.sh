@@ -91,8 +91,21 @@ done
 k apply -f scripts/chart-install/datastores.yaml
 k rollout status deploy/mongo --timeout 180s
 k rollout status deploy/redis --timeout 180s
-k exec deploy/mongo -- mongosh --quiet --eval \
-  "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] })" >/dev/null
+# The Service routes `mongo:27017` to the pod a moment after the pod turns
+# Ready. Until it does, mongod cannot find itself in the configuration and
+# refuses it ("No host described in new configuration … maps to this node"),
+# leaving nothing behind, so the call is repeated until it is accepted. A
+# runner is quick enough to ask in that moment; the first run on one did.
+INITIATED=
+for _ in $(seq 1 60); do
+  if INITIATE_SAID=$(k exec deploy/mongo -- mongosh --quiet --eval \
+    "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] })" 2>&1); then
+    INITIATED=yes
+    break
+  fi
+  sleep 1
+done
+[ -n "$INITIATED" ] || { echo "the replica set was never initiated: $INITIATE_SAID"; exit 1; }
 for _ in $(seq 1 60); do
   [ "$(k exec deploy/mongo -- mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true" ] && break
   sleep 1
