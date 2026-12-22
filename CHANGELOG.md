@@ -7,6 +7,17 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-23
+
+A Mongo address that names every member of a replica set with its port is accepted; it was
+refused at start-up as `Invalid URL`. `MONGO_URI` is now read by the MongoDB driver itself, so
+an address the driver cannot parse is refused at once in one line that never repeats the value.
+An address with the `:` and the `@` around the password percent-encoded no longer writes the
+password to the log; if an install was ever started with one, change that password. Before
+upgrading, read Changed: a list with a member that is not a host's name beside ones that work
+is refused, and a Unix socket has to be an absolute path. Nothing in the database changes; run
+the `migrate` step when upgrading, as for every release.
+
 ### Changed
 
 - **`MONGO_URI` is read at start-up by the MongoDB driver itself**, where it was read as a URL.
