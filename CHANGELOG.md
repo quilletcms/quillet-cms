@@ -7,6 +7,57 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Changed
+
+- **A `MONGO_URI` with an `@` anywhere but before its host is refused at start-up**, with
+  `MONGO_URI: write every @ but the one before the host as %40`. See Fixed for why. An address
+  with an `@` in an option's value, which used to work, now needs it written `%40` too.
+- **The ingress body-size annotation is 64 KiB larger than `config.assetMaxBytes`**, and is
+  written in `k`, or in bytes when it is not a whole number of them: the default `25mb` renders
+  `25664k`, where it rendered `25m`. See Fixed.
+
+### Fixed
+
+- **A password with an unescaped `@` is no longer written to the log in pieces.** The MongoDB
+  driver ends the account and its password at the first `@`. A password written with an `@` as
+  it is, and a `/` or `?` somewhere after it, was read as a shorter password, a host, and a
+  database or an option, and the driver named those in its errors: the middle of the password
+  as a host that does not resolve, on every attempt, in the server's log and the migration's.
+  An address is now refused before anything connects when it holds a second `@`, or one that
+  is not before the host, and the message never repeats the value. If an installation ever
+  ran with such an address, treat that Mongo password as known to whoever can read its logs,
+  and change it.
+- **The migration says why it cannot reach Mongo, while its log can still be read.** It booted
+  the application with the log held back, and the connection was retried for about five
+  minutes; the chart stops the hook after two and a Job stopped at its deadline loses its pod,
+  so an install against a replica set whose advertised name did not resolve left an empty log
+  and then none. The job now reads the configuration and looks for Mongo itself before it
+  boots anything: three attempts of ten seconds, a `{"event":"mongo.unreachable", …}` line after
+  each failed one, and it gives up in under forty seconds. A wrong variable, a malformed
+  `MONGO_URI` or a refused account ends it at once, without the attempts. Every failure of the
+  job now ends in `{"event":"migrate.failed", …}` with the reason, and nothing but its own JSON
+  lines is written, where a failure during the boot used to be the framework's own account of
+  it.
+- **The ingress no longer refuses a file the application would take.** The application allows a
+  multipart upload 64 KiB on top of its file, and the annotation was the bare file limit, so a
+  file within a few hundred bytes of `config.assetMaxBytes` got nginx's `413`. The annotation
+  now carries that allowance.
+- **The ingress body-size annotation is a size nginx accepts for every spelling.** The chart
+  respelled only lower-case `mb` and `kb`, so a `config.assetMaxBytes` of `1gb` or `25MB`, both
+  of which the application accepts, reached `nginx.ingress.kubernetes.io/proxy-body-size`
+  unchanged.
+- **A size written as a number in a values file is read as that number.**
+  `config.assetMaxBytes: 26214400` reached the application and the ingress as `2.62144e+07`,
+  which the application refused, and so did a `config.assetProjectQuotaBytes`. A
+  `config.jsonBodyLimit` written that way was read as one byte: the pods started, and every
+  JSON body was answered `413`.
+- **An annotation set under `ingress.annotations` is rendered once.** Overriding
+  `proxy-body-size` or `cert-manager.io/cluster-issuer` there used to render the key twice,
+  the derived value and yours; yours now takes its place.
+- **The addresses the chart builds for its evaluation subcharts carry their passwords
+  percent-encoded.** A `mongodb.auth.password` or `redis.auth.password` with an `@`, a `/` or
+  a `?` in it used to end the password or the host early.
+
 ## [1.6.1] - 2026-12-22
 
 A security fix. A `REDIS_URL` written under a scheme other than `redis://` or `rediss://` wrote

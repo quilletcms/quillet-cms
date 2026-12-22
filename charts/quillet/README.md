@@ -84,7 +84,13 @@ Every upgrade runs the index migration first, as a `pre-upgrade` hook
 declaring, and does nothing when the two agree). The hook's `backoffLimit` is
 `0` and its `activeDeadlineSeconds` `120`, so a failed or hung migration stops
 the rollout instead of letting new pods reach a database whose indexes do not
-match their expectations.
+match their expectations. A migration that cannot reach Mongo does not wait for
+that deadline: it tries three times, writes a `mongo.unreachable` line after
+each failed attempt, and gives up in under forty seconds with `migrate.failed`
+and the reason, so the failed Job still has a pod and a log to read
+(`kubectl logs job/<release>-migrate`). After a failed first install, remove
+the failed release with `helm uninstall <release>` before you install again: a
+second `helm install` under the same name is refused while it exists.
 
 The hook reads its configuration from a `<release>-migrate` ConfigMap and, when
 this chart renders the Secret rather than being handed an `existingSecret`, a
@@ -276,11 +282,23 @@ hop count and never `true`.
 
 **Body size at the edge follows `config.assetMaxBytes`.** The ingress gets
 `nginx.ingress.kubernetes.io/proxy-body-size` derived from it rather than from
-`config.jsonBodyLimit`, because the largest body the app accepts is an upload,
-not a `sync/bulk` push. The annotation is one number for every route, so
+`config.jsonBodyLimit`, because, a project import aside, the largest body the
+app accepts is an upload, not a `sync/bulk` push. An import may be as large as
+`IMPORT_MAX_BYTES`, `256mb` unless you set it: to restore a project through the
+ingress, write a larger `proxy-body-size` under `ingress.annotations`. The
+annotation is one number for every route, so
 `assetMaxBytes` must never be set below `jsonBodyLimit` — Helm has no bytes
 parser to compare the two spellings and cannot catch it for you. Override
-`ingress.annotations` to decouple them.
+`ingress.annotations` to decouple them: the annotation you write there takes
+the derived one's place. The derived value is the file limit plus the 64 KiB
+the application allows a multipart upload on top of its file, so a file of
+exactly the limit is not refused at the edge, and it is spelled the way nginx
+reads a size, whatever spelling the application accepted: `25mb` and `25MB`
+become `25664k`, `1gb` becomes `1048640k`, and a size that is not a whole
+number of kibibytes is given in bytes. `config.assetMaxBytes`,
+`config.jsonBodyLimit` and `config.assetProjectQuotaBytes` written as numbers
+in a values file, such as `assetMaxBytes: 26214400`, are read as the whole
+numbers they are.
 
 **Disk on DOKS is single-replica.** `assets.backend: disk` is one filesystem
 shared by every pod, and DigitalOcean block storage is `ReadWriteOnce`: a second

@@ -2810,7 +2810,13 @@ is `syncIndexes()` over every model: it creates what is missing, drops what the
 schemas have stopped declaring, and does nothing when the two already agree, so
 running it on every deploy is safe. On Kubernetes it is a Helm `pre-upgrade`
 hook; its output is one JSON line per collection and a non-zero exit if
-anything failed, which is what should stop the rollout. It also **reports any
+anything failed, which is what should stop the rollout. A failure's last line
+is `{"event":"migrate.failed", …}` with the reason, on standard error. It
+reads the configuration and looks for Mongo before it boots anything:
+a wrong variable is named at once, and a Mongo it cannot reach is tried three
+times, ten seconds each, with a `{"event":"mongo.unreachable", …}` line after
+each failed attempt, so the job gives up in under forty seconds with its reason
+in the log, well inside the two minutes the chart allows it. It also **reports any
 environment named `assets`**, which the delivery API now reserves, and names the
 one route each such environment loses — `/d/v1/{project}/assets/list`, and that
 alone: `/d/v1/{project}/assets/content/{key}` still reaches the environment. The
@@ -3129,8 +3135,8 @@ The chart is the Deployment notes above written down: a startup probe and
 liveness on `/healthz` and readiness on `/readyz`, a `preStop` sleep under a
 termination grace period wider than `SHUTDOWN_GRACE_MS`, `TRUST_PROXY=1` because
 there is an ingress in front, an ingress `proxy-body-size` derived from
-`ASSET_MAX_BYTES`, the largest body the app accepts, so neither an upload nor a
-`sync/bulk` push is cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
+`ASSET_MAX_BYTES` plus the 64 KiB the app allows an upload's envelope, the largest body the app
+accepts outside a project import, so neither an upload nor a `sync/bulk` push is cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
 hook whose failure stops the rollout. Secrets are an `existingSecret` reference
 by default and never reach the ConfigMap; a `config` change rolls the pods
 through `checksum/config`, and so does a change to a Secret the chart itself
