@@ -22,6 +22,15 @@ import { runInNewContext } from 'node:vm'
  * times as much whole. So a ratio near 1 is linear and one near `pieces` is
  * quadratic, and a bound between the two cannot be moved by the machine.
  *
+ * That holds only for work that is linear to begin with. A quadratic step
+ * already inside the call — a parser's, on an input it merges piece by piece —
+ * weighs more or less beside the linear rest depending on the machine and on
+ * the heap, and the ratio moves with it: one body measured 1.9 on a
+ * developer's machine and 7.4 on a shared runner (`markdown/speed.test.ts`).
+ * So the input has to be one that everything the call rests on reads in
+ * linear time, and a new one is worth measuring once under a small heap
+ * (`--execArgv=--max-semi-space-size=1`) before its ratio is trusted.
+ *
  * Two things keep the halves comparable. Each measurement starts from a
  * collected heap, because the heap's state is the larger difference between
  * one call and the next: a full collection, then a pause for the collector's
