@@ -215,12 +215,38 @@ function redisReadsAHost(address: string): boolean {
   return path === '' || path === '/'
 }
 
+/**
+ * Whether a Mongo address holds no `@` but the one before its host.
+ *
+ * The driver ends the account and its password at the first `@`. A password
+ * written with an `@` as it is, and a `/` or `?` somewhere after it, is read
+ * as a shorter password, then a host, then a database or an option, and the
+ * driver names those in its errors: `getaddrinfo ENOTFOUND <the middle of the
+ * password>` on every attempt, or `option <the end of it> is not supported`.
+ * That is a piece of the password in the server's log and the migration's.
+ * An address needs one `@` at most, so a second is refused; an `@` anywhere
+ * else, an option's value included, is written `%40`.
+ *
+ * And that one has to be where a URL has it, before the first `/`, `?` or
+ * `#`. With a host that came out empty (`…@:27017/…`, an unset variable) the
+ * driver reads no account at all, and a password beginning `?` or `/` is then
+ * an option it names: one `@`, and the password in the error all the same.
+ */
+function hasOneAtAtMost(address: string): boolean {
+  // Not a URL at all is `z.url()`'s to say, once.
+  if (!URL.canParse(address)) return true
+  if (address.indexOf('@') !== address.lastIndexOf('@')) return false
+  const { pathname, search, hash } = new URL(address)
+  return !`${pathname}${search}${hash}`.includes('@')
+}
+
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
 // and `redis://` included — and rejects strings that are not URLs at all.
 const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
-  MONGO_URI: z.url(),
+  // As for `REDIS_URL` below: the message never repeats the value.
+  MONGO_URI: z.url().refine(hasOneAtAtMost, 'write every @ but the one before the host as %40'),
   // The message names the two schemes and never the value: this is the one
   // place a mistyped address is reported, and it may hold a password.
   REDIS_URL: z.url().refine(redisReadsAHost, 'must begin redis:// or rediss://'),

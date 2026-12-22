@@ -59,6 +59,55 @@ describe('parseConfig', () => {
   })
 
   /**
+   * The MongoDB driver ends the account and its password at the first `@`. A
+   * password written with an `@` as it is, and a `/` or `?` somewhere after
+   * it, is therefore read as a shorter password, a host, and a database or an
+   * option, and the driver names those in its errors: `getaddrinfo ENOTFOUND
+   * <the middle of the password>`, on every attempt. An address needs one `@`
+   * at most, so a second is refused here, where the message names the variable
+   * and never its value.
+   */
+  describe('MONGO_URI', () => {
+    const refusal = (uri: string): string => {
+      try {
+        parse({ MONGO_URI: uri })
+      } catch (error) {
+        return (error as Error).message
+      }
+      return 'accepted'
+    }
+
+    it.each([
+      'mongodb://quillet:Pa@ssfragment.invalid/w0rd@mongo:27017/quillet?replicaSet=rs0',
+      'mongodb://quillet:Pa@ssfragment.invalid?w0rd@mongo:27017/quillet',
+      'mongodb://quillet:hunt@er2?sec=ret@mongo:27017/quillet',
+      'mongodb+srv://quillet:p@ss/word@cluster.example.net/quillet',
+      // One `@`, and a host that came out empty: the driver then reads no
+      // account at all, and names what follows the `?` or `/` as an option.
+      'mongodb://quillet:?Tr0ub4dor@:27017/quillet',
+      'mongodb://quillet:9?Tr0ub4dor&3@:27017/quillet?replicaSet=rs0',
+      'mongodb://quillet:8/Tr0ub4dor?x9@:27017/quillet',
+    ])('refuses %s, which has an @ written as it is, without repeating it', (uri) => {
+      expect(refusal(uri)).toBe(
+        'Invalid configuration:\nMONGO_URI: write every @ but the one before the host as %40',
+      )
+    })
+
+    it.each([
+      'mongodb://localhost:27017/quillet',
+      'mongodb://quillet:p%40ss%2Fword@mongo:27017/quillet?replicaSet=rs0&authSource=admin',
+      'mongodb+srv://user:pw@cluster.example.net/quillet',
+      'mongodb://mongo:27017/quillet?appName=team%40example.com',
+    ])('accepts %s as it is', (uri) => {
+      expect(parse({ MONGO_URI: uri }).mongoUri).toBe(uri)
+    })
+
+    it('says once that a value is not a URL at all', () => {
+      expect(refusal('p@ss@word')).toBe('Invalid configuration:\nMONGO_URI: Invalid URL')
+    })
+  })
+
+  /**
    * The Redis client reads only `redis://` and `rediss://` as a URL. Under any
    * other scheme it takes what follows the host for the path of a Unix socket
    * — the account and the password with it — and names that path in every
