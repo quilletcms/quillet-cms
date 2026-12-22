@@ -7,6 +7,16 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-22
+
+A failed install says why. The migration looks for Mongo itself and gives up, with the reason
+in its log, while the chart still has a pod to read it from. A Mongo address with an `@` out
+of place is refused before it can put a piece of a password in the log, and the chart's
+ingress body size is right for every spelling. Before upgrading, read Changed: a `MONGO_URI`
+with an `@` anywhere but before its host is refused, and the ingress annotation of a Helm
+install changes from `25m` to `25664k`. Nothing in the database changes; run the `migrate`
+step when upgrading, as for every release.
+
 ### Changed
 
 - **A `MONGO_URI` with an `@` anywhere but before its host is refused at start-up**, with
