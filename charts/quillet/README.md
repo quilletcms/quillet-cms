@@ -25,7 +25,9 @@ kubectl create secret generic quillet-secrets \
 ```
 
 `MONGO_URI` must address a **replica set**: Quillet writes with multi-document
-transactions, which a standalone `mongod` refuses. `SESSION_SECRET` must be at
+transactions, which a standalone `mongod` refuses. It may name one member or
+every member, each with its port
+(`mongodb://user:pw@h1:27017,h2:27017/quillet?replicaSet=rs0`). `SESSION_SECRET` must be at
 least 32 characters, and rotating it invalidates every session.
 `WEBHOOK_SECRET_KEY` encrypts webhook secrets at rest; losing it means every
 webhook has to be rotated.
@@ -221,7 +223,7 @@ A third resize asked of a pod while two are running answers 503 with
 | `assets.s3.forcePathStyle`                   | `false`                                                                     | `true` for MinIO and most self-hosted stores.                                                                                                                                                                                     |
 | `assets.s3.prefix`                           | `''`                                                                        | Key prefix inside the bucket, no leading slash.                                                                                                                                                                                   |
 | `existingSecret`                             | `''`                                                                        | A Secret with `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET`, `WEBHOOK_SECRET_KEY` — the two `ASSET_S3_*` keys under `s3`, an `AUTH_*_CLIENT_SECRET` per enabled provider, and optionally `ASSET_SIGNING_SECRET`. Wins over `secret`. |
-| `secret.mongoUri` / `secret.redisUrl`        | `''`                                                                        | Derived when the matching subchart is on.                                                                                                                                                                                         |
+| `secret.mongoUri` / `secret.redisUrl`        | `''`                                                                        | Derived when the matching subchart is on. With `--set`, write each comma in a list of Mongo members as `\,`: Helm reads a bare one as the end of the value.                                                                       |
 | `secret.sessionSecret`                       | `''`                                                                        | Always required unless `existingSecret` is set.                                                                                                                                                                                   |
 | `secret.webhookSecretKey`                    | `''`                                                                        | Always required unless `existingSecret` is set. 32 bytes, base64: `openssl rand -base64 32`.                                                                                                                                      |
 | `secret.s3AccessKeyId`                       | `''`                                                                        | Required under `s3` unless `existingSecret` is set.                                                                                                                                                                               |

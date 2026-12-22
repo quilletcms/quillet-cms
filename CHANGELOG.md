@@ -7,6 +7,51 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Changed
+
+- **`MONGO_URI` is read at start-up by the MongoDB driver itself**, where it was read as a URL.
+  An address the driver cannot parse is refused in one line that never repeats the value. It
+  begins `MONGO_URI: is not an address the MongoDB driver can read` and says what to check: each
+  host and port, the database name, each option, and that the account and the password are
+  percent-encoded. Nothing the driver cannot parse ever connected. The server used to find out
+  while connecting, and logged the driver's own error ten times over twenty-five seconds before
+  it stopped; that error named the option or the host it stopped at, and the new line does not.
+- **A member that is not a host's name is refused in the same line.** `mongodb://h1,h2,/quillet`
+  has a comma too many: the driver took what follows it for a host with no name, and ended the
+  process while connecting. A member with a space, a `%` or another character no name holds is
+  refused with it. In a list, such a member used to sit beside ones that work and the set was
+  reached through those, so correct the list before upgrading.
+- **A Unix socket has to be written as an absolute path**, percent-encoded:
+  `mongodb://%2Ftmp%2Fmongodb-27017.sock/quillet`. The driver takes any member ending `.sock`
+  for a socket, and one that does not begin `%2F` is now refused in the same line.
+- **A `MONGO_URI` under another scheme is refused at start-up**, with
+  `MONGO_URI: must begin mongodb:// or mongodb+srv://`. `mongo://` and `MONGODB://` used to
+  pass the check and were refused by the driver while connecting. A value that is no address at
+  all gets the same line, where it was `Invalid URL`.
+- **An address whose one `@` comes after a `/`, `?` or `#` has a sentence of its own.** It is
+  told to write those three as `%2F`, `%3F` and `%23` in the account and the password, and an
+  `@` after the host as `%40`; it was answered `Invalid URL` or with the sentence about a second
+  `@`. A password with one of the three in it and an `@` in an option's value look the same from
+  outside, so the one sentence names both. A second `@` is refused in the words of 1.6.2.
+
+### Fixed
+
+- **A `MONGO_URI` that names every member of a replica set with its port is accepted.**
+  `mongodb://h1:27017,h2:27017/quillet?replicaSet=rs0` is the form MongoDB documents and the
+  one a provider's console hands over, and it was refused at start-up as
+  `MONGO_URI: Invalid URL`: a URL has one host, and the check took the rest of the list for a
+  port it could not read. A list without ports, or with a port on the last member only, was
+  accepted all along, as was one member and the set's name.
+- **A `MONGO_URI` with the `:` and the `@` around the password percent-encoded no longer
+  writes the password to the log.** `mongodb+srv://account%3Apassword%40cluster.example.net/…`
+  is what a URL encoder makes of the whole of `account:password@`. The driver read no account in
+  it, and the account and the password as part of the host's name, which the failed lookup
+  repeated: `querySrv EBADNAME _mongodb._tcp.account%3Apassword%40cluster…`, ten times from the
+  server before it stopped, and once in the migration's `migrate.failed` line. Such an address
+  never connected. It is now refused at start-up, as is `%3A` or `%40` in any member that is not
+  a socket's path, in a line that never repeats the value and says to write the two as they
+  are. If an install was ever started with such an address, change that password.
+
 ## [1.6.2] - 2026-12-22
 
 A failed install says why. The migration looks for Mongo itself and gives up, with the reason
