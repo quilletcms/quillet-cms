@@ -113,6 +113,15 @@ The ConfigMap holding the non-secret configuration. Same dict as above.
 {{- end }}
 
 {{/*
+A user name or a password as an address carries it: percent-encoded, with a
+space as `%20`, which is what the drivers decode. Written as it is, an `@`, a
+`/` or a `?` in a password ends the password or the host early.
+*/}}
+{{- define "quillet.inAddress" -}}
+{{- . | urlquery | replace "+" "%20" -}}
+{{- end -}}
+
+{{/*
 The Mongo URI derived from the evaluation subchart, or "" when it is disabled â€”
 "" meaning "the operator supplied one".
 */}}
@@ -125,7 +134,7 @@ The Mongo URI derived from the evaluation subchart, or "" when it is disabled â€
 {{- $pw := required "quillet: set mongodb.auth.password" .Values.mongodb.auth.password -}}
 {{- $db := required "quillet: set mongodb.auth.database" .Values.mongodb.auth.database -}}
 {{- $rs := default "rs0" .Values.mongodb.replicaSetName -}}
-{{- printf "mongodb://%s:%s@%s-mongodb-headless:27017/%s?replicaSet=%s&authSource=%s" $user $pw .Release.Name $db $rs $db -}}
+{{- printf "mongodb://%s:%s@%s-mongodb-headless:27017/%s?replicaSet=%s&authSource=%s" (include "quillet.inAddress" $user) (include "quillet.inAddress" $pw) .Release.Name $db $rs $db -}}
 {{- end -}}
 {{- end }}
 
@@ -135,7 +144,7 @@ The Redis URL derived from the evaluation subchart, or "" when it is disabled.
 {{- define "quillet.redisUrl" -}}
 {{- if .Values.redis.enabled -}}
 {{- if .Values.redis.auth.enabled -}}
-{{- printf "redis://:%s@%s-redis-master:6379" (required "quillet: set redis.auth.password" .Values.redis.auth.password) .Release.Name -}}
+{{- printf "redis://:%s@%s-redis-master:6379" (include "quillet.inAddress" (required "quillet: set redis.auth.password" .Values.redis.auth.password)) .Release.Name -}}
 {{- else -}}
 {{- printf "redis://%s-redis-master:6379" .Release.Name -}}
 {{- end -}}
@@ -167,7 +176,7 @@ AUTH_GOOGLE_ALLOWED_DOMAINS: {{ required "quillet: set auth.google.allowedDomain
 {{- end }}
 DELIVERY_RATE_LIMIT: {{ .Values.config.deliveryRateLimit | quote }}
 DELIVERY_RATE_LIMIT_WINDOW_MS: {{ .Values.config.deliveryRateLimitWindowMs | quote }}
-JSON_BODY_LIMIT: {{ .Values.config.jsonBodyLimit | quote }}
+JSON_BODY_LIMIT: {{ include "quillet.wholeNumber" .Values.config.jsonBodyLimit | quote }}
 SHUTDOWN_GRACE_MS: {{ .Values.config.shutdownGraceMs | quote }}
 ASSET_BACKEND: {{ .Values.assets.backend | quote }}
 {{- if eq .Values.assets.backend "disk" }}
@@ -180,8 +189,8 @@ ASSET_S3_FORCE_PATH_STYLE: {{ .Values.assets.s3.forcePathStyle | quote }}
 ASSET_S3_PREFIX: {{ .Values.assets.s3.prefix | quote }}
 {{- end }}
 ASSET_PUBLIC_URL: {{ .Values.config.assetPublicUrl | quote }}
-ASSET_MAX_BYTES: {{ .Values.config.assetMaxBytes | quote }}
-ASSET_PROJECT_QUOTA_BYTES: {{ .Values.config.assetProjectQuotaBytes | quote }}
+ASSET_MAX_BYTES: {{ include "quillet.wholeNumber" .Values.config.assetMaxBytes | quote }}
+ASSET_PROJECT_QUOTA_BYTES: {{ include "quillet.wholeNumber" .Values.config.assetProjectQuotaBytes | quote }}
 ASSET_IMAGE_WIDTHS: {{ .Values.config.assetImageWidths | quote }}
 ASSET_UPLOAD_RATE_LIMIT: {{ .Values.config.assetUploadRateLimit | quote }}
 ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: {{ .Values.config.assetUploadRateLimitWindowMs | quote }}
@@ -285,6 +294,49 @@ and the app derives one from SESSION_SECRET when it is not.
 {{ toYaml . }}
 {{- end }}
 {{- end }}
+
+{{/*
+A size as it was written, for the application to read.
+
+A size written as a number in a values file reaches Helm as a float, and a
+float of a million or more is printed `2.62144e+07`. The application refuses
+that for an upload limit and a quota, and reads it as one byte for the JSON
+body limit, where the pods start and every JSON body is answered 413. A float
+is made a whole number first; a string is left alone.
+*/}}
+{{- define "quillet.wholeNumber" -}}
+{{- if kindIs "float64" . -}}{{- int64 . -}}{{- else -}}{{- . -}}{{- end -}}
+{{- end -}}
+
+{{/*
+The largest request the application takes for an upload, as nginx reads a size.
+
+That is `config.assetMaxBytes` plus 64 KiB: the application allows a multipart
+request that much on top of its file (`ENVELOPE_ALLOWANCE` in
+`apps/api/src/assets/upload-reader.ts`), so an edge set to the bare file limit
+refuses a file the application would have taken.
+
+The application takes a number with an optional `b`, `kb`, `mb`, `gb` or `tb`,
+in either case, with a decimal point and with whitespace around it and before
+the unit (`parseByteSize`). nginx takes a whole number with `k`, `m` or `g` and
+nothing else. So the size is worked out in bytes, rounded up, and written in
+`k` when it comes out whole and in bytes when it does not. A value the
+application would refuse is passed on as it is: the pods never start on it,
+and that is where it is named.
+*/}}
+{{- define "quillet.nginxBodySize" -}}
+{{- $given := include "quillet.wholeNumber" .Values.config.assetMaxBytes -}}
+{{- $text := regexReplaceAll "^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([kmgt]?b)?\\s*$" (lower $given) "${1}${2}" -}}
+{{- if regexMatch "^[0-9]+(\\.[0-9]+)?([kmgt]?b)?$" $text -}}
+{{- $unit := regexFind "[kmgt]?b$" $text | default "b" -}}
+{{- $number := regexFind "^[0-9]+(\\.[0-9]+)?" $text | float64 -}}
+{{- $scale := get (dict "b" 1 "kb" 1024 "mb" 1048576 "gb" 1073741824 "tb" 1099511627776) $unit -}}
+{{- $bytes := add (mulf $number $scale | ceil | int64) 65536 -}}
+{{- if eq (mod $bytes 1024) 0 -}}{{- div $bytes 1024 -}}k{{- else -}}{{- $bytes -}}{{- end -}}
+{{- else -}}
+{{- $given -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The grace-period arithmetic, enforced. A drain takes `lifecycle.preStopSeconds`

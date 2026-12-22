@@ -25,7 +25,7 @@ has 'TRUST_PROXY: "1"' "$OUT"; has 'runAsNonRoot: true' "$OUT"; has 'readOnlyRoo
 has 'automountServiceAccountToken: false' "$OUT"
 has 'name: quillet-secrets' "$OUT"; lacks 'kind: Secret' "$OUT"           # nothing rendered when existingSecret is used
 has 'helm.sh/hook: pre-install,pre-upgrade' "$OUT"; has 'activeDeadlineSeconds: 120' "$OUT"
-has 'migrate.js' "$OUT"; has 'proxy-body-size: 25m' "$OUT"; has 'cert-manager.io/cluster-issuer: letsencrypt' "$OUT"
+has 'migrate.js' "$OUT"; has 'proxy-body-size: 25664k' "$OUT"; has 'cert-manager.io/cluster-issuer: letsencrypt' "$OUT"
 has 'kind: Ingress' "$OUT"; lacks 'kind: HorizontalPodAutoscaler' "$OUT"
 lacks 'SESSION_SECRET: ' "$OUT"                                            # never in a ConfigMap
 has 'WEBHOOK_WORKER: "1"' "$OUT"; has 'WEBHOOK_ALLOW_HTTP: "0"' "$OUT"; has 'WEBHOOK_ALLOW_PRIVATE_NETWORKS: "0"' "$OUT"
@@ -56,12 +56,55 @@ has 'terminationGracePeriodSeconds: 30' "$OUT"
 OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set mongodb.auth.password=p --set redis.enabled=true --set redis.auth.password=q --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=)
 has 'quillet-mongodb-headless' "$OUT"; has 'quillet-redis-master' "$OUT"; has 'replicaSet=rs0' "$OUT"
 lacks 'mongodb-arbiter' "$OUT"                                             # one data node needs no arbiter
+# The two addresses the chart writes itself carry their passwords
+# percent-encoded. Written as it is, an `@`, a `/` or a `?` in one ended the
+# password or the host early, and the application now refuses the address for
+# its second `@` with advice an operator who never wrote it cannot follow.
+OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set-string 'mongodb.auth.password=p@ss/w?r d+' --set redis.enabled=true --set-string 'redis.auth.password=q@r/s?t' --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=)
+has 'mongodb://quillet:p%40ss%2Fw%3Fr%20d%2B@quillet-mongodb-headless:27017/' "$OUT"
+has 'redis://:q%40r%2Fs%3Ft@quillet-redis-master:6379' "$OUT"
 
 # Assets: disk by default, with a claim, mounted, and refused on RWO with two replicas.
 OUT=$(render --set existingSecret=s)
 has 'kind: PersistentVolumeClaim' "$OUT"; has 'mountPath: /data/assets' "$OUT"; has 'ASSET_BACKEND: "disk"' "$OUT"
-has 'proxy-body-size: 25m' "$(render --set existingSecret=s --set ingress.enabled=true --set ingress.host=h)"
+has 'proxy-body-size: 25664k' "$(render --set existingSecret=s --set ingress.enabled=true --set ingress.host=h)"
 has 'memory: 768Mi' "$OUT"
+
+# The body-size annotation is the largest request the application takes for an
+# upload, spelled the way nginx reads a size. That is the file limit plus the
+# 64 KiB the application allows a multipart request on top of its file
+# (`upload-reader.ts`): at the bare file limit, the edge refused a file the
+# application would have taken. And it is worked out for every spelling the
+# application accepts (`parseByteSize`), where `1gb` and `25MB` used to reach
+# nginx as they were written and be refused. In `k` when it comes out whole,
+# otherwise in bytes, quoted, because an annotation is a string.
+ING=(--set existingSecret=s --set ingress.enabled=true --set ingress.host=h)
+bodysize() { render "${ING[@]}" "${@:2}" --set-string "config.assetMaxBytes=$1" | sed -n 's/^ *nginx\.ingress\.kubernetes\.io\/proxy-body-size: //p'; }
+expectsize() {
+  local got; got=$(bodysize "$1")
+  [ "$got" = "$2" ] || { echo "proxy-body-size for assetMaxBytes=$1: expected $2, got ${got:-nothing}"; exit 1; }
+}
+expectsize 25mb 25664k; expectsize 25MB 25664k; expectsize '25 mb' 25664k; expectsize ' 25mb ' 25664k
+expectsize "25$(printf '\t')mb" 25664k; expectsize 512kb 576k
+expectsize 1gb 1048640k; expectsize 1GB 1048640k
+expectsize 1048576 1088k; expectsize 1024b 65k
+expectsize 1.5mb 1600k; expectsize 2tb 2147483712k
+expectsize 1000 '"66536"'; expectsize 0.5kb '"66048"'
+# What the application refuses is passed on as it was written: the pods never
+# start on it, and that is where it is named.
+expectsize '25 m b' '25 m b'; expectsize 25mib 25mib
+# A size written as a number in a values file reaches Helm as a float, which it
+# prints as `2.62144e+07`: to nginx, and to the application, which refused it.
+# The JSON body limit was the one that did not fail: the body parser read
+# `1.048576e+07` as one byte, the pods started, and every JSON body got a 413.
+NUMBER=$(mktemp); printf 'config:\n  assetMaxBytes: 26214400\n  jsonBodyLimit: 10485760\n  assetProjectQuotaBytes: 5368709120\n' > "$NUMBER"
+OUT=$(render "${ING[@]}" -f "$NUMBER"); rm -f "$NUMBER"
+has 'proxy-body-size: 25664k' "$OUT"; has 'ASSET_MAX_BYTES: "26214400"' "$OUT"
+has 'JSON_BODY_LIMIT: "10485760"' "$OUT"; has 'ASSET_PROJECT_QUOTA_BYTES: "5368709120"' "$OUT"; lacks 'e\+0' "$OUT"
+# An operator's own annotation takes the derived one's place: one key, theirs.
+OUT=$(render "${ING[@]}" --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-body-size=300m' --set ingress.tls.issuer=letsencrypt)
+[ "$(grep -c 'proxy-body-size' <<<"$OUT")" = 1 ] || { echo "proxy-body-size is rendered $(grep -c 'proxy-body-size' <<<"$OUT") times when an operator sets it"; exit 1; }
+has 'proxy-body-size: 300m' "$OUT"; has 'cert-manager.io/cluster-issuer: letsencrypt' "$OUT"
 OUT=$(mustfail --set existingSecret=s --set replicaCount=2)
 has 'ReadWriteMany' "$OUT"
 # Autoscaling is the half with no install-time symptom: it renders, then the

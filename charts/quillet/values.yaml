@@ -61,8 +61,9 @@ ingress:
   # Required when `ingress.enabled`. Must match `config.baseUrl`'s host.
   host: ''
   # Extra annotations. `proxy-body-size` is derived from `config.assetMaxBytes`
-  # — the largest body the app accepts — and `cert-manager.io/cluster-issuer`
-  # from `ingress.tls.issuer`.
+  # — the largest body the app accepts outside a project import — and
+  # `cert-manager.io/cluster-issuer`
+  # from `ingress.tls.issuer`. A key written here takes the derived one's place.
   annotations: {}
   tls:
     enabled: true

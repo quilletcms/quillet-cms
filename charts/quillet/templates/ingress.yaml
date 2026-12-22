@@ -1,6 +1,23 @@
 {{- if .Values.ingress.enabled }}
 {{- $host := required "quillet: set ingress.host when ingress.enabled" .Values.ingress.host }}
 {{- $secretName := default (printf "%s-tls" (include "quillet.fullname" .)) .Values.ingress.tls.secretName }}
+{{- /*
+The edge must not cut a body the app would have accepted, and, a project
+import aside, the largest of those is an upload rather than a `sync/bulk` push
+— so the body size follows `config.assetMaxBytes`, with the room the app gives
+an upload's envelope, and `config.assetMaxBytes` must never be below
+`config.jsonBodyLimit`. An import through the ingress needs the operator's own,
+larger annotation.
+
+One map, with the operator's own annotations laid over the two the chart
+derives: a key written under `ingress.annotations` takes the derived one's
+place, where it used to be rendered a second time beside it.
+*/}}
+{{- $annotations := dict "nginx.ingress.kubernetes.io/proxy-body-size" (include "quillet.nginxBodySize" .) }}
+{{- if and .Values.ingress.tls.enabled .Values.ingress.tls.issuer }}
+{{- $_ := set $annotations "cert-manager.io/cluster-issuer" .Values.ingress.tls.issuer }}
+{{- end }}
+{{- $annotations = mergeOverwrite $annotations (.Values.ingress.annotations | default dict) }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -8,17 +25,7 @@ metadata:
   labels:
     {{- include "quillet.labels" . | nindent 4 }}
   annotations:
-    # The edge must not cut a body the app would have accepted, and the largest
-    # of those is an upload rather than a `sync/bulk` push — so this follows
-    # `config.assetMaxBytes`, which must never be below `config.jsonBodyLimit`.
-    # `bytes` spellings differ from nginx's by one letter.
-    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.config.assetMaxBytes | replace "mb" "m" | replace "kb" "k" }}
-    {{- if and .Values.ingress.tls.enabled .Values.ingress.tls.issuer }}
-    cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.issuer }}
-    {{- end }}
-    {{- with .Values.ingress.annotations }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- toYaml $annotations | nindent 4 }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
