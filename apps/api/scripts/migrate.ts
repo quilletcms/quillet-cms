@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core'
 import { getConnectionToken } from '@nestjs/mongoose'
-import type { Connection, Types } from 'mongoose'
+import { createConnection, type Connection, type Types } from 'mongoose'
 import { AppModule } from '../src/app.module'
+import { parseConfig } from '../src/config/config.schema'
 import { parseFolderSettings } from '../src/documents/folder-settings'
 import { folderDefaultsApplyTo } from '../src/documents/folders.service'
 import { ancestorFolders, INDEX_KEY, INDEX_SEGMENT } from '../src/documents/key.util'
@@ -442,6 +443,94 @@ async function backfillPublishedRefsIn(
   return stamped
 }
 
+/** How long the job looks for Mongo before it gives up. */
+export type ReachBudget = {
+  /** Connections tried, the first one included. */
+  attempts: number
+  /** What one attempt may spend finding a member that answers. */
+  selectionTimeoutMs: number
+  /** The wait between two attempts. */
+  pauseMs: number
+}
+
+/**
+ * Three attempts of ten seconds, three seconds apart: thirty-six seconds at
+ * the worst, which rides out an election and still ends well inside the two
+ * minutes the chart gives the hook, image pull included.
+ *
+ * Ten seconds is less than the thirty the application's own connection gives
+ * a member to answer, so a deployment whose first answer takes longer than
+ * that passes the server's boot and fails here. None is known. And for
+ * `mongodb+srv://` the DNS lookup of the members comes before any of this
+ * and is not tried again: a name that does not resolve ends the job at once.
+ */
+export const REACH_BUDGET: ReachBudget = { attempts: 3, selectionTimeoutMs: 10_000, pauseMs: 3_000 }
+
+/** One attempt that found no member, as one line of the job's output. */
+export type Unreachable = {
+  event: 'mongo.unreachable'
+  attempt: number
+  of: number
+  reason: string
+}
+
+/**
+ * Finds Mongo, or says why not while the job still has a log to say it in.
+ *
+ * The application's own connection keeps retrying for about five minutes,
+ * and this job boots it with the log held back: five minutes of nothing. The
+ * chart stops the hook after two, and a Job stopped at its deadline loses its
+ * pod, so the operator whose replica set advertised a name this pod could not
+ * resolve was left with an empty log and then with none. Looked for here
+ * first, with a budget of its own, the same failure is a line per attempt as
+ * it happens and an exit the Job records as a failure, which keeps the pod.
+ *
+ * The same call the application makes, `createConnection(uri)`, so what this
+ * reaches the boot reaches. Only a member that could not be found is tried
+ * again: a wrong password or a wrong scheme is the same on the third attempt.
+ *
+ * The reason is the driver's own message. An address that got this far has
+ * no `@` but the one before its host (`parseConfig`), so the driver and the
+ * configuration agree on where the password ends, and what the driver names
+ * is a host, an option or a user name it could not read, not the password.
+ */
+export async function reachMongo(
+  uri: string,
+  {
+    attempts,
+    selectionTimeoutMs,
+    pauseMs,
+    report,
+  }: ReachBudget & { report: (line: Unreachable) => void },
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await dial(uri, selectionTimeoutMs)
+      return
+    } catch (error) {
+      if (!isSelectionFailure(error)) throw error
+      report({ event: 'mongo.unreachable', attempt, of: attempts, reason: error.message })
+      if (attempt >= attempts) throw error
+      await new Promise((resolve) => setTimeout(resolve, pauseMs))
+    }
+  }
+}
+
+/** One connection, opened and closed again whether or not it found a member. */
+async function dial(uri: string, selectionTimeoutMs: number): Promise<void> {
+  const connection = createConnection(uri, { serverSelectionTimeoutMS: selectionTimeoutMs })
+  try {
+    await connection.asPromise()
+  } finally {
+    await connection.close().catch(() => undefined)
+  }
+}
+
+/** No member answered in time: the one failure that waiting can mend. */
+function isSelectionFailure(error: unknown): error is Error {
+  return error instanceof Error && error.name.includes('ServerSelection')
+}
+
 /**
  * The deploy-time step spec §12.3 asks for: index creation as an idempotent
  * migration, never implicit on first write.
@@ -464,12 +553,21 @@ async function backfillPublishedRefsIn(
  * else. A failure is a non-zero exit: the pods must not roll if the indexes
  * they depend on were not built.
  */
-async function migrate(): Promise<void> {
-  const app = await NestFactory.createApplicationContext(AppModule, { bufferLogs: true })
+async function migrate(say: (line: object) => void): Promise<void> {
+  // `abortOnError: false`, or the framework ends the process itself when a
+  // provider cannot be built, and the job never gets to say `migrate.failed`.
+  // `autoFlushLogs: false`, or on that same failure it writes the lines it
+  // held back, and its own account of the error, into an output that is one
+  // JSON object per line everywhere else. The reason is in `migrate.failed`.
+  const app = await NestFactory.createApplicationContext(AppModule, {
+    bufferLogs: true,
+    autoFlushLogs: false,
+    abortOnError: false,
+  })
   try {
     const connection = app.get<Connection>(getConnectionToken())
     for (const report of await syncEveryIndex(connection)) {
-      process.stdout.write(`${JSON.stringify({ event: 'index.synced', ...report })}\n`)
+      say({ event: 'index.synced', ...report })
     }
     // On stdout with everything else, and not a failure: the deployment is
     // correct, and one environment in it has lost a single delivery route to
@@ -477,41 +575,80 @@ async function migrate(): Promise<void> {
     // over data it is not allowed to change — and cannot change, since the API
     // has no rename.
     for (const shadowed of await warnReservedEnvironments(connection)) {
-      process.stdout.write(`${JSON.stringify({ event: 'environment.reserved', ...shadowed })}\n`)
+      say({ event: 'environment.reserved', ...shadowed })
     }
     // Beside the reserved-key warning and for the same reason: a report, not a
     // failure and not a delete. A deploy must not be stopped over rows the job
     // is not allowed to remove, and nothing else removes them either (R10).
     for (const orphan of await warnOrphanEnvironments(connection)) {
-      process.stdout.write(`${JSON.stringify({ event: 'environment.orphaned', ...orphan })}\n`)
+      say({ event: 'environment.orphaned', ...orphan })
     }
     // After the indexes, because it writes: a back-fill that ran before the
     // unique index was built would be a back-fill over rows the index has not
     // vetted. Silent when there is nothing to do, which is every run after the
     // first.
     for (const report of await backfillBoundSchemas(connection)) {
-      process.stdout.write(`${JSON.stringify({ event: 'binding.stamped', ...report })}\n`)
+      say({ event: 'binding.stamped', ...report })
     }
     // After the indexes for the same reason, and silent on every run after the
     // first: a row already carrying its published references is not read twice.
     for (const report of await backfillPublishedRefs(connection)) {
-      process.stdout.write(`${JSON.stringify({ event: 'published.refs.stamped', ...report })}\n`)
+      say({ event: 'published.refs.stamped', ...report })
     }
-    process.stdout.write(`${JSON.stringify({ event: 'migrate.complete' })}\n`)
+    say({ event: 'migrate.complete' })
   } finally {
     await app.close()
+  }
+}
+
+/** Where the job writes, and how long it looks for Mongo. */
+export type MigrationRun = {
+  /** One line of the job's output: standard output, as the hook runs it. */
+  out: (line: string) => void
+  /** The line a failure ends on: standard error. */
+  err: (line: string) => void
+  /** The job's own budget unless a test shortens it. */
+  reach?: ReachBudget
+}
+
+/**
+ * The job from its first line to its exit code.
+ *
+ * Two things happen before the application boots, because the boot can say
+ * neither of them in time. The configuration is read, so a wrong variable is
+ * one line here, at once, rather than the framework's account of a boot that
+ * failed. And Mongo is looked for with a budget of the job's own
+ * (`reachMongo`), so a replica set this pod cannot reach is said while there
+ * is still a pod to say it.
+ *
+ * Either one ends as a failure of the migration itself does: `migrate.failed`
+ * with the reason as the last line, on standard error, and an exit code that
+ * is not zero. The pods must not roll if the indexes they depend on were not
+ * built.
+ */
+export async function runMigration({
+  out,
+  err,
+  reach = REACH_BUDGET,
+}: MigrationRun): Promise<number> {
+  const say = (line: object) => out(JSON.stringify(line))
+  try {
+    const config = parseConfig(process.env)
+    await reachMongo(config.mongoUri, { ...reach, report: say })
+    await migrate(say)
+    return 0
+  } catch (error) {
+    const reason = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    err(JSON.stringify({ event: 'migrate.failed', reason }))
+    return 1
   }
 }
 
 // Only when run as the job, so importing `syncEveryIndex` from a test does not
 // dial a database of its own.
 if (require.main === module) {
-  migrate().then(
-    () => process.exit(0),
-    (err: unknown) => {
-      const reason = err instanceof Error ? (err.stack ?? err.message) : String(err)
-      process.stderr.write(`${JSON.stringify({ event: 'migrate.failed', reason })}\n`)
-      process.exit(1)
-    },
-  )
+  void runMigration({
+    out: (line) => process.stdout.write(`${line}\n`),
+    err: (line) => process.stderr.write(`${line}\n`),
+  }).then((code) => process.exit(code))
 }

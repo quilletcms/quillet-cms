@@ -1,17 +1,21 @@
 import { NestFactory } from '@nestjs/core'
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose'
-import { Types, type Connection, type Model } from 'mongoose'
+import { createConnection, Types, type Connection, type Model } from 'mongoose'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   backfillBoundSchemas,
   backfillPublishedRefs,
+  REACH_BUDGET,
+  reachMongo,
+  runMigration,
   syncEveryIndex,
   warnOrphanEnvironments,
   warnReservedEnvironments,
 } from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
+import { ConfigService } from '../src/config/config.module'
 import {
   Environment,
   type EnvironmentDocument,
@@ -596,6 +600,261 @@ describe('the migration job boot', () => {
     } finally {
       await app.close()
       rmSync(dist, { recursive: true, force: true })
+    }
+  })
+})
+
+/**
+ * The job looks for Mongo itself before it boots anything.
+ *
+ * Booted straight away, the application retries the connection for about
+ * five minutes with its log held back, and the chart's deadline for the job
+ * is two. A cluster stopped the job at that deadline and deleted
+ * its pod, so an operator whose replica set advertised a name the pod could
+ * not resolve was left with an empty log and then with none.
+ */
+describe('reaching Mongo before the job boots', () => {
+  /** A port nothing listens on: refused at once, with no name to look up. */
+  const NOWHERE = 'mongodb://reader:hunter2hunter2@127.0.0.1:1/quillet?replicaSet=rs0'
+  // A second for each attempt: the refusal lands in a millisecond, and a
+  // stalled runner still gets the driver's own wording rather than a timeout.
+  const QUICK = { attempts: 3, selectionTimeoutMs: 1_000, pauseMs: 10 }
+
+  it('says so each time it fails, then gives up with the reason and never the password', async () => {
+    const said: unknown[] = []
+    const started = Date.now()
+    const failure = await reachMongo(NOWHERE, {
+      ...QUICK,
+      report: (line) => said.push(line),
+    }).then(
+      () => null,
+      (error: Error) => error,
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect(failure?.message).toContain('127.0.0.1:1')
+    // A line for each attempt, the last one included: the error that follows
+    // it is what the job ends on.
+    expect(said).toEqual(
+      [1, 2, 3].map((attempt) => ({
+        event: 'mongo.unreachable',
+        attempt,
+        of: 3,
+        reason: expect.stringContaining('127.0.0.1:1') as string,
+      })),
+    )
+    expect(JSON.stringify(said) + String(failure?.stack)).not.toContain('hunter2')
+    // Three seconds of attempts; well under the ten a test is given.
+    expect(Date.now() - started).toBeLessThan(6_000)
+  })
+
+  it('returns as soon as Mongo answers, having said nothing', async () => {
+    const said: unknown[] = []
+    await reachMongo(testMongoUri(), {
+      ...QUICK,
+      selectionTimeoutMs: 5_000,
+      report: (line) => said.push(line),
+    })
+    expect(said).toEqual([])
+  })
+
+  // Waiting does not mend a wrong scheme, so it is not tried a second time,
+  // and it is not a Mongo that could not be reached, so no line says it was.
+  it('does not try again an address that is wrong in itself', async () => {
+    const said: unknown[] = []
+    const failure = await reachMongo('http://reader:hunter2hunter2@127.0.0.1:1/quillet', {
+      ...QUICK,
+      report: (line) => said.push(line),
+    }).then(
+      () => null,
+      (error: Error) => error,
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect(said).toEqual([])
+    expect(String(failure?.stack)).not.toContain('hunter2')
+  })
+
+  // A server that answers and refuses the account is not one that could not
+  // be found: the same on the third attempt, so there is no second.
+  it('does not try again an account the server refuses', async () => {
+    const said: unknown[] = []
+    const refused = new URL(testMongoUri())
+    refused.username = 'nobody'
+    refused.password = 'hunter2hunter2'
+    const started = Date.now()
+    const failure = await reachMongo(refused.toString(), {
+      ...QUICK,
+      selectionTimeoutMs: 5_000,
+      report: (line) => said.push(line),
+    }).then(
+      () => null,
+      (error: Error) => error,
+    )
+    expect(failure?.message).toContain('Authentication failed')
+    expect(said).toEqual([])
+    expect(String(failure?.stack)).not.toContain('hunter2')
+    expect(Date.now() - started).toBeLessThan(4_000)
+  })
+
+  // The point of giving up is to do it while the job still has a pod and a
+  // log: well inside the deadline the chart gives the hook, which also has to
+  // cover pulling the image on a node that has never run it.
+  it('gives up, as the job runs it, in a third of the time the chart allows', () => {
+    const values = readFileSync(
+      join(apiDirectory(), '..', '..', 'charts', 'quillet', 'values.yaml'),
+      'utf8',
+    )
+    const deadlineSeconds = Number(/^ {2}activeDeadlineSeconds: (\d+)$/m.exec(values)?.[1])
+    const worstMs =
+      REACH_BUDGET.attempts * REACH_BUDGET.selectionTimeoutMs +
+      (REACH_BUDGET.attempts - 1) * REACH_BUDGET.pauseMs
+    expect(deadlineSeconds).toBe(120)
+    expect(worstMs).toBeLessThanOrEqual((deadlineSeconds * 1000) / 3)
+  })
+})
+
+/**
+ * The whole job, as the hook runs it, with its two outputs caught: every line
+ * it writes is one JSON object, and its last word on a failure is always
+ * `migrate.failed` with the reason, whichever step failed.
+ */
+describe('the migration, run as the job', () => {
+  const ENV = [
+    'MONGO_URI',
+    'REDIS_URL',
+    'SESSION_SECRET',
+    'BASE_URL',
+    'DASHBOARD_DIST',
+    'WEBHOOK_SECRET_KEY',
+  ]
+  const saved = new Map<string, string | undefined>()
+  let dist: string
+
+  beforeAll(() => {
+    for (const key of ENV) saved.set(key, process.env[key])
+    dist = mkdtempSync(join(tmpdir(), 'quillet-dist-'))
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Quillet</title>')
+  })
+
+  beforeEach(() => {
+    Object.assign(process.env, {
+      MONGO_URI: testMongoUri(),
+      REDIS_URL: testRedisUrl(),
+      SESSION_SECRET: 'x'.repeat(32),
+      BASE_URL: 'http://localhost:3000',
+      DASHBOARD_DIST: dist,
+      WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
+    })
+  })
+
+  afterAll(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    rmSync(dist, { recursive: true, force: true })
+  })
+
+  type Line = { event: string; reason?: string }
+
+  /** The job with a budget of three seconds rather than of thirty-six. */
+  const run = async () => {
+    const out: string[] = []
+    const err: string[] = []
+    const code = await runMigration({
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+      reach: { attempts: 3, selectionTimeoutMs: 1_000, pauseMs: 10 },
+    })
+    return {
+      code,
+      out: out.map((line) => JSON.parse(line) as Line),
+      err: err.map((line) => JSON.parse(line) as Line),
+      text: [...out, ...err].join('\n'),
+    }
+  }
+
+  it('names a wrong variable in one line of its own, before anything boots', async () => {
+    process.env.MONGO_URI = 'not a uri'
+    const { code, out, err } = await run()
+    expect(code).toBe(1)
+    expect(out).toEqual([])
+    expect(err.map((line) => line.event)).toEqual(['migrate.failed'])
+    expect(err[0].reason).toContain('MONGO_URI: Invalid URL')
+  })
+
+  it('reports a Mongo it cannot reach as it tries, and ends as a failure with the reason', async () => {
+    process.env.MONGO_URI = 'mongodb://reader:hunter2hunter2@127.0.0.1:1/quillet?replicaSet=rs0'
+    const started = Date.now()
+    const { code, out, err, text } = await run()
+    expect(code).toBe(1)
+    expect(out.map((line) => line.event)).toEqual([
+      'mongo.unreachable',
+      'mongo.unreachable',
+      'mongo.unreachable',
+    ])
+    expect(err.map((line) => line.event)).toEqual(['migrate.failed'])
+    expect(err[0].reason).toContain('127.0.0.1:1')
+    expect(text).not.toContain('hunter2')
+    expect(Date.now() - started).toBeLessThan(6_000)
+  })
+
+  // The framework's own answer to a provider it cannot build is to end the
+  // process, with its own text and before this job can say a word. Whatever
+  // that provider is, the job has to end as it does everywhere else.
+  it('ends in migrate.failed when a provider of the application cannot be built', async () => {
+    // Both held, so that a job that still lets the framework end the process
+    // fails an assertion here instead of ending the worker: it exits, and
+    // where that does not end things it aborts.
+    const exit = jest.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`the framework ended the process with ${code}`)
+    }) as never)
+    const abort = jest.spyOn(process, 'abort').mockImplementation((() => {
+      throw new Error('the framework aborted the process')
+    }) as never)
+    const get = jest.spyOn(ConfigService.prototype, 'get').mockImplementation(() => {
+      throw new Error('a provider that cannot be built')
+    })
+    // What reaches the process's own two streams, which is where the
+    // framework writes: the lines it held back, and its account of the error.
+    const written: string[] = []
+    const keep = (chunk: unknown): boolean => {
+      written.push(String(chunk))
+      return true
+    }
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(keep)
+    const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(keep)
+    try {
+      const { code, err } = await run()
+      stdout.mockRestore()
+      stderr.mockRestore()
+      expect(code).toBe(1)
+      expect(err.map((line) => line.event)).toEqual(['migrate.failed'])
+      expect(err[0].reason).toContain('a provider that cannot be built')
+      expect(exit).not.toHaveBeenCalled()
+      expect(abort).not.toHaveBeenCalled()
+      // Every line of the job's output is one JSON object, so the framework's
+      // own text has no place in it, on this path either.
+      expect(written.join('')).toBe('')
+    } finally {
+      stdout.mockRestore()
+      stderr.mockRestore()
+      get.mockRestore()
+      exit.mockRestore()
+      abort.mockRestore()
+    }
+  })
+
+  it('builds the indexes and ends with migrate.complete when Mongo answers', async () => {
+    try {
+      const { code, out, err } = await run()
+      expect(err).toEqual([])
+      expect(code).toBe(0)
+      expect(out.filter((line) => line.event === 'index.synced').length).toBeGreaterThan(0)
+      expect(out.at(-1)).toEqual({ event: 'migrate.complete' })
+    } finally {
+      const connection = await createConnection(testMongoUri()).asPromise()
+      await connection.dropDatabase()
+      await connection.close()
     }
   })
 })

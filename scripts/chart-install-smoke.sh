@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the chart into a throwaway kind cluster with an image already built,
-# upgrades it, and makes and recovers an account with registration closed.
+# first against a Mongo that is not there, upgrades it, and makes and recovers
+# an account with registration closed.
 # `chart-check.sh` lints and renders the chart; only an install proves the
 # hooks, the probes and the image agree — a first `helm install` once timed out
 # on a migrate hook whose ServiceAccount did not exist yet, and every render
@@ -11,7 +12,7 @@ cd "$(dirname "$0")/.."
 # The same guard as the image smoke: `set -e` catches an assertion that fails,
 # and only a count catches the script reaching its last line having skipped one.
 CHECKS=0
-EXPECTED_CHECKS=10
+EXPECTED_CHECKS=12
 ok() { CHECKS=$((CHECKS + 1)); }
 
 TAG=${TAG:-quillet:local}
@@ -120,26 +121,57 @@ k create secret generic quillet-secrets \
   --from-literal=SESSION_SECRET="$(openssl rand -hex 32)" \
   --from-literal=WEBHOOK_SECRET_KEY="$(openssl rand -base64 32)" >/dev/null
 
-# 4. The first install: the step that timed out on the migrate hook. Its notes
-# are the only place the closed-registration instructions are ever rendered.
+# 4. A Mongo the pods cannot reach, before the one they can. The migration
+# looks for Mongo with a budget of its own and gives up inside the hook's
+# deadline, so the Job fails with its pod, and its log says why. It used to try
+# for five minutes with nothing written, and the deadline, at two, deleted the
+# pod: an operator whose replica set advertised a name that did not resolve was
+# left with an empty log and then with none.
+IMAGE=(--set image.repository="${TAG%:*}" --set image.tag="${TAG##*:}" --set image.pullPolicy=Never)
+k create secret generic quillet-unreachable \
+  --from-literal=MONGO_URI='mongodb://mongo-that-is-not-there:27017/quillet?replicaSet=rs0' \
+  --from-literal=REDIS_URL='redis://redis:6379/0' \
+  --from-literal=SESSION_SECRET="$(openssl rand -hex 32)" \
+  --from-literal=WEBHOOK_SECRET_KEY="$(openssl rand -base64 32)" >/dev/null
 helm dependency build "$CH" >/dev/null
-NOTES=$(h install "$RELEASE" "$CH" \
-  --set image.repository="${TAG%:*}" --set image.tag="${TAG##*:}" --set image.pullPolicy=Never \
+# A timeout shorter than the hook's deadline. Some Helm versions return as
+# soon as the hook's Job fails and some wait the timeout out; either way the
+# Job has failed by the wait below, by itself or, for a migration that never
+# gives up, at its deadline, which deletes its pod. The log is what tells the
+# two apart.
+if HELM_SAID=$(h install "$RELEASE" "$CH" "${IMAGE[@]}" --set existingSecret=quillet-unreachable \
+  --set config.baseUrl=http://localhost:8080 --wait --timeout 100s 2>&1); then
+  echo "the install succeeded against a Mongo that is not there"; exit 1
+fi; ok
+k wait --for=condition=failed "job/$RELEASE-migrate" --timeout 60s >/dev/null \
+  || { echo "the migration against an unreachable Mongo never failed; helm said: $HELM_SAID"; exit 1; }
+WHY=$(k logs "job/$RELEASE-migrate" 2>&1 || true)
+grep -q '"event":"mongo.unreachable"' <<<"$WHY" && grep -q '"event":"migrate.failed"' <<<"$WHY" \
+  || { echo "the failed migration's log does not say why: ${WHY:-nothing}; helm said: $HELM_SAID"; exit 1; }; ok
+# What an operator does next: remove the failed release, which a second
+# install under the same name would be refused for, and install again. The
+# hook's leftovers are replaced by the next install.
+h uninstall "$RELEASE" >/dev/null
+k delete secret quillet-unreachable >/dev/null
+
+# 5. The first install: the step that timed out on the migrate hook. Its notes
+# are the only place the closed-registration instructions are ever rendered.
+NOTES=$(h install "$RELEASE" "$CH" "${IMAGE[@]}" \
   --set existingSecret=quillet-secrets --set config.baseUrl=http://localhost:8080 \
   --set config.authRegistration=closed --wait --timeout "$HELM_TIMEOUT"); ok
 grep -q 'admin.js user create' <<<"$NOTES" || { echo "the install notes do not name the account command"; exit 1; }; ok
 
-# 5. An upgrade, for the pre-upgrade run of the same hook.
+# 6. An upgrade, for the pre-upgrade run of the same hook.
 h upgrade "$RELEASE" "$CH" --reuse-values --wait --timeout "$HELM_TIMEOUT" >/dev/null; ok
 
-# 6. The release's ServiceAccount is an ordinary resource and stays; the hook's
+# 7. The release's ServiceAccount is an ordinary resource and stays; the hook's
 # is cleaned up once the Job succeeds.
 k get serviceaccount "$RELEASE" >/dev/null; ok
 if k get serviceaccount "$RELEASE-migrate" >/dev/null 2>&1; then
   echo "the hook's ServiceAccount outlived the hook"; exit 1
 fi; ok
 
-# 7. Registration is closed, so the account is made in the container.
+# 8. Registration is closed, so the account is made in the container.
 k port-forward "svc/$RELEASE" "$PORT:80" >/dev/null 2>&1 &
 PF_PID=$!
 for _ in $(seq 1 30); do
