@@ -7,6 +7,14 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-22
+
+A security fix. A `REDIS_URL` written under a scheme other than `redis://` or `rediss://` wrote
+the Redis password to the log, and such an address is now refused at start-up. One that begins
+`redis://` or `rediss://`, or is a bare `host:port`, is read as before, so check yours before
+upgrading only if it is spelled another way. Nothing in the database changes; run the `migrate`
+step when upgrading, as for every release.
+
 ### Fixed
 
 - **A `REDIS_URL` under another scheme no longer writes the Redis password to the log.** The
