@@ -779,7 +779,7 @@ describe('the migration, run as the job', () => {
     expect(code).toBe(1)
     expect(out).toEqual([])
     expect(err.map((line) => line.event)).toEqual(['migrate.failed'])
-    expect(err[0].reason).toContain('MONGO_URI: Invalid URL')
+    expect(err[0].reason).toContain('MONGO_URI: must begin mongodb:// or mongodb+srv://')
   })
 
   it('reports a Mongo it cannot reach as it tries, and ends as a failure with the reason', async () => {

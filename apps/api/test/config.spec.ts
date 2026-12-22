@@ -1,6 +1,11 @@
+import dns from 'node:dns'
+import net from 'node:net'
 import { resolve } from 'node:path'
+import tls from 'node:tls'
 // The client's own reading of an address, which is what `REDIS_URL` is held to.
 import { parseURL as parseRedisUrl } from 'ioredis/built/utils'
+// The driver mongoose connects with, which is what `MONGO_URI` is held to.
+import { mongo } from 'mongoose'
 import { parseConfig } from '../src/config/config.schema'
 import { apiDirectory } from '../src/openapi/workspace'
 
@@ -59,9 +64,13 @@ describe('parseConfig', () => {
   })
 
   /**
-   * The MongoDB driver ends the account and its password at the first `@`. A
-   * password written with an `@` as it is, and a `/` or `?` somewhere after
-   * it, is therefore read as a shorter password, a host, and a database or an
+   * `MONGO_URI` is read by the MongoDB driver and by nothing else, so it is
+   * held to the driver's reading: every member of a replica set with its own
+   * port, which a URL parser takes for one host and a port it cannot read.
+   *
+   * The driver ends the account and its password at the first `@`. A password
+   * written with an `@` as it is, and a `/` or `?` somewhere after it, is
+   * therefore read as a shorter password, a host, and a database or an
    * option, and the driver names those in its errors: `getaddrinfo ENOTFOUND
    * <the middle of the password>`, on every attempt. An address needs one `@`
    * at most, so a second is refused here, where the message names the variable
@@ -77,20 +86,84 @@ describe('parseConfig', () => {
       return 'accepted'
     }
 
+    const refusal2 = (env: Record<string, string>): string => {
+      try {
+        parse(env)
+      } catch (error) {
+        return (error as Error).message
+      }
+      return 'accepted'
+    }
+
+    const SECOND_AT =
+      'Invalid configuration:\nMONGO_URI: write every @ but the one before the host as %40'
+    const AFTER_THE_HOSTS =
+      'Invalid configuration:\nMONGO_URI: write a / ? or # in the account or the password as ' +
+      '%2F %3F or %23, and an @ after the host as %40'
+    // Written as numbers: neither shows in an editor, and a tidy-up on save
+    // would take them out of the tests below without a failure.
+    const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff)
+    const NO_BREAK_SPACE = String.fromCodePoint(0xa0)
+    const SEPARATORS =
+      'Invalid configuration:\nMONGO_URI: write the : after the account and the @ after the ' +
+      'password as they are, not as %3A and %40'
+    const UNREADABLE =
+      'Invalid configuration:\nMONGO_URI: is not an address the MongoDB driver can read: ' +
+      'check each host and port, the database name and each option, and percent-encode the account and the password'
+    const SCHEME = 'Invalid configuration:\nMONGO_URI: must begin mongodb:// or mongodb+srv://'
+
+    /** The members, the account and the password the driver takes from an address. */
+    const read = (uri: string) => {
+      const { hosts, srvHost, credentials, replicaSet } = new mongo.MongoClient(uri).options
+      return {
+        members: srvHost ? [srvHost] : hosts.map(String),
+        account: credentials?.username ?? null,
+        password: credentials?.password ?? null,
+        replicaSet: replicaSet ?? null,
+      }
+    }
+
     it.each([
       'mongodb://quillet:Pa@ssfragment.invalid/w0rd@mongo:27017/quillet?replicaSet=rs0',
       'mongodb://quillet:Pa@ssfragment.invalid?w0rd@mongo:27017/quillet',
       'mongodb://quillet:hunt@er2?sec=ret@mongo:27017/quillet',
       'mongodb+srv://quillet:p@ss/word@cluster.example.net/quillet',
-      // One `@`, and a host that came out empty: the driver then reads no
-      // account at all, and names what follows the `?` or `/` as an option.
+      // The same mistake in front of a list of members.
+      'mongodb://quillet:Pa@ssfragment.invalid/w0rd@mongo-0:27017,mongo-1:27017/quillet',
+      'mongodb://quillet:Tr0ub4dor@3@mongo-0:27017,mongo-1:27017/quillet',
+    ])('refuses %s, which has an @ written as it is, without repeating it', (uri) => {
+      expect(refusal(uri)).toBe(SECOND_AT)
+    })
+
+    // One `@`, and not where the driver looks for it: after a `/`, `?` or `#`.
+    // Either one of those is in the password as it is, or the `@` belongs to
+    // a database or an option, and the one sentence has to serve both.
+    it.each([
+      // A password with a `/` in it, in front of a list of members.
+      'mongodb://quillet:hunter2/Tr0ub4dor@mongo-0:27017,mongo-1:27017/quillet',
+      'mongodb://quillet:hunter2?Tr0ub4dor@mongo:27017/quillet',
+      'mongodb://quillet:hunter2#Tr0ub4dor@mongo:27017/quillet',
+      // An `@` in an option's value.
+      'mongodb://mongo:27017/quillet?appName=team@example.com',
+      // A host that came out empty, which is what an unset variable in a
+      // template leaves. The driver then reads no account at all, and takes
+      // what follows the `?` or `/` in the password for an option or a
+      // database.
       'mongodb://quillet:?Tr0ub4dor@:27017/quillet',
       'mongodb://quillet:9?Tr0ub4dor&3@:27017/quillet?replicaSet=rs0',
       'mongodb://quillet:8/Tr0ub4dor?x9@:27017/quillet',
-    ])('refuses %s, which has an @ written as it is, without repeating it', (uri) => {
-      expect(refusal(uri)).toBe(
-        'Invalid configuration:\nMONGO_URI: write every @ but the one before the host as %40',
-      )
+    ])('refuses %s, whose one @ comes after a / ? or #, without repeating it', (uri) => {
+      expect(refusal(uri)).toBe(AFTER_THE_HOSTS)
+    })
+
+    // The driver reads these two without complaint, and not as they were
+    // meant: the beginning of a password as a port, an option's value cut short.
+    it.each([
+      'mongodb://quillet:12/Tr0ub4dor@:27017/quillet',
+      'mongodb://mongo:27017/quillet?appName=team@:example',
+    ])('refuses %s although the driver reads it', (uri) => {
+      expect(() => new mongo.MongoClient(uri)).not.toThrow()
+      expect(refusal(uri)).toBe(AFTER_THE_HOSTS)
     })
 
     it.each([
@@ -102,8 +175,221 @@ describe('parseConfig', () => {
       expect(parse({ MONGO_URI: uri }).mongoUri).toBe(uri)
     })
 
-    it('says once that a value is not a URL at all', () => {
-      expect(refusal('p@ss@word')).toBe('Invalid configuration:\nMONGO_URI: Invalid URL')
+    // The form every MongoDB document gives for a replica set, and the one a
+    // provider's console hands over: each member with its port.
+    it.each([
+      ['mongodb://h1:27017,h2:27017/quillet?replicaSet=rs0', ['h1:27017', 'h2:27017']],
+      [
+        'mongodb://quillet:p%40ss%2Fword@mongo-0.mongo:27017,mongo-1.mongo:27018,mongo-2.mongo:27019/quillet?replicaSet=rs0&authSource=admin',
+        ['mongo-0.mongo:27017', 'mongo-1.mongo:27018', 'mongo-2.mongo:27019'],
+      ],
+      ['mongodb://[::1]:27017,[::1]:27018/quillet?replicaSet=rs0', ['[::1]:27017', '[::1]:27018']],
+      ['mongodb://h1,h2,h3/quillet?replicaSet=rs0', ['h1:27017', 'h2:27017', 'h3:27017']],
+      ['mongodb://h1,h2:27018/quillet?replicaSet=rs0', ['h1:27017', 'h2:27018']],
+    ])('accepts %s, and the driver reads every member of it', (uri, members) => {
+      const accepted = parse({ MONGO_URI: uri }).mongoUri
+      expect(accepted).toBe(uri)
+      expect(read(accepted).members).toEqual(members)
+    })
+
+    // A password written percent-encoded reaches the driver whole, in front of
+    // a list of members as in front of one.
+    it('accepts an encoded password, and the driver reads it whole', () => {
+      const accepted = parse({
+        MONGO_URI:
+          'mongodb://quillet:p%40ss%2Fword@mongo-0:27017,mongo-1:27017/quillet?replicaSet=rs0',
+      }).mongoUri
+      expect(read(accepted)).toEqual({
+        members: ['mongo-0:27017', 'mongo-1:27017'],
+        account: 'quillet',
+        password: 'p@ss/word',
+        replicaSet: 'rs0',
+      })
+      // And this is the reading that is refused above.
+      expect(
+        read('mongodb://quillet:Pa@ssfragment.invalid/w0rd@mongo-0:27017,mongo-1:27017/quillet'),
+      ).toEqual({
+        members: ['ssfragment.invalid:27017'],
+        account: 'quillet',
+        password: 'Pa',
+        replicaSet: null,
+      })
+    })
+
+    // The two separators encoded as well, which is what a URL encoder makes
+    // of `account:password@`. The driver then reads no account, and the
+    // account and the password as part of a host's name, which a
+    // `mongodb+srv://` lookup names in its error.
+    it.each([
+      'mongodb://quillet%3Ahunter2%40mongo:27017/quillet',
+      'mongodb://quillet:hunter2%40mongo-0:27017,mongo-1:27017/quillet',
+      'mongodb+srv://quillet%3ahunter2%40cluster.example.net/quillet',
+      'mongodb+srv://quillet:hunter2%40cluster.example.net/quillet',
+      // Encoded twice over.
+      'mongodb+srv://quillet%253Ahunter2%2540cluster.example.net/quillet',
+      // In front of a socket path.
+      'mongodb://quillet%3Ahunter2%40%2Ftmp%2Fmongodb-27017.sock/quillet',
+    ])('refuses %s, whose separators are encoded, without repeating it', (uri) => {
+      expect(refusal(uri)).toBe(SEPARATORS)
+    })
+
+    // The value is cleaned as a URL is, which is how it was read before: the
+    // spaces around it go, and so does a tab or a line break anywhere in it.
+    // A Secret made with `echo … | base64` ends in a line break, and one built
+    // from two such keys has it in the middle, where the driver stops reading.
+    it.each([
+      [' mongodb://mongo:27017/quillet', 'mongodb://mongo:27017/quillet'],
+      [`${BYTE_ORDER_MARK}mongodb://mongo:27017/quillet`, 'mongodb://mongo:27017/quillet'],
+      ['mongodb://mongo:27017 ', 'mongodb://mongo:27017'],
+      ['mongodb://mongo:27017/quillet\n', 'mongodb://mongo:27017/quillet'],
+      [`mongodb://mongo:27017/quillet${NO_BREAK_SPACE}`, 'mongodb://mongo:27017/quillet'],
+      ['mongodb+srv://cluster.example.net\r\n', 'mongodb+srv://cluster.example.net'],
+      [
+        'mongodb://quillet:hunter2@h1:27017,h2:27017/quillet\n?replicaSet=rs0',
+        'mongodb://quillet:hunter2@h1:27017,h2:27017/quillet?replicaSet=rs0',
+      ],
+      ['mongodb://h1:27017,\th2:27017/quillet', 'mongodb://h1:27017,h2:27017/quillet'],
+    ])('reads %j as %s', (written, cleaned) => {
+      expect(parse({ MONGO_URI: written }).mongoUri).toBe(cleaned)
+    })
+
+    it('hands the driver a value it reads to the end', () => {
+      const accepted = parse({
+        MONGO_URI: 'mongodb://quillet:hunter2@h1:27017,h2:27017/quillet\n?replicaSet=rs0',
+      }).mongoUri
+      expect(read(accepted).replicaSet).toBe('rs0')
+      // Left in, the line break is where the driver stops, without a word.
+      expect(
+        read('mongodb://quillet:hunter2@h1:27017,h2:27017/quillet\n?replicaSet=rs0').replicaSet,
+      ).toBeNull()
+    })
+
+    // The driver builds a client for these and falls over while connecting:
+    // an empty member ends the process from inside an event handler.
+    it.each([
+      'mongodb://h1:27017,h2:27017,/quillet',
+      'mongodb://h1:27017,,h2:27017/quillet',
+      'mongodb://h1,h2,/quillet',
+      'mongodb://quillet:hunter2@,h1:27017/quillet',
+      // A space after the comma, which is a member no resolver will find.
+      'mongodb://h1:27017, h2:27017/quillet',
+      'mongodb://my%20host:27017/quillet',
+      // What no host's name holds. The driver reads each member a second time
+      // while connecting, from the text it prints for it, and falls over there.
+      'mongodb://h1,h2%5Cx/quillet',
+      'mongodb://h1,%5Bh2/quillet',
+      'mongodb://h1,h2%5Ex/quillet',
+      'mongodb://h1%2Fx:27017/quillet',
+      'mongodb://h1%3Fx:27017/quillet',
+      'mongodb://h1%00:27017/quillet',
+    ])('refuses %s, which has a member that is not a name', (uri) => {
+      expect(() => new mongo.MongoClient(uri)).not.toThrow()
+      expect(refusal(uri)).toBe(UNREADABLE)
+    })
+
+    it.each([
+      'mongodb://MONGO.Example.NET:27017/quillet',
+      'mongodb://mongo_0.mongo.svc.cluster.local.:27017/quillet',
+      'mongodb://xn--mng-sna.example.net:27017,10.0.0.5:27018/quillet',
+      'mongodb://m\u00f6ngo.example.net/quillet',
+      'mongodb+srv://Cluster_0.example.net/quillet',
+    ])('accepts %s, whose members are names a resolver takes', (uri) => {
+      expect(parse({ MONGO_URI: uri }).mongoUri).toBe(uri)
+    })
+
+    // A Unix socket is written as its path, percent-encoded, and the driver
+    // takes any member ending `.sock` for one. Only an absolute path is.
+    it.each([
+      'mongodb://%2Ftmp%2Fmongodb-27017.sock/quillet',
+      'mongodb://quillet:hunter2@%2Ftmp%2Fmongodb-27017.sock/quillet',
+      'mongodb://%2Ftmp%2Fmongodb-27017.sock,h2:27017/quillet',
+      // An `@` or a `:` in a directory's name has no other spelling.
+      'mongodb://%2Frun%2Fmongod%40rs0%2Fmongodb-27017.sock/quillet',
+      'mongodb://quillet:hunter2@%2Fdata%2Fc%3A%2Fmongodb-27017.sock/quillet',
+    ])('accepts %s, a socket path in place of a host', (uri) => {
+      expect(parse({ MONGO_URI: uri }).mongoUri).toBe(uri)
+    })
+
+    // The `@` left out in front of a socket path: the driver reads the
+    // account, the password and the path as one path, and names it when the
+    // socket is not there.
+    it.each([
+      'mongodb://quillet:hunter2%2Ftmp%2Fmongodb-27017.sock/quillet',
+      'mongodb://quillet:hunter2.sock/quillet',
+      'mongodb://mongodb-27017.sock/quillet',
+    ])('refuses %s, whose socket is not an absolute path', (uri) => {
+      expect(() => new mongo.MongoClient(uri)).not.toThrow()
+      expect(refusal(uri)).toBe(UNREADABLE)
+    })
+
+    // Asking the driver is parsing and nothing else: a client that is built
+    // and never connected looks nothing up and dials nothing, `mongodb+srv://`
+    // included. Held here because a later driver is free to do otherwise.
+    it('neither resolves nor dials to read an address', () => {
+      const calls = [
+        // How the driver asks for a `mongodb+srv://` address: `resolve(name, 'SRV')`.
+        jest.spyOn(dns.promises, 'resolve'),
+        jest.spyOn(dns.promises, 'resolveSrv'),
+        jest.spyOn(dns.promises, 'resolveTxt'),
+        jest.spyOn(dns, 'lookup'),
+        jest.spyOn(net, 'createConnection'),
+        jest.spyOn(tls, 'connect'),
+      ]
+      try {
+        parse({ MONGO_URI: 'mongodb+srv://user:pw@cluster.example.net/quillet?tls=true' })
+        parse({ MONGO_URI: 'mongodb://user:pw@h1:27017,h2:27017/quillet?replicaSet=rs0' })
+        for (const call of calls) expect(call).not.toHaveBeenCalled()
+      } finally {
+        for (const call of calls) call.mockRestore()
+      }
+    })
+
+    // A refused address is one line among the others, not the end of them:
+    // what is wrong between variables is still looked for.
+    it('reports a refused MONGO_URI beside what else is wrong', () => {
+      const message = refusal2({ MONGO_URI: 'mongodb://h1,h2,/quillet', ASSET_BACKEND: 's3' })
+      expect(message).toContain('MONGO_URI: is not an address the MongoDB driver can read')
+      expect(message).toContain('ASSET_S3_BUCKET: required when ASSET_BACKEND=s3')
+      expect(refusal2({ MONGO_URI: 'not a uri', ASSET_BACKEND: 's3' })).toContain(
+        'ASSET_S3_BUCKET: required when ASSET_BACKEND=s3',
+      )
+    })
+
+    it('says that an unset MONGO_URI is missing, as for any other variable', () => {
+      expect(() => parseConfig({ ...valid, MONGO_URI: undefined })).toThrow(
+        'MONGO_URI: Invalid input: expected string, received undefined',
+      )
+    })
+
+    // What the driver throws on while connecting is refused here instead: its
+    // own messages name the host, the option or the account they stopped at,
+    // and with a password written as it is that is a piece of the password.
+    it.each([
+      'mongodb://mongo-0:27017,mongo-1:notaport/quillet',
+      'mongodb://mongo-0:27017,mongo-1:99999/quillet',
+      'mongodb://quillet:hunter2:hunter2@mongo:27017/quillet',
+      'mongodb://quillet:hunter2%zz@mongo:27017/quillet',
+      // A first host that came out empty, alone and in front of a list.
+      'mongodb://quillet:hunter2@:27017/quillet',
+      'mongodb://quillet:hunter2@:27017,mongo-1:27017/quillet',
+      'mongodb://mongo:27017/quillet?hunter2=CERT_NONE',
+      'mongodb://mongo:27017/quillet?replicaSet=',
+      'mongodb+srv://quillet:hunter2@a.example.net,b.example.net/quillet',
+      'mongodb+srv://quillet:hunter2@cluster.example.net:27017/quillet',
+      'mongodb:///quillet',
+      'mongodb://mongo:27017/qui%llet',
+    ])('refuses %s, which the driver cannot read, without repeating it', (uri) => {
+      expect(refusal(uri)).toBe(UNREADABLE)
+    })
+
+    it.each([
+      'p@ss@word',
+      'not a uri',
+      '',
+      'mongo://mongo:27017/quillet',
+      'MONGODB://mongo/quillet',
+    ])('says once that %j does not begin as a MongoDB address does', (uri) => {
+      expect(refusal(uri)).toBe(SCHEME)
     })
   })
 

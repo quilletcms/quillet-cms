@@ -1,3 +1,4 @@
+import { mongo } from 'mongoose'
 import { z } from 'zod'
 import { isAssetKey } from '../assets/store/asset-store'
 import {
@@ -215,38 +216,131 @@ function redisReadsAHost(address: string): boolean {
   return path === '' || path === '/'
 }
 
+/** How a Mongo address begins, to the driver: these two spellings and no other case. */
+const MONGO_SCHEMES = ['mongodb://', 'mongodb+srv://']
+
 /**
- * Whether a Mongo address holds no `@` but the one before its host.
- *
- * The driver ends the account and its password at the first `@`. A password
- * written with an `@` as it is, and a `/` or `?` somewhere after it, is read
- * as a shorter password, then a host, then a database or an option, and the
- * driver names those in its errors: `getaddrinfo ENOTFOUND <the middle of the
- * password>` on every attempt, or `option <the end of it> is not supported`.
- * That is a piece of the password in the server's log and the migration's.
- * An address needs one `@` at most, so a second is refused; an `@` anywhere
- * else, an option's value included, is written `%40`.
- *
- * And that one has to be where a URL has it, before the first `/`, `?` or
- * `#`. With a host that came out empty (`…@:27017/…`, an unset variable) the
- * driver reads no account at all, and a password beginning `?` or `/` is then
- * an option it names: one `@`, and the password in the error all the same.
+ * What a URL parser will not have in a host's name. The driver reads each
+ * member a second time while connecting, with one, from the text it prints
+ * for the member, and what it cannot read then ends the process.
  */
-function hasOneAtAtMost(address: string): boolean {
-  // Not a URL at all is `z.url()`'s to say, once.
-  if (!URL.canParse(address)) return true
-  if (address.indexOf('@') !== address.lastIndexOf('@')) return false
-  const { pathname, search, hash } = new URL(address)
-  return !`${pathname}${search}${hash}`.includes('@')
+const NOT_IN_A_NAME = /[\s\0#%/:<>?@[\\\]^|]/
+
+/** A member written as a Unix socket: an absolute path, percent-encoded, ending `.sock`. */
+const isSocketPath = (member: string): boolean => /^%2f/i.test(member) && member.endsWith('.sock')
+
+const isName = (name: string): boolean => name !== '' && !NOT_IN_A_NAME.test(name)
+
+/**
+ * Whether the driver read a member as something it can connect to: a name, an
+ * address, or the absolute path of a socket. It takes anything ending `.sock`
+ * for a socket, an account and a password with the `@` left out included.
+ */
+function isReachable(member: mongo.MongoOptions['hosts'][number]): boolean {
+  if (member.socketPath !== undefined) return member.socketPath.startsWith('/')
+  if (member.isIPv6) return /^[0-9a-f:.]+$/i.test(member.host ?? '')
+  return isName(member.host ?? '')
+}
+
+/**
+ * Reads a Mongo address as the driver reads it, which is the only reading it
+ * ever gets, and returns it cleaned.
+ *
+ * Not `z.url()`: a URL has one host, and the form MongoDB documents for a
+ * replica set has every member with its own port. The URL parser takes
+ * `h1:27017,h2:27017` for the host `h1` and a port of `27017,h2:27017`, which
+ * it cannot read, so the address a provider's console hands over was refused
+ * as `Invalid URL`. The driver is asked instead, by building a client from
+ * the address alone. That parses it. Nothing is looked up or dialled, and no
+ * file the address names is read, until `connect`; what the driver warns
+ * about an option, it warns here as well.
+ *
+ * The cleaning is `z.url()`'s, kept: the spaces around the value go, and a
+ * tab or a line break anywhere in it. A Secret made with `echo … | base64`
+ * ends in a line break, and the driver stops reading at one without a word,
+ * so an address built from two such keys would lose everything after the
+ * first of them.
+ *
+ * What the driver cannot parse is refused here, in one sentence that never
+ * repeats the value. Left to the driver it is refused while connecting, in
+ * words that quote the host, the option or the account it stopped at.
+ *
+ * Three things the driver can parse without complaint are refused as well.
+ *
+ * A second `@`. The driver ends the account and its password at the first.
+ * A password written with an `@` as it is, and a `/` or `?` somewhere after
+ * it, is read as a shorter password, then a host, then a database or an
+ * option, and the driver names that host on every attempt: `getaddrinfo
+ * ENOTFOUND <the middle of the password>`. An address needs one `@` at most;
+ * an `@` anywhere else, an option's value included, is written `%40`.
+ *
+ * An `@` after the first `/`, `?` or `#`. It is either one that belongs to a
+ * database or an option, or the end of a password that has one of the three
+ * in it as it is. The two cannot be told apart, so the one sentence says
+ * both. With a first host that came out empty as well (`…@:27017/…`, an unset
+ * variable) the driver reads no account at all, and makes what address it can
+ * of the rest: the account as a host, and the beginning of the password as
+ * its port.
+ *
+ * A member that is not a host's name. `%3A` or `%40` in one is the `:` or
+ * the `@` around the password, encoded with it: the driver then reads no
+ * account, and the account and the password as part of a name, which a
+ * `mongodb+srv://` lookup repeats in its error. A socket's path is the one
+ * place either belongs, because a directory called `mongod@rs0` has no other
+ * spelling. An empty member, which a comma too many leaves, is read as a
+ * host with no name, and connecting to it ends the process from inside an
+ * event handler; so does any other member a URL parser cannot read back.
+ *
+ * Every refusal is marked `continue`. An issue raised from a transform ends
+ * the whole object's validation otherwise, and a wrong address would hide
+ * what is wrong between the other variables until the next start.
+ */
+function mongoAddress(written: string, ctx: z.RefinementCtx): string {
+  const address = written.trim().replace(/[\t\n\r]/g, '')
+  const refuse = (message: string): string => {
+    ctx.addIssue({ code: 'custom', message, continue: true })
+    return address
+  }
+  const scheme = MONGO_SCHEMES.find((spelling) => address.startsWith(spelling))
+  if (scheme === undefined) return refuse('must begin mongodb:// or mongodb+srv://')
+  const at = address.indexOf('@')
+  if (at !== address.lastIndexOf('@')) {
+    return refuse('write every @ but the one before the host as %40')
+  }
+  const afterHosts = address.slice(scheme.length).search(/[/?#]/)
+  const hostsEnd = afterHosts === -1 ? address.length : scheme.length + afterHosts
+  if (at > hostsEnd) {
+    return refuse(
+      'write a / ? or # in the account or the password as %2F %3F or %23, and an @ after the host as %40',
+    )
+  }
+  const members = address.slice(Math.max(at + 1, scheme.length), hostsEnd).split(',')
+  // `%25` in front is the same mistake made twice.
+  if (members.some((member) => !isSocketPath(member) && /%(25)*(3a|40)/i.test(member))) {
+    return refuse(
+      'write the : after the account and the @ after the password as they are, not as %3A and %40',
+    )
+  }
+  const unreadable =
+    'is not an address the MongoDB driver can read: check each host and port, the database name and each option, and percent-encode the account and the password'
+  let reachable: boolean
+  try {
+    const { hosts, srvHost } = new mongo.MongoClient(address).options
+    reachable = srvHost === undefined ? hosts.every(isReachable) : isName(srvHost)
+  } catch {
+    // The driver's own words are not passed on: they quote the address.
+    return refuse(unreadable)
+  }
+  return reachable ? address : refuse(unreadable)
 }
 
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
-// WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
-// and `redis://` included — and rejects strings that are not URLs at all.
+// WHATWG URL parser, so it accepts any scheme — `redis://` included — and
+// rejects strings that are not URLs at all.
 const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   // As for `REDIS_URL` below: the message never repeats the value.
-  MONGO_URI: z.url().refine(hasOneAtAtMost, 'write every @ but the one before the host as %40'),
+  MONGO_URI: z.string().transform(mongoAddress),
   // The message names the two schemes and never the value: this is the one
   // place a mistyped address is reported, and it may hold a password.
   REDIS_URL: z.url().refine(redisReadsAHost, 'must begin redis:// or rediss://'),
