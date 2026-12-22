@@ -189,13 +189,41 @@ function isMcpEndpoint(text: string): boolean {
   return (url.protocol === 'https:' || url.protocol === 'http:') && url.pathname === '/mcp'
 }
 
+/**
+ * Whether the Redis client reads this address as a host, which is the only
+ * reading this application has a use for.
+ *
+ * `ioredis` reads `redis://` and `rediss://` as a URL and everything else as
+ * `host:port`, with whatever follows the host as the path of a Unix socket.
+ * So `redis:6379/0` looks for a socket at `/0`, and an address under another
+ * scheme hands over the account and the password as part of that path:
+ * `valkey://:<password>@redis:6379/0` is the socket `//:<password>@redis:6379/0`,
+ * which the client then names in every connection error. That wrote the
+ * password to the log on each retry, from the server, the migration and the
+ * account commands alike. Neither spelling ever connected, so refusing both
+ * costs nobody a working deployment, and a bare `host:port` still passes.
+ */
+function redisReadsAHost(address: string): boolean {
+  if (/^rediss?:\/\//i.test(address)) return true
+  // Not a URL at all is `z.url()`'s to say, once.
+  if (!URL.canParse(address)) return true
+  // The client's own next step: a scheme put in front, and the path looked at.
+  // What it cannot parse then, it throws on while connecting, as a bare
+  // `Invalid URL` that names no variable, so that is refused here as well.
+  if (!URL.canParse(`redis://${address}`)) return false
+  const path = new URL(`redis://${address}`).pathname
+  return path === '' || path === '/'
+}
+
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
 // and `redis://` included — and rejects strings that are not URLs at all.
 const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   MONGO_URI: z.url(),
-  REDIS_URL: z.url(),
+  // The message names the two schemes and never the value: this is the one
+  // place a mistyped address is reported, and it may hold a password.
+  REDIS_URL: z.url().refine(redisReadsAHost, 'must begin redis:// or rediss://'),
   // What every key this application writes to Redis begins with. It is the
   // whole of Quillet's namespace, not a prefix in front of one: `q:` is what
   // every deployment has used, and moving it moves the sessions, the rate-limit

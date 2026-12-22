@@ -7,6 +7,19 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `REDIS_URL` under another scheme no longer writes the Redis password to the log.** The
+  Redis client reads only `redis://` and `rediss://` as a URL; under any other scheme, such as
+  `valkey://`, it took everything after the host for the path of a Unix socket, the password
+  with it, and named that path in every connection error, from the server, the migration and
+  the account commands alike. Such an address is now refused at start-up with
+  `REDIS_URL: must begin redis:// or rediss://`, which never repeats the value. So is one with
+  no scheme and a database index, such as `redis:6379/0`, which the client read the same way
+  and which never connected; a bare `host:port` still works. If an installation ever ran with
+  an address under another scheme, treat that Redis password as known to whoever can read its
+  logs, and change it.
+
 ## [1.6.0] - 2026-12-21
 
 An install with registration closed can make and recover accounts: the image carries two

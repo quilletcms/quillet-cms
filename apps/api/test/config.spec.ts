@@ -1,4 +1,6 @@
 import { resolve } from 'node:path'
+// The client's own reading of an address, which is what `REDIS_URL` is held to.
+import { parseURL as parseRedisUrl } from 'ioredis/built/utils'
 import { parseConfig } from '../src/config/config.schema'
 import { apiDirectory } from '../src/openapi/workspace'
 
@@ -54,6 +56,92 @@ describe('parseConfig', () => {
 
   it('rejects a mongo uri that is not a uri at all', () => {
     expect(() => parseConfig({ ...valid, MONGO_URI: 'not a uri' })).toThrow(/MONGO_URI/)
+  })
+
+  /**
+   * The Redis client reads only `redis://` and `rediss://` as a URL. Under any
+   * other scheme it takes what follows the host for the path of a Unix socket
+   * — the account and the password with it — and names that path in every
+   * connection error, so `valkey://:<password>@redis:6379/0` wrote the
+   * password to the log on each retry. Such an address is refused here, where
+   * the message names the variable and never its value.
+   */
+  describe('REDIS_URL', () => {
+    const refusal = (url: string): string => {
+      try {
+        parse({ REDIS_URL: url })
+      } catch (error) {
+        return (error as Error).message
+      }
+      return 'accepted'
+    }
+
+    it.each([
+      'valkey://:hunter2hunter2@redis:6379/0',
+      'http://:hunter2hunter2@redis:6379/0',
+      'redis+tls://:hunter2hunter2@redis:6379/0',
+    ])('refuses %s without repeating it', (url) => {
+      const message = refusal(url)
+      expect(message).toBe('Invalid configuration:\nREDIS_URL: must begin redis:// or rediss://')
+      expect(message).not.toContain('hunter2')
+    })
+
+    // No password is printed for these, and they never connected either: the
+    // client went looking for a socket at `/0`.
+    it.each(['redis:6379/0', 'cache:hunter2hunter2@redis:6379/0'])(
+      'refuses %s, whose database index the client reads as a socket path',
+      (url) => {
+        const message = refusal(url)
+        expect(message).toBe('Invalid configuration:\nREDIS_URL: must begin redis:// or rediss://')
+        expect(message).not.toContain('hunter2')
+      },
+    )
+
+    // The client throws on this one while connecting: a bare `Invalid URL`
+    // and a stack, with nothing to say which variable it was.
+    it('refuses an address the client cannot parse, without repeating it', () => {
+      const message = refusal('cache:hunter2hunter2@redis:notaport')
+      expect(message).toBe('Invalid configuration:\nREDIS_URL: must begin redis:// or rediss://')
+    })
+
+    it('says once that a value is not a URL at all, and does not repeat it', () => {
+      expect(refusal(':hunter2hunter2@redis:6379/0')).toBe(
+        'Invalid configuration:\nREDIS_URL: Invalid URL',
+      )
+      expect(refusal('redis://cache:hunter2hunter2@redis:notaport')).toBe(
+        'Invalid configuration:\nREDIS_URL: Invalid URL',
+      )
+    })
+
+    // What connected before still does: a bare host and port, with or without
+    // an account, is read by the client as exactly that.
+    it.each([
+      'redis://localhost:6379',
+      'redis://:hunter2hunter2@redis:6379/0',
+      'rediss://cache:hunter2hunter2@redis.example.net:6380/1',
+      'REDIS://redis:6379/2',
+      'redis.internal:6379',
+      'cache:hunter2hunter2@redis.internal:6379',
+    ])('accepts %s as it is', (url) => {
+      expect(parse({ REDIS_URL: url }).redisUrl).toBe(url)
+    })
+
+    // The rule above is the client's own, read from the client: whatever this
+    // configuration accepts, `ioredis` reads as a host and never as a socket.
+    it('accepts nothing the client would read as a socket path', () => {
+      for (const url of [
+        'redis://:hunter2hunter2@redis:6379/0',
+        'rediss://cache:hunter2hunter2@redis.example.net:6380/1',
+        'REDIS://redis:6379/2',
+        'redis.internal:6379',
+        'cache:hunter2hunter2@redis.internal:6379',
+      ]) {
+        expect(parseRedisUrl(parse({ REDIS_URL: url }).redisUrl)).not.toHaveProperty('path')
+      }
+      for (const url of ['valkey://:hunter2hunter2@redis:6379/0', 'redis:6379/0']) {
+        expect(parseRedisUrl(url)).toHaveProperty('path')
+      }
+    })
   })
 
   it('trusts no proxy and ships the default auth rate limit unless told otherwise', () => {
