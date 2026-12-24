@@ -3,8 +3,8 @@
  *
  * Fixed rather than jittered because the fan-out is small and the schedule is
  * something an owner can read in the sheet; constants rather than
- * configuration because nothing in the README should invite a deployment to
- * retry for a week.
+ * configuration because nothing in the documentation should invite a
+ * deployment to retry for a week.
  */
 export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000] as const
 

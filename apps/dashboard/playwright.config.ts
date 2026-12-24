@@ -69,7 +69,7 @@ export default defineConfig({
         : readApiEnv(),
       url: `${API_ORIGIN}/readyz`,
       // A dev server somebody already has open is the one they are watching the
-      // logs of. Reused rather than fought with — see the README's warning
+      // logs of. Reused rather than fought with — see CONTRIBUTING.md's warning
       // about which environment that server was started with. Not on CI, where
       // a listening port is a leaked process from an earlier job and reusing it
       // would run the suite against a server nobody configured.
