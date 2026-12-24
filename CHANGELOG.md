@@ -7,6 +7,13 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Changed
+
+- **The README is a short overview that points at the documentation site**,
+  [quillet.kozakov.dev](https://quillet.kozakov.dev). Docker Hub shows the same text as the
+  image's overview. The walkthroughs and the reference it used to hold are the guides on that
+  site, and what it said about working on this repository is in `CONTRIBUTING.md`.
+
 ## [1.6.3] - 2026-12-23
 
 A Mongo address that names every member of a replica set with its port is accepted; it was

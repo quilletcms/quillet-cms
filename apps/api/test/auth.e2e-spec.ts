@@ -173,8 +173,8 @@ describe('auth', () => {
       .send({ email: 'igor@example.com', password: 'correct horse battery' })
       .expect(200)
     // `s:` is what a signed cookie's value starts with, percent-encoded on the
-    // wire. `SESSION_SECRET` is what signs it, which is what the README has
-    // always claimed it was for.
+    // wire. `SESSION_SECRET` is what signs it, which is what the documentation
+    // has always claimed it was for.
     expect((res.headers['set-cookie'] as unknown as string[])[0]).toMatch(/^quillet_session=s%3A/)
   })
 

@@ -11,7 +11,7 @@ self-contained evaluation install and are off unless you turn them on.
 ## Install
 
 Build and push the image first (`docker build --platform linux/amd64 …` from
-the repository root; see the repository README).
+the repository root; see the repository's `CONTRIBUTING.md`).
 
 Create the Secret. Its four keys are the ones the application refuses to start
 without, and keeping them out of `values.yaml` keeps them out of your history:

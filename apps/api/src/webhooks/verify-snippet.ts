@@ -2,9 +2,10 @@
  * The consumer's half of §4.3, as one string.
  *
  * Served on every `WebhookView` (so the dashboard shows the text the server
- * tested), quoted verbatim in the README, and run — transpiled, not
- * reimplemented — by `signature.spec.ts` against what `signing.ts` produces.
- * Three places, one text: change it here and nowhere else.
+ * tested), and run — transpiled, not reimplemented — by `signature.spec.ts`
+ * against what `signing.ts` produces. One text: change it here and nowhere
+ * else. The webhooks guide on the documentation site quotes it too, and is
+ * updated by hand.
  */
 export const VERIFY_SNIPPET = `import { createHmac, timingSafeEqual } from 'node:crypto'
 

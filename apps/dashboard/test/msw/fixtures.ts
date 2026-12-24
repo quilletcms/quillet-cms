@@ -190,8 +190,9 @@ export function resetWebhookCounters(): void {
  *
  * Changing the snippet means changing all three, and the browser suite is what
  * notices if they drift: it verifies a live delivery with the third while
- * asserting the dashboard shows the first. (`README.md` §12 and the design
- * spec §4.3 quote it as well; those two are prose and nothing executes them.)
+ * asserting the dashboard shows the first. (The design spec §4.3 and the
+ * documentation site's webhooks guide quote it as well; those two are prose and
+ * nothing executes them.)
  */
 export const verifySnippet = `import { createHmac, timingSafeEqual } from 'node:crypto'
 

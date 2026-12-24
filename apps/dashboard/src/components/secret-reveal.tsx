@@ -36,9 +36,8 @@ interface SecretRevealProps {
    * on the webhook's own view (spec §4.3, §10.3), never a copy kept here.
    *
    * The arrangement is the point: one string lives in the API, is signed
-   * against by the API's own suite, is quoted in the README by a test that
-   * holds the two together, and is shown here. A second copy in this file
-   * would be a fourth place for it to drift.
+   * against by the API's own suite, and is shown here. A second copy in this
+   * file would be one more place for it to drift.
    *
    * Absent for a key, which has nothing to verify.
    */

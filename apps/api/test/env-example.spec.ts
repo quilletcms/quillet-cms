@@ -106,7 +106,7 @@ describe('.env.example', () => {
  * told about is simply not there, whatever the shell exported. So a variable
  * documented in `.env.example` but missing from `turbo.json` cannot be set at
  * all through `npm run dev` at the root — the API boots, fails validation, and
- * blames the person who followed the README.
+ * blames the person who followed CONTRIBUTING.md.
  *
  * `globalPassThroughEnv` rather than `globalEnv`, because these are inputs to
  * the running process and not to the build: listing them in `globalEnv` would

@@ -89,7 +89,8 @@ autoscaling:
   targetCPUUtilizationPercentage: 70
 
 # Non-secret configuration. Every key becomes one environment variable in the
-# ConfigMap; the names are the ones documented in the repository README.
+# ConfigMap; the names are the ones in the configuration reference,
+# https://quillet.kozakov.dev/docs/install/configuration/.
 config:
   # Required. Where this deployment is reachable, e.g. https://cms.example.com.
   baseUrl: ''

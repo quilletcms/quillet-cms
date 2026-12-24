@@ -226,7 +226,7 @@ describe('the OpenAPI contract', () => {
   })
 
   /**
-   * Byte for byte, which is what the README and `.prettierignore` both claim.
+   * Byte for byte, which is what CONTRIBUTING.md and `.prettierignore` both claim.
    *
    * The text, not the parsed object: two documents that differ only in key
    * order are `toEqual` to each other and produce a diff in the committed

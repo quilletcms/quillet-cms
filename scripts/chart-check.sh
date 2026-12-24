@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lints the chart and renders it in the shapes that matter, asserting the
-# operational contract the app documents in README "Deployment notes".
+# operational contract of the install guides, https://quillet.kozakov.dev/docs/install/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CH=charts/quillet

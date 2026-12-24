@@ -105,8 +105,8 @@ const MIME_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/
  * A size written the way `JSON_BODY_LIMIT` is — `25mb`, `512kb`, a byte count.
  *
  * A transform rather than a `z.coerce.number()`, so a deployment writes the
- * limit in the units the README states it in and a typo is named rather than
- * quietly read as some other number.
+ * limit in the units the configuration reference states it in and a typo is
+ * named rather than quietly read as some other number.
  */
 const byteSize = (fallback: string) =>
   z
