@@ -70,8 +70,9 @@ export function typeNameKeyOf(name: string): string {
  * error in the consumer's project rather than anything this API would notice.
  * Cheaper to refuse the name while the author is still looking at the form.
  * (Refused only when the save would create the schema: an environment that
- * saved a `lakes` component before the name was reserved keeps it editable,
- * and the map gives way to it as `Lakes2` — `assertNameNotReserved`.)
+ * saved a `lakes` or a `plural` component before the name was reserved keeps
+ * it editable, and the map or the plural type gives way to it as `Lakes2` or
+ * `Plural2` — `assertNameNotReserved`.)
  *
  * Reserved whether or not an environment has made the generator emit the
  * declaration: the file is regenerated on every pull, so a name that is legal

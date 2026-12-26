@@ -22,7 +22,10 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   rule when the schema is saved. A schema without the widget behaves as before.
 - **A `plural` field.** `x-quillet.widget: "plural"` on an object field holds one text per CLDR
   plural form of the row's locale — `one` and `other` in `en-US`; `one`, `few`, `many` and
-  `other` in `uk-UA` — and takes `x-quillet.placeholders` as a template does. The widget defines
+  `other` in `uk-UA` — and takes `x-quillet.placeholders` as a template does. The forms of a
+  locale come from the CLDR data of the Node runtime the server runs on (French, Spanish, Italian
+  and Portuguese, for example, take `one`, `many` and `other`), so a runtime upgrade that brings
+  newer CLDR data can change which forms a locale takes. The widget defines
   the forms, so the field writes no `properties`, `required` or `additionalProperties` and takes
   no `default`. A row is checked as written, in its own locale: other keys are refused at the
   field with `Give exactly these forms for uk-UA: one, few, many, other.`, and a form that is

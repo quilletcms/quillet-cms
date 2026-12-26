@@ -357,6 +357,14 @@ describe('wholePathsOf', () => {
     )
     expect([...wholePathsOf(paths)]).toEqual(['items', 'cart.seats'])
   })
+
+  it('names no root, which is a component rather than a field', async () => {
+    const paths = await propertyPathsOf(
+      { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      resolve,
+    )
+    expect([...wholePathsOf(paths)]).toEqual([])
+  })
 })
 
 describe('sharedPathsOf', () => {

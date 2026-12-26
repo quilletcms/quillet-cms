@@ -676,6 +676,36 @@ export const page: Page = { title: 't', sections: [{ headline: 'h' }] }
     expect(plain).not.toContain('Plural')
   })
 
+  // The name was legal through 1.6.3, so an environment may still hold one.
+  it('names the plural type Plural2 beside a component of its own called plural', async () => {
+    const cart = {
+      type: 'object',
+      properties: { items: { type: 'object', 'x-quillet': { widget: 'plural' } } },
+      required: ['items'],
+    }
+    const output = await generateTypes(
+      [
+        { name: 'plural', content: CTA },
+        { name: 'cart', content: cart },
+      ],
+      ORIGIN,
+    )
+
+    const declared = [...output.matchAll(/^export (?:interface|type) (\w+)/gm)].map((m) => m[1])
+    expect(new Set(declared).size).toBe(declared.length)
+    expect(output).toContain('export interface Plural {\n  _component?:')
+    expect(output.match(/export type Plural2 =/g)).toHaveLength(1)
+    expect(output).not.toMatch(/export type Plural =/)
+    expect(output).toContain('items: Plural2')
+    expect(output).toContain('export interface Schemas {\n  cart: Cart\n  plural: Plural\n}')
+    expect(await complaintsAbout(output)).toEqual([])
+
+    const alone = await generateTypes([{ name: 'plural', content: CTA }], ORIGIN)
+    expect(alone).toContain('export interface Plural {\n  _component?:')
+    expect(alone).not.toContain('Plural2')
+    expect(await complaintsAbout(alone)).toEqual([])
+  })
+
   it('types a block list as a union and not as one tuple per allowed length', async () => {
     const output = await generateTypes(COMPONENTS, ORIGIN)
 

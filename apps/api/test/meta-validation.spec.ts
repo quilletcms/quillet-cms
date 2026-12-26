@@ -18,6 +18,7 @@ import {
   PLACEHOLDER_NAME_INVALID,
   PLACEHOLDERS_NEED_WIDGET,
   PLURAL_DEFINES_ITS_SHAPE,
+  PLURAL_IS_FIELD,
   placeholdersAtMost,
   PREVIEW_IS_ROOT,
   metaValidator,
@@ -707,6 +708,25 @@ describe('the component settings', () => {
         'x-quillet': { order: ['headline'], translatable: false },
       }),
     ).toEqual({ 'content.x-quillet': TRANSLATABLE_IS_FIELD })
+  })
+
+  it('keeps a plural on a field, not on the component', () => {
+    // A component's root is never merged as one value, so a plural there would
+    // be checked by nothing and fall back form by form.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        'x-quillet': { widget: 'plural', placeholders: ['count'] },
+      }),
+    ).toEqual({ 'content.x-quillet': PLURAL_IS_FIELD })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+        },
+      }),
+    ).toBeNull()
   })
 
   it('takes only `true` for singleton', () => {

@@ -251,12 +251,17 @@ export function sharedPathsOf(paths: readonly SchemaPath[]): string[] {
  * Every plural field: a translation holds its own forms or inherits the
  * default locale's, never a mix (`deepMergeWithFallbacks`). Wildcards and
  * branch conditions are dropped for the reason `sharedPathsOf` drops them — an
- * array merges whole, so a plural inside one falls back whole already.
+ * array merges whole, so a plural inside one falls back whole already. The
+ * root (`''`) is not a field, and the schema gate refuses a plural there
+ * (`PLURAL_IS_FIELD`); it is left out here too, so the set only ever names
+ * fields.
  */
 export function wholePathsOf(paths: readonly SchemaPath[]): ReadonlySet<string> {
   return new Set(
     paths
-      .filter((entry) => entry.widget === 'plural' && !entry.path.includes(WILDCARD))
+      .filter(
+        (entry) => entry.widget === 'plural' && entry.path !== '' && !entry.path.includes(WILDCARD),
+      )
       .map((entry) => entry.path),
   )
 }

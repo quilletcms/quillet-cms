@@ -240,6 +240,16 @@ export const PLACEHOLDERS_NEED_WIDGET = 'Only a template or a plural field decla
 export const PLURAL_DEFINES_ITS_SHAPE = 'A plural field defines its own forms: remove properties.'
 
 /**
+ * What a `plural` on a component's root is told.
+ *
+ * The root is the component, not a field of it: the merge takes a translation's
+ * body key by key and the forms check walks the fields, so a root plural would
+ * be checked by nothing and fall back form by form — the mix the widget exists
+ * to rule out. Worded like `TRANSLATABLE_IS_FIELD`, the same kind of fact.
+ */
+export const PLURAL_IS_FIELD = 'Only a field can be a plural.'
+
+/**
  * The keywords a plural leaves to the widget.
  *
  * Every keyword that says which keys an object has: `properties` and
@@ -1162,6 +1172,9 @@ function checkXQuillet(
   // component marked where §5 reads nothing.
   if (keyword.translatable !== undefined && isRoot) {
     at(fields, path, TRANSLATABLE_IS_FIELD)
+  }
+  if (keyword.widget === 'plural' && isRoot) {
+    at(fields, path, PLURAL_IS_FIELD)
   }
   if (keyword.singleton !== undefined && !isRoot) {
     at(fields, [...path, 'singleton'], SINGLETON_IS_ROOT)

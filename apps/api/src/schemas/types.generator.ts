@@ -85,15 +85,24 @@ const LINK = `export type Link =
   | { label?: string; ref: string; href?: never }`
 
 /**
- * The type every `widget: plural` property is written in terms of.
+ * The name of the type every `widget: plural` property is written in terms of.
+ *
+ * A reserved schema name, but reserved late, like `Lakes`: a `plural`
+ * component saved before the rule keeps its type name, and this declaration
+ * takes the next one free instead (`reservedNames`).
+ */
+const PLURAL = 'Plural'
+
+/**
+ * The type every `widget: plural` property is written in terms of, under the
+ * name `reservedNames` chose for it.
  *
  * One optional field per CLDR plural form and `other` required, because every
  * locale has `other` and which of the rest a body holds depends on the locale
- * it was written in. `plural` is a reserved schema name, so nothing can
- * shadow it.
+ * it was written in.
  */
-const PLURAL =
-  'export type Plural = { zero?: string; one?: string; two?: string; few?: string; many?: string; other: string }'
+const pluralType = (name: string): string =>
+  `export type ${name} = { zero?: string; one?: string; two?: string; few?: string; many?: string; other: string }`
 
 /**
  * The two names a media property is written in terms of (file storage §8.4).
@@ -144,7 +153,7 @@ const ASSET = `export type Asset =
  */
 const DECLARED_BY_WIDGET: Record<string, string | undefined> = {
   link: 'Link',
-  plural: 'Plural',
+  plural: PLURAL,
   image: 'Asset',
   video: 'Asset',
   file: 'Asset',
@@ -217,16 +226,16 @@ export async function generateTypes(
   // of noise in every consumer's repository, and the empty environment's answer
   // is asserted byte for byte.
   const declared = declarationsIn(sorted)
-  const { taken, lakes: lakesName } = reservedNames(sorted)
+  const reserved = reservedNames(sorted)
   const sections = [
     header(origin),
     REF,
     ...(declared.has('Link') ? [LINK] : []),
-    ...(declared.has('Plural') ? [PLURAL] : []),
+    ...(declared.has(PLURAL) ? [pluralType(reserved.plural)] : []),
     ...(declared.has('Asset') ? [RESOLVED_ASSET, ASSET] : []),
-    await interfaces(sorted, names, taken),
+    await interfaces(sorted, names, reserved),
     rootInterface(sorted),
-    lakesInterface(lakesName, lakes, names),
+    lakesInterface(reserved.lakes, lakes, names),
   ]
   return `${sections.filter((section) => section !== '').join('\n\n')}\n`
 }
@@ -283,13 +292,13 @@ function header({ project, env }: TypesOrigin): string {
 async function interfaces(
   schemas: SchemaBody[],
   names: ReadonlySet<string>,
-  taken: Set<string>,
+  reserved: ReservedNames,
 ): Promise<string> {
   if (schemas.length === 0) return ''
 
   let generated: string
   try {
-    generated = await compile(wrap(schemas, names, taken) as CompilerSchema, ROOT, OPTIONS)
+    generated = await compile(wrap(schemas, names, reserved) as CompilerSchema, ROOT, OPTIONS)
   } catch (err) {
     throw await blame(schemas, names, err)
   }
@@ -306,9 +315,20 @@ async function interfaces(
  */
 const ROOT_DECLARATION = new RegExp(`^export interface ${ROOT} \\{(?:\\}|[\\s\\S]*?^\\})\\n`, 'm')
 
+/** `reservedNames`' answer. */
+interface ReservedNames {
+  /** Every identifier claimed so far; each nested definition's name is added to it. */
+  taken: Set<string>
+  /** What the lakes map is called: `Lakes`, or `Lakes2` beside a `lakes` component. */
+  lakes: string
+  /** What the plural type is called: `Plural`, or `Plural2` beside a `plural` component. */
+  plural: string
+}
+
 /**
  * Every name the file declares outside the tool's output, claimed before a
- * single schema is prepared, and the name the lakes map takes among them.
+ * single schema is prepared, and the names the lakes map and the plural type
+ * take among them.
  *
  * Claimed first because the tool names a declaration after the first thing
  * that asks for the name and numbers everything after it, so a name reserved
@@ -317,21 +337,23 @@ const ROOT_DECLARATION = new RegExp(`^export interface ${ROOT} \\{(?:\\}|[\\s\\S
  * claimed `Link` from a set with no link field would be a name the next saved
  * schema collides with.
  *
- * The lakes map is named in the same set as everything else, so a nested
- * definition titled after it — `lakes`' own `$defs` entry `2` — is numbered
- * past it rather than declared a second time under the same name.
+ * The lakes map and the plural type are named in the same set as everything
+ * else, after the schemas: both names were reserved after an environment could
+ * already hold a component called `lakes` or `plural`, and that component keeps
+ * the type name it always had. A nested definition titled after either — `lakes`'
+ * own `$defs` entry `2` — is numbered past it rather than declared a second
+ * time under the same name.
  */
-function reservedNames(schemas: readonly SchemaBody[]): { taken: Set<string>; lakes: string } {
+function reservedNames(schemas: readonly SchemaBody[]): ReservedNames {
   const taken = new Set<string>([
     ROOT,
     'Ref',
     'Link',
-    'Plural',
     'Asset',
     'ResolvedAsset',
     ...schemas.map((schema) => typeNameOf(schema.name)),
   ])
-  return { taken, lakes: unique(LAKES, taken) }
+  return { taken, lakes: unique(LAKES, taken), plural: unique(PLURAL, taken) }
 }
 
 /**
@@ -339,18 +361,18 @@ function reservedNames(schemas: readonly SchemaBody[]): { taken: Set<string>; la
  * that references each of them so none is unreachable.
  *
  * `required` lists every name so the map's properties are not optional — a
- * schema that exists is not a maybe. `taken` is `reservedNames`' set, and
- * every nested definition's name is added to it.
+ * schema that exists is not a maybe. `reserved` is `reservedNames`' answer,
+ * and every nested definition's name is added to its `taken`.
  */
 function wrap(
   schemas: SchemaBody[],
   names: ReadonlySet<string>,
-  taken: Set<string> = reservedNames(schemas).taken,
+  reserved: ReservedNames = reservedNames(schemas),
 ): Record<string, unknown> {
   const $defs: Record<string, unknown> = {}
   const properties: Record<string, unknown> = {}
   for (const { name, content } of schemas) {
-    $defs[name] = prepare(name, content, names, taken)
+    $defs[name] = prepare(name, content, names, reserved)
     properties[name] = { $ref: pointerTo(name) }
   }
   return {
@@ -397,7 +419,7 @@ function prepare(
   name: string,
   content: Record<string, unknown>,
   names: ReadonlySet<string>,
-  taken: Set<string>,
+  { taken, plural }: ReservedNames,
 ): Record<string, unknown> {
   // The same `_component` the validator compiles with (§4.2), from the same
   // function: the compiled copy's `const` is what makes the `oneOf` decidable
@@ -406,7 +428,7 @@ function prepare(
   const copy = structuredClone(withComponent(content, name)) as Record<string, unknown>
   const owner = typeNameOf(name)
   forEachSchemaNode(copy, (node, path) => {
-    rewrite(node, name, names)
+    rewrite(node, name, names, plural)
     forget(node)
     if (path.length > 0) retitle(node, path, owner, taken)
   })
@@ -492,7 +514,12 @@ function unique(base: string, taken: Set<string>): string {
 }
 
 /** The rewrites, applied to one node in schema position. */
-function rewrite(node: Record<string, unknown>, self: string, names: ReadonlySet<string>): void {
+function rewrite(
+  node: Record<string, unknown>,
+  self: string,
+  names: ReadonlySet<string>,
+  plural: string,
+): void {
   const target = referenceNameOf(node)
   if (target !== null) {
     // The property *is* the reference: whatever else the author wrote about the
@@ -510,7 +537,7 @@ function rewrite(node: Record<string, unknown>, self: string, names: ReadonlySet
     // an `accept` or a `maxBytes` is a rule about an upload rather than a field
     // of anything.
     for (const keyword of Object.keys(node)) delete node[keyword]
-    node.tsType = declaration
+    node.tsType = declaration === PLURAL ? plural : declaration
     return
   }
 
