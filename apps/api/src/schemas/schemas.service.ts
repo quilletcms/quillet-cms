@@ -523,7 +523,10 @@ export class SchemasService {
     options: SchemaReadOptions = {},
   ): Promise<FieldErrors> {
     const { paths } = await this.describe(scopeOf(ctx), name, mode, options)
-    return validateTemplates(input.merged, paths)
+    // One map for every widget rule, so `MAX_FIELDS` bounds them together.
+    const fields: FieldErrors = {}
+    validateTemplates(input.merged, paths, fields)
+    return fields
   }
 
   /**

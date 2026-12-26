@@ -1,6 +1,6 @@
 import type { KeywordDefinition } from 'ajv'
 import { z } from 'zod'
-import { PLACEHOLDER_NAME } from './placeholders'
+import { MAX_PLACEHOLDER_NAME_LENGTH, PLACEHOLDER_NAME } from './placeholders'
 
 /**
  * How many fields one object's `order` may name.
@@ -269,7 +269,10 @@ export const xQuilletSchema = z
     // reported under the entry that repeats it.
     placeholders: z
       .array(
-        z.string(PLACEHOLDER_NAME_INVALID).regex(PLACEHOLDER_NAME, PLACEHOLDER_NAME_INVALID),
+        z
+          .string(PLACEHOLDER_NAME_INVALID)
+          .max(MAX_PLACEHOLDER_NAME_LENGTH, PLACEHOLDER_NAME_INVALID)
+          .regex(PLACEHOLDER_NAME, PLACEHOLDER_NAME_INVALID),
         'List the placeholders by name.',
       )
       .max(MAX_PLACEHOLDERS, placeholdersAtMost(MAX_PLACEHOLDERS))
@@ -330,7 +333,11 @@ export const xQuilletKeyword: KeywordDefinition = {
         type: 'array',
         maxItems: MAX_PLACEHOLDERS,
         uniqueItems: true,
-        items: { type: 'string', pattern: PLACEHOLDER_NAME.source },
+        items: {
+          type: 'string',
+          maxLength: MAX_PLACEHOLDER_NAME_LENGTH,
+          pattern: PLACEHOLDER_NAME.source,
+        },
       },
     },
     additionalProperties: false,

@@ -12,6 +12,15 @@
 export const PLACEHOLDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/
 
 /**
+ * The longest placeholder name a schema may declare.
+ *
+ * `user.address.city` is seventeen; a name past sixty-four is not a name a
+ * translator can carry across, and every refusal repeats the declared list, so
+ * an unbounded name would make each one of those answers as large as it is.
+ */
+export const MAX_PLACEHOLDER_NAME_LENGTH = 64
+
+/**
  * One placeholder or one escape, anywhere in a text.
  *
  * The escape is an alternative of the same expression rather than a check
@@ -39,17 +48,28 @@ export const placeholdersDiffer = (declared: readonly string[]): string =>
   `Use exactly these placeholders: ${declared.map((name) => `{{ ${name} }}`).join(', ')}.`
 
 /**
- * Why a text does not hold exactly the declared placeholders, or `null`.
+ * Whether a text holds exactly the `wanted` placeholders.
  *
- * Exactly as a set: each declared name at least once, in any order and any
- * number of times, and nothing else. One sentence for a name missing and a
- * name too many, naming the whole declared list in its declared order —
- * whichever way the text is wrong, that list is what it has to match.
+ * Exactly as a set: each wanted name at least once, in any order and any
+ * number of times, and nothing else.
  */
-export function placeholderProblem(text: string, declared: readonly string[]): string | null {
+export function holdsExactly(text: string, wanted: ReadonlySet<string>): boolean {
   const found = placeholdersIn(text)
-  const wanted = new Set(declared)
-  const same = found.length === wanted.size && found.every((name) => wanted.has(name))
-  if (same) return null
-  return declared.length === 0 ? NO_PLACEHOLDERS : placeholdersDiffer(declared)
+  return found.length === wanted.size && found.every((name) => wanted.has(name))
+}
+
+/**
+ * What a text that does not hold exactly the declared placeholders is told.
+ *
+ * One sentence for a name missing and a name too many, naming the whole
+ * declared list in its declared order — whichever way the text is wrong, that
+ * list is what it has to match. It depends on the declaration alone, so a
+ * caller checking many values against one declaration builds it once.
+ */
+export const placeholderSentence = (declared: readonly string[]): string =>
+  declared.length === 0 ? NO_PLACEHOLDERS : placeholdersDiffer(declared)
+
+/** Why a text does not hold exactly the declared placeholders, or `null`. */
+export function placeholderProblem(text: string, declared: readonly string[]): string | null {
+  return holdsExactly(text, new Set(declared)) ? null : placeholderSentence(declared)
 }

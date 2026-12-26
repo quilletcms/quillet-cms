@@ -344,6 +344,21 @@ describe('the component settings', () => {
     ).toEqual({ 'content.properties.greeting.x-quillet.placeholders': placeholdersAtMost(20) })
   })
 
+  it('keeps a placeholder name to 64 characters', () => {
+    const withName = (name: string) =>
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: [name] } },
+        },
+      })
+
+    expect(withName('a'.repeat(64))).toBeNull()
+    expect(withName('a'.repeat(65))).toEqual({
+      'content.properties.greeting.x-quillet.placeholders.0': PLACEHOLDER_NAME_INVALID,
+    })
+  })
+
   it('keeps `accept` and `maxBytes` on a field that holds a file', () => {
     for (const widget of ['image', 'video', 'file'] as const) {
       expect(

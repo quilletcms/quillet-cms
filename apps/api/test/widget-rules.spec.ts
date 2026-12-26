@@ -1,4 +1,5 @@
 import type { SchemaPath } from '../src/schemas/schema-paths'
+import { MAX_FIELDS } from '../src/schemas/validate'
 import { validateTemplates } from '../src/schemas/widget-rules'
 
 const PATHS: SchemaPath[] = [
@@ -47,5 +48,15 @@ describe('validateTemplates', () => {
   it('leaves a value that is not text to the schema', () => {
     expect(validateTemplates({ greeting: 7 }, PATHS)).toEqual({})
     expect(validateTemplates(null, PATHS)).toEqual({})
+  })
+
+  it('names at most the answer cap of fields, however many values fail', () => {
+    const items = Array.from({ length: MAX_FIELDS * 4 }, () => ({ note: 'Hi {{ name }}' }))
+    const fields = validateTemplates({ items }, PATHS)
+
+    expect(Object.keys(fields)).toHaveLength(MAX_FIELDS)
+    expect(Object.keys(fields)).toEqual(
+      Array.from({ length: MAX_FIELDS }, (_, index) => `content.items.${index}.note`),
+    )
   })
 })

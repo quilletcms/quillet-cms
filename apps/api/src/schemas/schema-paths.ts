@@ -353,28 +353,38 @@ export type ValueAt = {
 export function valuesAt(
   content: unknown,
   patterns: readonly PatternLike[],
-  { nested = false, unnamed = 'skip' }: { nested?: boolean; unnamed?: WhenUnnamed } = {},
+  options: { nested?: boolean; unnamed?: WhenUnnamed } = {},
 ): ValueAt[] {
-  if (patterns.length === 0) return []
+  return [...eachValueAt(content, patterns, options)]
+}
+
+/**
+ * `valuesAt` one value at a time, in the same order, for a reader that may
+ * stop early: leaving the loop leaves the rest of the body unwalked, which is
+ * what lets a capped answer cost no more than its cap.
+ */
+export function* eachValueAt(
+  content: unknown,
+  patterns: readonly PatternLike[],
+  { nested = false, unnamed = 'skip' }: { nested?: boolean; unnamed?: WhenUnnamed } = {},
+): Generator<ValueAt, void, undefined> {
+  if (patterns.length === 0) return
   const wanted = patterns.map(qualified)
-  const found: ValueAt[] = []
-  const walk = (node: unknown, path: string[]): void => {
-    const dotted = path.join('.')
+  function* walk(node: unknown, path: string[]): Generator<ValueAt, void, undefined> {
     if (path.length > 0 && wanted.some((pattern) => matchesIn(pattern, path, content, unnamed))) {
-      found.push({ path: dotted, segments: path, value: node })
+      yield { path: path.join('.'), segments: path, value: node }
       if (!nested) return
     }
     if (Array.isArray(node)) {
-      node.forEach((item, index) => walk(item, [...path, String(index)]))
+      for (const [index, item] of node.entries()) yield* walk(item, [...path, String(index)])
       return
     }
     if (node === null || typeof node !== 'object') return
     for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
-      walk(value, [...path, name])
+      yield* walk(value, [...path, name])
     }
   }
-  walk(content, [])
-  return found
+  yield* walk(content, [])
 }
 
 /**
