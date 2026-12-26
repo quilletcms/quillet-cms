@@ -2,6 +2,7 @@ import type Ajv2020 from 'ajv/dist/2020'
 import type { FieldErrors } from '../common/errors/field-error'
 import { createAjv } from './ajv'
 import { COMPONENT_KEY } from './composition'
+import { placeholderProblem } from './placeholders'
 import { SCHEMA_NAME_PATTERN } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import {
@@ -223,10 +224,28 @@ export const TEMPLATE_NEEDS_STRING = 'A template field is text: set type to stri
 /**
  * What `placeholders` without a widget that reads them is told.
  *
- * Worded for both widgets that will read the key, so the sentence stays true
- * when the second one arrives.
+ * Worded for both widgets that read the key.
  */
 export const PLACEHOLDERS_NEED_WIDGET = 'Only a template or a plural field declares placeholders.'
+
+/**
+ * What a `plural` that describes its own body is told.
+ *
+ * A plural's keys are its locale's plural forms (`one`, `few`, `other`…), and
+ * which forms there are depends on the row's locale, which a schema does not
+ * know — so the forms are the widget's to define, checked per row, and any
+ * `properties`, `required` or `additionalProperties` written beside it would
+ * be a second, locale-blind answer to the same question.
+ */
+export const PLURAL_DEFINES_ITS_SHAPE = 'A plural field defines its own forms: remove properties.'
+
+/**
+ * The keywords a plural leaves to the widget.
+ *
+ * Every keyword that says which keys an object has: `properties` and
+ * `required` name them, and `additionalProperties` says what else may appear.
+ */
+const PLURAL_SHAPE_KEYWORDS = ['properties', 'required', 'additionalProperties'] as const
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
 export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
@@ -981,10 +1000,16 @@ function classEnd(body: string): number {
  * typed.
  *
  * Refused outright on the three kinds whose value is a pointer rather than
- * content — a reference, an asset, a link — and on a block list, whose default
- * would be a list of bodies with no component named. Those are the shapes §3.5
- * offers no default control for, and a `$ref` anywhere below is the same case
- * seen from the other side: the property's schema is not compilable on its own.
+ * content — a reference, an asset, a link — on a plural, whose forms are the
+ * row's locale's and so cannot be written once for every locale, and on a
+ * block list, whose default would be a list of bodies with no component
+ * named. Those are the shapes §3.5 offers no default control for, and a
+ * `$ref` anywhere below is the same case seen from the other side: the
+ * property's schema is not compilable on its own.
+ *
+ * A template's default is held to the template's rule as well as the
+ * schema's: a seed holding other placeholders than the declared ones is text
+ * the next save refuses, with the sentence that save would give.
  */
 function checkDefault(object: Record<string, unknown>, path: string[], fields: FieldErrors): void {
   if (!('default' in object)) return
@@ -1020,6 +1045,10 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
   const { default: value, ...rule } = object
   try {
     if (!ajv.validate(rule, value)) at(fields, [...path, 'default'], BAD_DEFAULT)
+    else if (widget === 'template' && typeof value === 'string') {
+      const problem = placeholderProblem(value, declaredPlaceholders(keyword))
+      if (problem !== null) at(fields, [...path, 'default'], problem)
+    }
   } catch {
     // A property the engine will not build is already reported by the compile
     // step on the schema itself; this is not the place to say it twice.
@@ -1035,6 +1064,16 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
     // `removeSchema` on the object undoes both.
     ajv.removeSchema(rule)
   }
+}
+
+/**
+ * The placeholders an `x-quillet` declares, as the walk reads them: the
+ * strings of its list, or none. A list the keyword's own check refuses is
+ * reported there, so this only has to not throw on one.
+ */
+function declaredPlaceholders(keyword: unknown): string[] {
+  const list = isPropertyMap(keyword) ? keyword.placeholders : undefined
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : []
 }
 
 /**
@@ -1090,12 +1129,18 @@ function checkXQuillet(
     if (keyword.widget === 'template' && type !== 'string') {
       at(fields, path, TEMPLATE_NEEDS_STRING)
     }
+    if (
+      keyword.widget === 'plural' &&
+      PLURAL_SHAPE_KEYWORDS.some((name) => object[name] !== undefined)
+    ) {
+      at(fields, path, PLURAL_DEFINES_ITS_SHAPE)
+    }
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
   }
   if (keyword.placeholders !== undefined) {
-    if (keyword.widget !== 'template') {
+    if (keyword.widget !== 'template' && keyword.widget !== 'plural') {
       at(fields, [...path, 'placeholders'], PLACEHOLDERS_NEED_WIDGET)
     } else {
       checkPlaceholdersOnce(keyword.placeholders, [...path, 'placeholders'], fields)

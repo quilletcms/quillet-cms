@@ -6,6 +6,8 @@ export type Link =
   | { label?: string; href: string; ref?: never }
   | { label?: string; ref: string; href?: never }
 
+export type Plural = { zero?: string; one?: string; two?: string; few?: string; many?: string; other: string }
+
 export interface ResolvedAsset {
   id: string
   url: string
@@ -38,6 +40,7 @@ export interface Hero {
   image?: Asset
   prose?: string
   cta?: Cta
+  count?: Plural
 }
 export interface Page {
   _component?: 'page'

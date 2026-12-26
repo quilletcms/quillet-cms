@@ -4,6 +4,7 @@ import {
   pathsWithWidget,
   propertyPathsOf,
   sharedPathsOf,
+  wholePathsOf,
   type SchemaPath,
 } from '../src/schemas/schema-paths'
 
@@ -123,6 +124,21 @@ describe('propertyPathsOf', () => {
         properties: { greeting: { type: 'string', 'x-quillet': { widget: 'template' } } },
       }),
     ).toEqual([{ path: 'greeting', widget: 'template', placeholders: [], translatable: true }])
+  })
+
+  it('carries the placeholders a plural field declares, as one value with no forms below it', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+          seats: { type: 'object', 'x-quillet': { widget: 'plural' } },
+        },
+      }),
+    ).toEqual([
+      { path: 'items', widget: 'plural', placeholders: ['count'], translatable: true },
+      { path: 'seats', widget: 'plural', placeholders: [], translatable: true },
+    ])
   })
 
   it('picks out the paths of one widget', async () => {
@@ -321,6 +337,25 @@ describe('a block list keeps its branches apart', () => {
     // A block that names nothing: refuse nothing, but sanitise anyway.
     expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'skip')).toBe(false)
     expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'apply')).toBe(true)
+  })
+})
+
+describe('wholePathsOf', () => {
+  it('names every plural outside an array, and none inside one, which merges whole', async () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural' } }
+    const paths = await propertyPathsOf(
+      {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          items: plural,
+          cart: { type: 'object', properties: { seats: plural } },
+          rows: { type: 'array', items: { type: 'object', properties: { count: plural } } },
+        },
+      },
+      resolve,
+    )
+    expect([...wholePathsOf(paths)]).toEqual(['items', 'cart.seats'])
   })
 })
 

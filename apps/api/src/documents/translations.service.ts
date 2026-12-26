@@ -10,7 +10,7 @@ import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import { NO_SUCH_DOCUMENT, parseRequestKey, resolveLocale } from './inputs'
 import { isLakeKey } from './lake-key'
-import { NO_SHARED_PATHS, type SharedPaths } from './merge'
+import { NO_SHARED_PATHS, NO_WHOLE_PATHS, type SharedPaths, type WholePaths } from './merge'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument, type TranslationReview } from './schemas/document.schema'
 import { reviewVerdict } from './translations-review'
@@ -75,17 +75,21 @@ export type Versions = {
 }
 
 /**
- * What each key is measured against: the component in force for it, and the
- * paths that component shares across locales.
+ * What each key is measured against: the component in force for it, the
+ * paths that component shares across locales, and the paths it falls back
+ * whole at.
  *
- * One object because the two are decided together — the shared paths are the
- * schema's — and computing them apart would be two readers of the binding rule.
+ * One object because they are decided together — the shared and whole paths
+ * are the schema's — and computing them apart would be two readers of the
+ * binding rule.
  */
 export type KeySchemas = {
   /** The component in force for the key, or null. This is the queue's "content type". */
   effectiveSchema: Map<string, string | null>
   /** Only for keys with a live default-locale row: there is no merge without one. */
   shared: Map<string, SharedPaths>
+  /** The same keys' plural paths, which fall back whole rather than form by form. */
+  whole: Map<string, WholePaths>
 }
 
 /**
@@ -209,8 +213,8 @@ export class TranslationsService {
   }
 
   /**
-   * The component in force for each key, and the paths it shares across
-   * locales.
+   * The component in force for each key, the paths it shares across locales
+   * and the paths it falls back whole at.
    *
    * One `effectiveSettingsFor` for every key at once, then one descent per
    * *distinct* schema name through a batch cache — so a folder of two hundred
@@ -225,7 +229,8 @@ export class TranslationsService {
   ): Promise<KeySchemas> {
     const effectiveSchema = new Map<string, string | null>()
     const shared = new Map<string, SharedPaths>()
-    if (keys.length === 0) return { effectiveSchema, shared }
+    const whole = new Map<string, WholePaths>()
+    if (keys.length === 0) return { effectiveSchema, shared, whole }
 
     const settings = await this.folders.effectiveSettingsFor(
       ctx.project._id,
@@ -266,15 +271,20 @@ export class TranslationsService {
         .map((key) => effectiveSchema.get(key) ?? null)
         .filter((name): name is string => name !== null),
     )
-    const paths = new Map<string, SharedPaths>()
+    const paths = new Map<string, { shared: SharedPaths; whole: WholePaths }>()
     for (const name of names) {
-      paths.set(name, await this.schemas.sharedPaths(scopeOf(ctx), name, 'current', { cache }))
+      paths.set(name, {
+        shared: await this.schemas.sharedPaths(scopeOf(ctx), name, 'current', { cache }),
+        whole: await this.schemas.wholePaths(scopeOf(ctx), name, 'current', { cache }),
+      })
     }
     for (const key of new Set(keys)) {
       const name = hasLiveBase(bases, key) ? effectiveSchema.get(key) : null
-      shared.set(key, (name ? paths.get(name) : undefined) ?? NO_SHARED_PATHS)
+      const found = name ? paths.get(name) : undefined
+      shared.set(key, found?.shared ?? NO_SHARED_PATHS)
+      whole.set(key, found?.whole ?? NO_WHOLE_PATHS)
     }
-    return { effectiveSchema, shared }
+    return { effectiveSchema, shared, whole }
   }
 
   /**
@@ -354,6 +364,7 @@ export class TranslationsService {
             bases.get(key)?.content,
             versions.contentOf(row.currentVersionId),
             schemas.shared.get(key) ?? NO_SHARED_PATHS,
+            schemas.whole.get(key) ?? NO_WHOLE_PATHS,
           )
           const inherited = fallbacks ?? []
           return {

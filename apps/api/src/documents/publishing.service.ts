@@ -1002,6 +1002,13 @@ export class PublishingService {
         cache,
         alsoPublishing,
       })
+      // A plural falls back as one, so the body measured is the one a reader
+      // of this locale will be served.
+      const whole = await this.schemas.wholePaths(scopeOf(ctx), effectiveSchema, 'published', {
+        session,
+        cache,
+        alsoPublishing,
+      })
       const served: ResolvedBody =
         document.locale === ctx.project.defaultLocale
           ? { body: stored, fallbacks: null }
@@ -1010,6 +1017,7 @@ export class PublishingService {
               batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
               stored,
               shared,
+              whole,
             )
       const body = served.body
 

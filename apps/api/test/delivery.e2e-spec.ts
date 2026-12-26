@@ -1101,6 +1101,75 @@ describe('the delivery api', () => {
       expect([...byKey.keys()]).not.toContain('_schemas/hero')
     })
   })
+
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+    const ENGLISH = { one: '{{ count }} item', other: '{{ count }} items' }
+    const UKRAINIAN = {
+      one: '{{ count }} товар',
+      few: '{{ count }} товари',
+      many: '{{ count }} товарів',
+      other: '{{ count }} товару',
+    }
+
+    /** A project of its own, so its locales can be the two a plural differs in. */
+    async function shop(locales: string[]): Promise<{ api: DocumentsClient; d: DeliveryClient }> {
+      const { cookie } = await registerAndLogin(app)
+      const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const api = docs(app, cookie, project.slug, 'prod')
+      await api.put('_schemas/cart', locales[0], { type: 'json', content: CART }).expect(200)
+      await api.publish([{ key: '_schemas/cart', locale: locales[0] }]).expect(200)
+      return { api, d: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)) }
+    }
+
+    async function publish(
+      api: DocumentsClient,
+      locale: string,
+      content: unknown,
+      schema?: string,
+    ): Promise<void> {
+      await api
+        .put('shop/cart', locale, { type: 'json', content, ...(schema ? { schema } : {}) })
+        .expect(200)
+      await api.publish([{ key: 'shop/cart', locale }]).expect(200)
+    }
+
+    it('serves a translation that leaves it out the default locale’s plural, named once', async () => {
+      const { api, d } = await shop(['en-US', 'uk-UA'])
+      await publish(api, 'en-US', { title: 'Cart', items: ENGLISH }, 'cart')
+      await publish(api, 'uk-UA', {})
+
+      const res = await d.content('shop/cart', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.content.items).toEqual(ENGLISH)
+      expect(res.body._meta.fallbacks).toContain('items')
+      expect(res.body._meta.fallbacks).not.toContain('items.one')
+      expect(res.body._meta.fallbacks).not.toContain('items.other')
+    })
+
+    it('serves a translation that holds it its own forms and none of the default’s', async () => {
+      // The default locale has more forms than the translation: merged form by
+      // form, an English reader would get Ukrainian `few` and `many`.
+      const { api, d } = await shop(['uk-UA', 'en-US'])
+      await publish(api, 'uk-UA', { title: 'Кошик', items: UKRAINIAN }, 'cart')
+      await publish(api, 'en-US', { items: ENGLISH })
+
+      const res = await d.content('shop/cart', { locale: 'en-US' }).expect(200)
+      expect(res.body.content).toEqual({ title: 'Кошик', items: ENGLISH })
+      expect(res.body._meta.fallbacks).toEqual(['title'])
+    })
+  })
 })
 
 describe('the delivery rate limit', () => {

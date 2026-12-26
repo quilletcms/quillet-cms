@@ -17,6 +17,7 @@ import {
   PATTERN_WILL_NOT_COMPILE,
   PLACEHOLDER_NAME_INVALID,
   PLACEHOLDERS_NEED_WIDGET,
+  PLURAL_DEFINES_ITS_SHAPE,
   placeholdersAtMost,
   PREVIEW_IS_ROOT,
   metaValidator,
@@ -342,6 +343,72 @@ describe('the component settings', () => {
         },
       }),
     ).toEqual({ 'content.properties.greeting.x-quillet.placeholders': placeholdersAtMost(20) })
+  })
+
+  it('lets a plural define its own forms, on an object, with placeholders of its own', () => {
+    const withItems = (items: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { items } })
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+
+    expect(withItems(plural)).toBeNull()
+    expect(withItems({ type: 'object', 'x-quillet': { widget: 'plural' } })).toBeNull()
+    expect(withItems({ ...plural, properties: { one: { type: 'string' } } })).toEqual({
+      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+    })
+    expect(withItems({ ...plural, required: ['other'] })).toEqual({
+      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+    })
+    expect(withItems({ ...plural, additionalProperties: false })).toEqual({
+      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+    })
+    expect(withItems({ type: 'string', 'x-quillet': { widget: 'plural' } })).toEqual({
+      'content.properties.items.x-quillet': WIDGET_NEEDS_OBJECT,
+    })
+    expect(
+      withItems({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['n', 'n'] } }),
+    ).toEqual({ 'content.properties.items.x-quillet.placeholders.1': listedTwice('n') })
+  })
+
+  it('refuses a default on a plural, whose forms depend on the locale', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          items: {
+            type: 'object',
+            'x-quillet': { widget: 'plural' },
+            default: { one: 'item', other: 'items' },
+          },
+        },
+      }),
+    ).toEqual({ 'content.properties.items.default': NO_DEFAULT_HERE })
+  })
+
+  it('holds a template’s default to its placeholders', () => {
+    const withDefault = (value: unknown, placeholders?: string[]) =>
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          greeting: {
+            type: 'string',
+            'x-quillet': { widget: 'template', ...(placeholders ? { placeholders } : {}) },
+            default: value,
+          },
+        },
+      })
+
+    expect(withDefault('Hi {{ name }}', ['name'])).toBeNull()
+    expect(withDefault('Hi', ['name'])).toEqual({
+      'content.properties.greeting.default': 'Use exactly these placeholders: {{ name }}.',
+    })
+    expect(withDefault('Hi {{ name }}')).toEqual({
+      'content.properties.greeting.default': 'This text takes no placeholders.',
+    })
+    expect(withDefault('Hi \\{{ name }}')).toBeNull()
+    // Not text at all is the schema's own refusal, said once.
+    expect(withDefault(7, ['name'])).toEqual({
+      'content.properties.greeting.default': BAD_DEFAULT,
+    })
   })
 
   it('keeps a placeholder name to 64 characters', () => {

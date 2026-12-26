@@ -152,6 +152,14 @@ describe('component settings, end to end', () => {
     })
   })
 
+  it('refuses `plural` as a component name', async () => {
+    const { api } = await fixture()
+    const res = await api
+      .put('_schemas/plural', 'en-US', { type: 'json', content: CTA })
+      .expect(422)
+    expect(res.body.fields).toEqual({ key: '"plural" is reserved for the generated types.' })
+  })
+
   it('refuses `link` as a component name', async () => {
     const { api } = await fixture()
     const res = await api.put('_schemas/link', 'en-US', { type: 'json', content: CTA }).expect(422)
@@ -4016,6 +4024,125 @@ describe('component settings, end to end', () => {
         .expect(422)
       expect(res.body.fields['documents.0.content.text']).toBe(MISMATCH)
       await api.get('notes/hello', 'en-US').expect(404)
+    })
+  })
+
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+
+    async function carts(): Promise<Fixture> {
+      const it = await fixture(['en-US', 'uk-UA'])
+      await it.api.put('_schemas/cart', 'en-US', { type: 'json', content: CART }).expect(200)
+      await it.api
+        .put('shop/cart', 'en-US', {
+          type: 'json',
+          schema: 'cart',
+          content: { items: { one: '{{ count }} item', other: '{{ count }} items' } },
+        })
+        .expect(200)
+      return it
+    }
+
+    it('holds each locale to its own forms', async () => {
+      const { api } = await carts()
+
+      const refused = await api
+        .put('shop/cart', 'uk-UA', {
+          type: 'json',
+          content: { items: { one: '{{ count }} товар', other: '{{ count }} товарів' } },
+        })
+        .expect(422)
+      expect(refused.body.fields).toEqual({
+        'content.items': 'Give exactly these forms for uk-UA: one, few, many, other.',
+      })
+
+      await api
+        .put('shop/cart', 'uk-UA', {
+          type: 'json',
+          content: {
+            items: {
+              one: '{{ count }} товар',
+              few: '{{ count }} товари',
+              many: '{{ count }} товарів',
+              other: '{{ count }} товару',
+            },
+          },
+        })
+        .expect(200)
+    })
+
+    it('refuses a form without the declared placeholders, and one that is not text', async () => {
+      const { api } = await carts()
+      const res = await api
+        .put('shop/cart', 'en-US', {
+          type: 'json',
+          content: { items: { one: 'One item', other: '' } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.items.one': 'Use exactly these placeholders: {{ count }}.',
+        'content.items.other': 'Write this form as text.',
+      })
+    })
+
+    it('accepts a translation that leaves the field out, which inherits it whole', async () => {
+      const { api } = await carts()
+      await api.put('shop/cart', 'uk-UA', { type: 'json', content: { title: 'Кошик' } }).expect(200)
+    })
+
+    it('refuses the forms in a push, at the entry', async () => {
+      const { cli } = await carts()
+      const res = await cli
+        .bulk({
+          documents: [
+            {
+              key: 'shop/cart',
+              locale: 'uk-UA',
+              type: 'json',
+              content: { items: { other: '{{ count }} товару' } },
+            },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields['documents.0.content.items']).toBe(
+        'Give exactly these forms for uk-UA: one, few, many, other.',
+      )
+    })
+
+    it('refuses a plural that writes its own properties, and a default', async () => {
+      const { api } = await fixture()
+      const res = await api
+        .put('_schemas/cart', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              items: {
+                type: 'object',
+                'x-quillet': { widget: 'plural' },
+                properties: { one: { type: 'string' } },
+              },
+              seats: {
+                type: 'object',
+                'x-quillet': { widget: 'plural' },
+                default: { other: 'seats' },
+              },
+            },
+          },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.properties.items.x-quillet':
+          'A plural field defines its own forms: remove properties.',
+        'content.properties.seats.default': 'This kind of field cannot have a default.',
+      })
     })
   })
 })

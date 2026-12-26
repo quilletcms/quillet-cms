@@ -64,8 +64,10 @@ const LAKES = 'Lakes'
  * client holding the old file is never answered 304 after an upgrade.
  *
  * `2` is the file that ends in a `Lakes` map; the file before it had none.
+ * `3` types a `widget: plural` property as `Plural`, where `2` wrote the
+ * object the schema describes.
  */
-export const TYPES_FORMAT_VERSION = 2
+export const TYPES_FORMAT_VERSION = 3
 
 /** The reference type every `x-quillet.ref` property is written in terms of. */
 const REF = 'export type Ref<T> = { $ref: string } | T'
@@ -81,6 +83,17 @@ const REF = 'export type Ref<T> = { $ref: string } | T'
 const LINK = `export type Link =
   | { label?: string; href: string; ref?: never }
   | { label?: string; ref: string; href?: never }`
+
+/**
+ * The type every `widget: plural` property is written in terms of.
+ *
+ * One optional field per CLDR plural form and `other` required, because every
+ * locale has `other` and which of the rest a body holds depends on the locale
+ * it was written in. `plural` is a reserved schema name, so nothing can
+ * shadow it.
+ */
+const PLURAL =
+  'export type Plural = { zero?: string; one?: string; two?: string; few?: string; many?: string; other: string }'
 
 /**
  * The two names a media property is written in terms of (file storage §8.4).
@@ -131,6 +144,7 @@ const ASSET = `export type Asset =
  */
 const DECLARED_BY_WIDGET: Record<string, string | undefined> = {
   link: 'Link',
+  plural: 'Plural',
   image: 'Asset',
   video: 'Asset',
   file: 'Asset',
@@ -208,6 +222,7 @@ export async function generateTypes(
     header(origin),
     REF,
     ...(declared.has('Link') ? [LINK] : []),
+    ...(declared.has('Plural') ? [PLURAL] : []),
     ...(declared.has('Asset') ? [RESOLVED_ASSET, ASSET] : []),
     await interfaces(sorted, names, taken),
     rootInterface(sorted),
@@ -311,6 +326,7 @@ function reservedNames(schemas: readonly SchemaBody[]): { taken: Set<string>; la
     ROOT,
     'Ref',
     'Link',
+    'Plural',
     'Asset',
     'ResolvedAsset',
     ...schemas.map((schema) => typeNameOf(schema.name)),

@@ -627,6 +627,81 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     }, 180_000)
   })
 
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+    const ENGLISH = { one: '{{ count }} item', other: '{{ count }} items' }
+    const UKRAINIAN = {
+      one: '{{ count }} товар',
+      few: '{{ count }} товари',
+      many: '{{ count }} товарів',
+      other: '{{ count }} товару',
+    }
+
+    /**
+     * A project of its own whose `cart` lake is filled from one bound json
+     * copy, written in the default locale and then in the other one.
+     */
+    async function shop(
+      [first, second]: [string, string],
+      contents: [unknown, unknown],
+    ): Promise<DeliveryClient> {
+      const project = await createProject(app, cookie, {
+        defaultLocale: first,
+        locales: [first, second],
+      })
+      const own = docs(app, cookie, project.slug, 'prod')
+      await own.put('_schemas/cart', first, { type: 'json', content: CART }).expect(200)
+      await own
+        .put('shop/cart', first, { type: 'json', schema: 'cart', content: contents[0] })
+        .expect(200)
+      await own.put('shop/cart', second, { type: 'json', content: contents[1] }).expect(200)
+      await own
+        .put('_lakes/cart', first, { type: 'json', content: { cart: { $ref: 'shop/cart' } } })
+        .expect(200)
+      await own
+        .publish([
+          { key: '_schemas/cart', locale: first },
+          { key: 'shop/cart', locale: first },
+          { key: 'shop/cart', locale: second },
+          { key: '_lakes/cart', locale: first },
+        ])
+        .expect(200)
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      return delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
+    }
+
+    it('fills a translation that leaves it out with the default locale’s plural, named once', async () => {
+      const lake = await shop(['en-US', 'uk-UA'], [{ title: 'Cart', items: ENGLISH }, {}])
+
+      const res = await lake.lake('cart', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields.cart.items).toEqual(ENGLISH)
+      expect(res.body._meta.fields.cart.fallbacks).toContain('items')
+      expect(res.body._meta.fields.cart.fallbacks).not.toContain('items.one')
+    })
+
+    it('fills a translation that holds it with its own forms and none of the default’s', async () => {
+      const lake = await shop(
+        ['uk-UA', 'en-US'],
+        [{ title: 'Кошик', items: UKRAINIAN }, { items: ENGLISH }],
+      )
+
+      const res = await lake.lake('cart', { locale: 'en-US' }).expect(200)
+      expect(res.body.fields.cart).toEqual({ title: 'Кошик', items: ENGLISH })
+      expect(res.body._meta.fields.cart.fallbacks).toEqual(['title'])
+    })
+  })
+
   describe('nested paths', () => {
     // A project of its own, so the copy published in uk-UA below moves no
     // answer the tests above read.

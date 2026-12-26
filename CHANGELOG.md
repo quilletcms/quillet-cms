@@ -18,7 +18,18 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   `Use exactly these placeholders: {{ count }}, {{ user.name }}.`, or with
   `This text takes no placeholders.` where none are declared, and the schema's validate action
   lists it the same way. A translation is checked on the body a reader gets, so one that
-  inherits the default locale's text is accepted. A schema without the widget behaves as before.
+  inherits the default locale's text is accepted. A template's `default` is held to the same
+  rule when the schema is saved. A schema without the widget behaves as before.
+- **A `plural` field.** `x-quillet.widget: "plural"` on an object field holds one text per CLDR
+  plural form of the row's locale — `one` and `other` in `en-US`; `one`, `few`, `many` and
+  `other` in `uk-UA` — and takes `x-quillet.placeholders` as a template does. The widget defines
+  the forms, so the field writes no `properties`, `required` or `additionalProperties` and takes
+  no `default`. A row is checked as written, in its own locale: other keys are refused at the
+  field with `Give exactly these forms for uk-UA: one, few, many, other.`, and a form that is
+  empty or not text, or whose placeholders differ, is refused at the form. A translation that
+  leaves the field out inherits the default locale's plural whole, never some forms of each, and
+  is listed as one fallback. The generated types write the field as `Plural`, and `plural` is
+  reserved as a schema name.
 
 ## [1.6.3] - 2026-12-23
 

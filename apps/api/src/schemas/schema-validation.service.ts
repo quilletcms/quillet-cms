@@ -131,10 +131,11 @@ export class SchemaValidationService {
     )
 
     // One read for the whole report: every row in it is bound to `name`, so
-    // the shared paths and the widget rules are the same for all of them (§5),
-    // and both are projections of one descent the cache keeps.
+    // the shared and whole paths and the widget rules are the same for all of
+    // them (§5), and all are projections of one descent the cache keeps.
     const cache = newSchemaBatchCache()
     const shared = await this.schemas.sharedPaths(scopeOf(ctx), name, mode, { cache })
+    const whole = await this.schemas.wholePaths(scopeOf(ctx), name, mode, { cache })
 
     const results: ValidateResult[] = []
     for (const document of bound) {
@@ -155,6 +156,7 @@ export class SchemaValidationService {
               bases.get(document.key)?.content,
               content,
               shared,
+              whole,
             )
       // ajv's answer over the widgets', at a path both speak to, exactly as a
       // save and a publish merge them.

@@ -41,7 +41,8 @@ export const SCHEMA_FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uui
  *
  * `image` and `file` arrived with file storage (§8.2 there); `richtext`,
  * `code`, `video` and `link` are this slice's. `template` is text that names
- * `{{ placeholders }}` a client fills in, and declares which ones.
+ * `{{ placeholders }}` a client fills in, and declares which ones; `plural`
+ * is an object holding one such text per plural form of its locale.
  */
 export const WIDGETS = [
   'textarea',
@@ -53,6 +54,7 @@ export const WIDGETS = [
   'video',
   'file',
   'link',
+  'plural',
 ] as const
 
 export type Widget = (typeof WIDGETS)[number]
@@ -90,8 +92,14 @@ export type FileWidget = (typeof FILE_WIDGETS)[number]
 export const isFileWidget = (widget: Widget): widget is FileWidget =>
   (FILE_WIDGETS as readonly Widget[]).includes(widget)
 
-/** The widgets that describe an object body: an asset, or a link. */
-export const OBJECT_WIDGETS: readonly Widget[] = [...FILE_WIDGETS, 'link']
+/**
+ * The widgets that describe an object body: an asset, a link, or a plural.
+ *
+ * Each defines its own shape, so none of them takes a `default`: there is no
+ * control that writes one, and a plural's forms depend on the locale of the
+ * row it lands in, which a schema does not know.
+ */
+export const OBJECT_WIDGETS: readonly Widget[] = [...FILE_WIDGETS, 'link', 'plural']
 
 /**
  * The languages a `code` field may declare.
@@ -196,7 +204,7 @@ export const MAX_BYTES_IS_WHOLE = 'Use a whole number of bytes.'
 export const MAX_BYTES_AT_LEAST_ONE = 'Use at least 1 byte.'
 
 /**
- * How many placeholders one template may declare.
+ * How many placeholders one template or plural field may declare.
  *
  * A text naming more than twenty values is a page, not a sentence, and every
  * declared name is one more thing a translator has to carry across.
@@ -264,8 +272,8 @@ export const xQuilletSchema = z
       .int(MAX_BYTES_IS_WHOLE)
       .min(1, MAX_BYTES_AT_LEAST_ONE)
       .optional(),
-    // The names a template's text must hold, each at least once and nothing
-    // else. Uniqueness is the gate's (`checkXQuillet`), so a repeated name is
+    // The names a template's text, or each form of a plural, must hold, each
+    // at least once and nothing else. Uniqueness is the gate's (`checkXQuillet`), so a repeated name is
     // reported under the entry that repeats it.
     placeholders: z
       .array(
@@ -297,9 +305,9 @@ export const REF_NEEDS_OBJECT = 'A reference property must have type "object".'
  * hint. The shape is checked again by `validateSchemaDocument`, which is also
  * where the rules that span two keywords live: `ref` and the object widgets
  * require `type: "object"`, `code` requires a `language`, `template` requires
- * `type: "string"` and owns `placeholders`, and `preview` and `singleton`
- * belong to the root — none of which a keyword meta-schema can
- * express.
+ * `type: "string"`, `plural` defines its own forms, the two of them own
+ * `placeholders`, and `preview` and `singleton` belong to the root — none of
+ * which a keyword meta-schema can express.
  */
 export const xQuilletKeyword: KeywordDefinition = {
   keyword: 'x-quillet',

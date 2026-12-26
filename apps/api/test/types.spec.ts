@@ -67,6 +67,7 @@ const HERO_SCHEMA = {
     image: { type: 'object', 'x-quillet': { widget: 'image' } },
     prose: { type: 'string', 'x-quillet': { widget: 'richtext' } },
     cta: { $ref: 'cta' },
+    count: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
   },
   required: ['headline'],
   additionalProperties: false,
@@ -643,6 +644,36 @@ export const page: Page = { title: 't', sections: [{ headline: 'h' }] }
     const plain = await generateTypes([{ name: 'cta', content: CTA }], ORIGIN)
     expect(plain).not.toContain('export type Link =')
     expect(plain).not.toContain('ResolvedAsset')
+  })
+
+  it('types a plural property as Plural, declared once however many there are', async () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural' } }
+    const output = await generateTypes(
+      [
+        {
+          name: 'cart',
+          content: {
+            type: 'object',
+            properties: { items: plural, seats: plural },
+            required: ['items'],
+          },
+        },
+        { name: 'hero', content: HERO_SCHEMA },
+      ],
+      ORIGIN,
+    )
+
+    expect(output).toContain('items: Plural')
+    expect(output).toContain('seats?: Plural')
+    expect(output).toContain('count?: Plural')
+    expect(output.match(/export type Plural =/g)).toHaveLength(1)
+    expect(output).toContain(
+      'export type Plural = { zero?: string; one?: string; two?: string; few?: string; many?: string; other: string }',
+    )
+    expect(await complaintsAbout(output)).toEqual([])
+
+    const plain = await generateTypes([{ name: 'cta', content: CTA }], ORIGIN)
+    expect(plain).not.toContain('Plural')
   })
 
   it('types a block list as a union and not as one tuple per allowed length', async () => {

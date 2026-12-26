@@ -80,10 +80,11 @@ export type SchemaPath = {
   /** The same for `maxBytes`. */
   maxBytes?: number
   /**
-   * The placeholders a template field's text must hold, in declared order.
+   * The placeholders a template field's text, or each form of a plural
+   * field, must hold, in declared order.
    *
-   * Present on every template node, as `[]` when it declares none — a
-   * template that takes no placeholders is a rule too — and absent on
+   * Present on every template and plural node, as `[]` when it declares
+   * none — a text that takes no placeholders is a rule too — and absent on
    * anything else, for the reason `accept` is.
    */
   placeholders?: string[]
@@ -242,6 +243,22 @@ export function sharedPathsOf(paths: readonly SchemaPath[]): string[] {
   return paths
     .filter((entry) => !entry.translatable && !entry.path.includes(WILDCARD))
     .map((entry) => entry.path)
+}
+
+/**
+ * The paths whose value falls back as one, as paths rather than patterns.
+ *
+ * Every plural field: a translation holds its own forms or inherits the
+ * default locale's, never a mix (`deepMergeWithFallbacks`). Wildcards and
+ * branch conditions are dropped for the reason `sharedPathsOf` drops them — an
+ * array merges whole, so a plural inside one falls back whole already.
+ */
+export function wholePathsOf(paths: readonly SchemaPath[]): ReadonlySet<string> {
+  return new Set(
+    paths
+      .filter((entry) => entry.widget === 'plural' && !entry.path.includes(WILDCARD))
+      .map((entry) => entry.path),
+  )
 }
 
 /** The same patterns, each kept once. */
@@ -458,7 +475,7 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
         : null
     const maxBytes = holdsAFile && typeof keyword.maxBytes === 'number' ? keyword.maxBytes : null
     const placeholders =
-      widget === 'template'
+      widget === 'template' || widget === 'plural'
         ? Array.isArray(keyword.placeholders)
           ? keyword.placeholders.filter((name): name is string => typeof name === 'string')
           : []

@@ -151,6 +151,9 @@ export class DeliveryController {
       'merge takes the default locale’s value there, and it is not listed in ' +
       '`_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a ' +
       'block list the flag is inert, because an array is merged whole. ' +
+      'A plural field (`x-quillet.widget: "plural"`) falls back as one value: a ' +
+      'translation that holds it is served its own forms, and one that leaves it out the ' +
+      'default locale’s whole, listed once in `_meta.fallbacks` — never a mix of the two. ' +
       'Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the ' +
       'asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, ' +
       'variants }`) or `null`, and `_meta.assets` lists each. ' +
