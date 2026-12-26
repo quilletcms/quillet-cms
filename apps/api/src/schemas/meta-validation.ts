@@ -14,6 +14,8 @@ import {
   MAX_BYTES_AT_LEAST_ONE,
   MAX_BYTES_IS_WHOLE,
   OBJECT_WIDGETS,
+  PLACEHOLDER_NAME_INVALID,
+  placeholdersAtMost,
   REF_NEEDS_OBJECT,
   ROLE_CHOICES,
   SCHEMA_FORMATS,
@@ -36,6 +38,8 @@ export {
   MAX_ACCEPT_ENTRIES,
   MAX_BYTES_AT_LEAST_ONE,
   MAX_BYTES_IS_WHOLE,
+  PLACEHOLDER_NAME_INVALID,
+  placeholdersAtMost,
   ROLE_CHOICES,
   WIDGET_CHOICES,
 }
@@ -207,6 +211,22 @@ export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
  */
 export const fileSettingNeedsWidget = (key: string): string =>
   `${key} needs widget "image", "video" or "file".`
+
+/**
+ * What a `template` on anything but text is told.
+ *
+ * A template is a sentence with holes in it, so a number or an object has no
+ * text for its placeholders to sit in.
+ */
+export const TEMPLATE_NEEDS_STRING = 'A template field is text: set type to string.'
+
+/**
+ * What `placeholders` without a widget that reads them is told.
+ *
+ * Worded for both widgets that will read the key, so the sentence stays true
+ * when the second one arrives.
+ */
+export const PLACEHOLDERS_NEED_WIDGET = 'Only a template or a plural field declares placeholders.'
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
 export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
@@ -1067,9 +1087,19 @@ function checkXQuillet(
     if (keyword.widget === 'code' && keyword.language === undefined) {
       at(fields, [...path, 'widget'], CODE_NEEDS_LANGUAGE)
     }
+    if (keyword.widget === 'template' && type !== 'string') {
+      at(fields, path, TEMPLATE_NEEDS_STRING)
+    }
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
+  }
+  if (keyword.placeholders !== undefined) {
+    if (keyword.widget !== 'template') {
+      at(fields, [...path, 'placeholders'], PLACEHOLDERS_NEED_WIDGET)
+    } else {
+      checkPlaceholdersOnce(keyword.placeholders, [...path, 'placeholders'], fields)
+    }
   }
   // The root included, and a group: neither is a field that holds a file.
   const holdsAFile = keyword.widget !== undefined && isFileWidget(keyword.widget)
@@ -1103,6 +1133,23 @@ function checkXQuillet(
     else checkRole(keyword.role, object, keyword, [...path, 'role'], fields)
   }
   if (keyword.order !== undefined) checkOrder(keyword.order, object.properties, path, fields)
+}
+
+/**
+ * Each placeholder is declared once.
+ *
+ * Reported under the entry that repeats it, as `order` is: the list is one the
+ * author edits entry by entry, and the second copy is the one to remove.
+ */
+function checkPlaceholdersOnce(names: string[], path: string[], fields: FieldErrors): void {
+  const seen = new Set<string>()
+  for (const [index, name] of names.entries()) {
+    if (seen.has(name)) {
+      at(fields, [...path, String(index)], listedTwice(name))
+      return
+    }
+    seen.add(name)
+  }
 }
 
 /** The preview names a root property, and that property holds text. */

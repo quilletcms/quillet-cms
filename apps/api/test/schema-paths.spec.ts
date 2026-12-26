@@ -102,6 +102,29 @@ describe('propertyPathsOf', () => {
     expect(paths.map((entry) => entry.path).sort()).toEqual(['inner.label', 'label'])
   })
 
+  it('carries the placeholders a template field declares', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          greeting: {
+            type: 'string',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+      }),
+    ).toEqual([
+      { path: 'greeting', widget: 'template', placeholders: ['name'], translatable: true },
+    ])
+    // None declared is a template that takes none, and says so.
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: { greeting: { type: 'string', 'x-quillet': { widget: 'template' } } },
+      }),
+    ).toEqual([{ path: 'greeting', widget: 'template', placeholders: [], translatable: true }])
+  })
+
   it('picks out the paths of one widget', async () => {
     const paths = await propertyPathsOf(
       {

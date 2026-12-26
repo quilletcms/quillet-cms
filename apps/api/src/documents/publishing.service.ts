@@ -1018,6 +1018,23 @@ export class PublishingService {
         cache,
         alsoPublishing,
       })
+      // What a widget says about the served body that ajv cannot, attributed
+      // the way ajv's answers are. Before them, so ajv's sentence wins a path
+      // both have something to say about.
+      if (check.outcome === 'ok' || check.outcome === 'invalid') {
+        const widgets = await this.schemas.checkWidgets(
+          ctx,
+          effectiveSchema,
+          'published',
+          { merged: body, stored, locale: document.locale },
+          { session, cache, alsoPublishing },
+        )
+        for (const [field, text] of Object.entries(
+          attributeFallbacks(widgets, stored, served.fallbacks, ctx.project.defaultLocale),
+        )) {
+          fields[`${entryAt}.${field}`] = text
+        }
+      }
       switch (check.outcome) {
         case 'ok':
           break

@@ -1,5 +1,6 @@
 import type { KeywordDefinition } from 'ajv'
 import { z } from 'zod'
+import { PLACEHOLDER_NAME } from './placeholders'
 
 /**
  * How many fields one object's `order` may name.
@@ -39,13 +40,15 @@ export const SCHEMA_FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uui
  * in `meta-validation` and only the union lives here.
  *
  * `image` and `file` arrived with file storage (§8.2 there); `richtext`,
- * `code`, `video` and `link` are this slice's.
+ * `code`, `video` and `link` are this slice's. `template` is text that names
+ * `{{ placeholders }}` a client fills in, and declares which ones.
  */
 export const WIDGETS = [
   'textarea',
   'markdown',
   'richtext',
   'code',
+  'template',
   'image',
   'video',
   'file',
@@ -55,7 +58,13 @@ export const WIDGETS = [
 export type Widget = (typeof WIDGETS)[number]
 
 /** The widgets that describe a string body. */
-export const STRING_WIDGETS: readonly Widget[] = ['textarea', 'markdown', 'richtext', 'code']
+export const STRING_WIDGETS: readonly Widget[] = [
+  'textarea',
+  'markdown',
+  'richtext',
+  'code',
+  'template',
+]
 
 /**
  * The widgets whose value is a file in storage.
@@ -186,6 +195,20 @@ export const MAX_BYTES_IS_WHOLE = 'Use a whole number of bytes.'
 /** What a `maxBytes` of zero or less is told — a cap no upload could meet. */
 export const MAX_BYTES_AT_LEAST_ONE = 'Use at least 1 byte.'
 
+/**
+ * How many placeholders one template may declare.
+ *
+ * A text naming more than twenty values is a page, not a sentence, and every
+ * declared name is one more thing a translator has to carry across.
+ */
+export const MAX_PLACEHOLDERS = 20
+
+/** What a placeholder that is not a name is told. */
+export const PLACEHOLDER_NAME_INVALID = 'A placeholder is a name such as count or user.name.'
+
+/** What a list of placeholders past the bound is told. */
+export const placeholdersAtMost = (count: number): string => `List at most ${count} placeholders.`
+
 /** What a `widget` outside the list is told. */
 export const WIDGET_CHOICES = `Choose one of: ${WIDGETS.join(', ')}.`
 
@@ -241,6 +264,16 @@ export const xQuilletSchema = z
       .int(MAX_BYTES_IS_WHOLE)
       .min(1, MAX_BYTES_AT_LEAST_ONE)
       .optional(),
+    // The names a template's text must hold, each at least once and nothing
+    // else. Uniqueness is the gate's (`checkXQuillet`), so a repeated name is
+    // reported under the entry that repeats it.
+    placeholders: z
+      .array(
+        z.string(PLACEHOLDER_NAME_INVALID).regex(PLACEHOLDER_NAME, PLACEHOLDER_NAME_INVALID),
+        'List the placeholders by name.',
+      )
+      .max(MAX_PLACEHOLDERS, placeholdersAtMost(MAX_PLACEHOLDERS))
+      .optional(),
   })
   // Unknown keys are refused rather than stripped: an `x-quillet` the API has
   // never heard of is a hint the dashboard will silently not honour, and a typo
@@ -260,8 +293,9 @@ export const REF_NEEDS_OBJECT = 'A reference property must have type "object".'
  * what keeps a typo in one from reaching the dashboard as a silently ignored
  * hint. The shape is checked again by `validateSchemaDocument`, which is also
  * where the rules that span two keywords live: `ref` and the object widgets
- * require `type: "object"`, `code` requires a `language`, and `preview` and
- * `singleton` belong to the root — none of which a keyword meta-schema can
+ * require `type: "object"`, `code` requires a `language`, `template` requires
+ * `type: "string"` and owns `placeholders`, and `preview` and `singleton`
+ * belong to the root — none of which a keyword meta-schema can
  * express.
  */
 export const xQuilletKeyword: KeywordDefinition = {
@@ -292,6 +326,12 @@ export const xQuilletKeyword: KeywordDefinition = {
         items: { type: 'string', pattern: ACCEPT_PATTERN.source },
       },
       maxBytes: { type: 'integer', minimum: 1 },
+      placeholders: {
+        type: 'array',
+        maxItems: MAX_PLACEHOLDERS,
+        uniqueItems: true,
+        items: { type: 'string', pattern: PLACEHOLDER_NAME.source },
+      },
     },
     additionalProperties: false,
   },

@@ -7,6 +7,18 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+### Added
+
+- **A `template` field.** `x-quillet.widget: "template"` on a string field marks text a client
+  fills in, and `x-quillet.placeholders` lists the names it takes: up to 20, each a name such as
+  `count` or `user.name`, each once. The text must hold exactly those `{{ name }}` placeholders,
+  each at least once and in any order, and no others; `\{{` is an escape and names nothing.
+  Saving, pushing or publishing text that differs is refused at its field with
+  `Use exactly these placeholders: {{ count }}, {{ user.name }}.`, or with
+  `This text takes no placeholders.` where none are declared, and the schema's validate action
+  lists it the same way. A translation is checked on the body a reader gets, so one that
+  inherits the default locale's text is accepted. A schema without the widget behaves as before.
+
 ## [1.6.3] - 2026-12-23
 
 A Mongo address that names every member of a replica set with its port is accepted; it was

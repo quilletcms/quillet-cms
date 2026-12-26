@@ -691,6 +691,29 @@ describe('the MCP tools', () => {
       await stored('mcp/hero').expect(200)
     })
 
+    it('checks a template field’s placeholders the way a save does', async () => {
+      await docs(ctx.app, ownerCookie, 'beta', 'prod')
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+            },
+          },
+        })
+        .expect(200)
+      const c = await client(readOnly)
+      const check = (text: string) =>
+        call(c, 'validate_document', { ...inBeta, schema: 'greeting', content: { text } })
+
+      expect(payload(await check('Hi {{ name }}'))).toEqual({ valid: true, fields: {} })
+      expect(payload(await check('Hi'))).toEqual({
+        valid: false,
+        fields: { 'content.text': 'Use exactly these placeholders: {{ name }}.' },
+      })
+    })
+
     it('refuses a write with a read-only token even when the tool is called by name', async () => {
       const result = await call(await client(readOnly), 'put_document', {
         ...inBeta,

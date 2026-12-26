@@ -3944,4 +3944,78 @@ describe('component settings, end to end', () => {
       expect(Object.keys(res.body.fields)).toEqual(['content.clip.specs._component'])
     })
   })
+
+  describe('a template field', () => {
+    const GREETING = {
+      type: 'object',
+      additionalProperties: false,
+      required: ['text'],
+      properties: {
+        text: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+      },
+    }
+    const MISMATCH = 'Use exactly these placeholders: {{ name }}.'
+
+    async function greetings(): Promise<Fixture> {
+      const it = await fixture(['en-US', 'uk-UA'])
+      await it.api
+        .put('_schemas/greeting', 'en-US', { type: 'json', content: GREETING })
+        .expect(200)
+      return it
+    }
+
+    it('accepts text with the declared placeholders and refuses text without them', async () => {
+      const { api } = await greetings()
+      await api
+        .put('notes/hello', 'en-US', {
+          type: 'json',
+          schema: 'greeting',
+          content: { text: 'Hi {{ name }}' },
+        })
+        .expect(200)
+
+      const refused = await api
+        .put('notes/hello', 'en-US', { type: 'json', schema: 'greeting', content: { text: 'Hi' } })
+        .expect(422)
+      expect(refused.body.fields['content.text']).toBe(MISMATCH)
+    })
+
+    it('checks a translation on the body it resolves to', async () => {
+      const { api } = await greetings()
+      await api
+        .put('notes/hello', 'en-US', {
+          type: 'json',
+          schema: 'greeting',
+          content: { text: 'Hi {{ name }}' },
+        })
+        .expect(200)
+
+      const refused = await api
+        .put('notes/hello', 'uk-UA', { type: 'json', content: { text: 'Привіт' } })
+        .expect(422)
+      expect(refused.body.fields['content.text']).toBe(MISMATCH)
+
+      // Inherited from the default locale, whose text is sound.
+      await api.put('notes/hello', 'uk-UA', { type: 'json', content: {} }).expect(200)
+    })
+
+    it('refuses the same text in a push', async () => {
+      const { api, cli } = await greetings()
+      const res = await cli
+        .bulk({
+          documents: [
+            {
+              key: 'notes/hello',
+              locale: 'en-US',
+              type: 'json',
+              schema: 'greeting',
+              content: { text: 'Hi' },
+            },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields['documents.0.content.text']).toBe(MISMATCH)
+      await api.get('notes/hello', 'en-US').expect(404)
+    })
+  })
 })

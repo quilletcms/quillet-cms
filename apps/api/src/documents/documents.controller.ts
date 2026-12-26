@@ -363,6 +363,15 @@ export class DocumentsController {
       'after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, ' +
       'exactly one of the two; a `ref` names a live json document, joins `refs[]` and is ' +
       'served exactly as written. ' +
+      'A template field — `x-quillet.widget: "template"` on a string, with ' +
+      '`x-quillet.placeholders` listing up to 20 names such as `count` or `user.name` — ' +
+      'holds text whose `{{ name }}` placeholders are exactly the declared ones: each at ' +
+      'least once, in any order and any number of times, and no others. `\\{{` is an ' +
+      'escape and names nothing. Text that differs is refused at its path with "Use ' +
+      'exactly these placeholders: {{ count }}, {{ user.name }}." (the declared order), ' +
+      'or "This text takes no placeholders." where none are declared. A translation is ' +
+      'checked on the body it resolves to, so one that inherits the default locale’s text ' +
+      'is accepted. ' +
       'A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` ' +
       'exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema ' +
       'document. That list is what an asset’s `…/references` reads and what refuses its ' +

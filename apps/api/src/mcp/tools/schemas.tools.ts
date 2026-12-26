@@ -99,11 +99,23 @@ export function registerSchemaTools(server: McpServer, actor: Actor, services: T
       // draft. A failure is the report, not a refusal — the call did what it
       // was asked — so only a schema that cannot be used at all is an error.
       const check = await services.schemas.check(ctx, schema, 'current', content)
+      // And the widget rules a save adds, on the body as given: there is no
+      // stored row to merge it over, so it is read as the default locale's.
+      const widgets =
+        check.outcome === 'ok' || check.outcome === 'invalid'
+          ? await services.schemas.checkWidgets(ctx, schema, 'current', {
+              merged: content,
+              stored: content,
+              locale: ctx.project.defaultLocale,
+            })
+          : {}
       switch (check.outcome) {
         case 'ok':
-          return { valid: true, fields: {} }
+          return Object.keys(widgets).length > 0
+            ? { valid: false, fields: widgets }
+            : { valid: true, fields: {} }
         case 'invalid':
-          return { valid: false, fields: check.fields }
+          return { valid: false, fields: { ...widgets, ...check.fields } }
         case 'missing':
           throw new NotFoundException(NO_SUCH_SCHEMA)
         case 'broken':

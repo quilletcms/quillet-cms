@@ -15,6 +15,9 @@ import {
   PATTERN_MAY_BACKTRACK,
   PATTERN_TOO_LONG,
   PATTERN_WILL_NOT_COMPILE,
+  PLACEHOLDER_NAME_INVALID,
+  PLACEHOLDERS_NEED_WIDGET,
+  placeholdersAtMost,
   PREVIEW_IS_ROOT,
   metaValidator,
   PREVIEW_MUST_BE_TEXT,
@@ -26,6 +29,7 @@ import {
   roleNeedsText,
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
+  TEMPLATE_NEEDS_STRING,
   TITLE_TOO_LONG,
   TRANSLATABLE_IS_FIELD,
   WIDGET_CHOICES,
@@ -302,6 +306,42 @@ describe('the component settings', () => {
         },
       }),
     ).toBeNull()
+  })
+
+  it('keeps a template on text, and its placeholders on a template', () => {
+    const withGreeting = (greeting: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { greeting } })
+
+    expect(
+      withGreeting({ type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } }),
+    ).toBeNull()
+    expect(withGreeting({ type: 'string', 'x-quillet': { widget: 'template' } })).toBeNull()
+    expect(withGreeting({ type: 'number', 'x-quillet': { widget: 'template' } })).toEqual({
+      'content.properties.greeting.x-quillet': TEMPLATE_NEEDS_STRING,
+    })
+    expect(withGreeting({ type: 'string', 'x-quillet': { placeholders: ['a'] } })).toEqual({
+      'content.properties.greeting.x-quillet.placeholders': PLACEHOLDERS_NEED_WIDGET,
+    })
+    expect(
+      withGreeting({ type: 'string', 'x-quillet': { widget: 'template', placeholders: ['1bad'] } }),
+    ).toEqual({
+      'content.properties.greeting.x-quillet.placeholders.0': PLACEHOLDER_NAME_INVALID,
+    })
+    expect(
+      withGreeting({
+        type: 'string',
+        'x-quillet': { widget: 'template', placeholders: ['a', 'a'] },
+      }),
+    ).toEqual({ 'content.properties.greeting.x-quillet.placeholders.1': listedTwice('a') })
+    expect(
+      withGreeting({
+        type: 'string',
+        'x-quillet': {
+          widget: 'template',
+          placeholders: Array.from({ length: 21 }, (_, index) => `p${index}`),
+        },
+      }),
+    ).toEqual({ 'content.properties.greeting.x-quillet.placeholders': placeholdersAtMost(20) })
   })
 
   it('keeps `accept` and `maxBytes` on a field that holds a file', () => {

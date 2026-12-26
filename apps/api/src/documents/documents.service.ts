@@ -1689,10 +1689,31 @@ export class DocumentsService {
       session,
       cache: binding.cache,
     })
+    // What a widget says about the body that ajv cannot, on the same merge and
+    // attributed the same way: a translation that inherits its template text
+    // is told which locale's text is wrong. Asked only of a schema that could
+    // be measured with — a missing or broken one has nothing to say here.
+    const widgets =
+      check.outcome === 'ok' || check.outcome === 'invalid'
+        ? attributeFallbacks(
+            await this.schemas.checkWidgets(
+              ctx,
+              effectiveSchema,
+              'current',
+              { merged: resolved.body, stored: input.content, locale },
+              { session, cache: binding.cache },
+            ),
+            input.content,
+            resolved.fallbacks,
+            ctx.project.defaultLocale,
+          )
+        : {}
     switch (check.outcome) {
       case 'ok':
-        // The strays on their own, if there are any: ajv had nothing to add.
-        if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
+        // The widgets and the strays, if there are any: ajv had nothing to add.
+        if (strays || Object.keys(widgets).length > 0) {
+          throw new FieldValidationException({ ...widgets, ...strays }, COULD_NOT_SAVE)
+        }
         return
       // Only a folder default can be missing here: a document's own `schema` is
       // refused by `assertSchemaBindable` before this runs. The strays are not
@@ -1709,9 +1730,12 @@ export class DocumentsService {
         // type error costs one round trip rather than two. The strays win a
         // shared path: on a group that closes itself ajv also has something to
         // say there, and "`_component` names a component" is the half that
-        // says why that name in particular is not the author's.
+        // says why that name in particular is not the author's. ajv wins over
+        // a widget at a shared path: a value of the wrong shape is the mistake
+        // to fix first.
         throw new FieldValidationException(
           {
+            ...widgets,
             ...attributeFallbacks(
               check.fields,
               input.content,

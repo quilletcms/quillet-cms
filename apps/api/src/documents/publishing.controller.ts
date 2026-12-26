@@ -145,6 +145,10 @@ export class PublishingController {
       'left exactly as it is. A link’s `ref` is checked here too, for the same liveness a ' +
       'typed reference is: publishing a document whose link points at a draft is refused ' +
       'unless the target is in the same call. ' +
+      'A template field’s placeholders are checked here as well as on save, against the ' +
+      'schema that will be serving it: text saved before its field became a `template`, ' +
+      'or before its `placeholders` changed, is refused at `documents.<n>.content.<path>` ' +
+      'with the same sentence a save gives. ' +
       'An entry may carry `version`, the version whose summary the caller read: it is a ' +
       'precondition rather than a choice of what to publish, and a draft that has moved ' +
       'past it is refused with 409 `conflict` naming both versions, inside the ' +

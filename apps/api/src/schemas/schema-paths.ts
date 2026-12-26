@@ -79,6 +79,14 @@ export type SchemaPath = {
   accept?: string[]
   /** The same for `maxBytes`. */
   maxBytes?: number
+  /**
+   * The placeholders a template field's text must hold, in declared order.
+   *
+   * Present on every template node, as `[]` when it declares none — a
+   * template that takes no placeholders is a rule too — and absent on
+   * anything else, for the reason `accept` is.
+   */
+  placeholders?: string[]
   /** `false` only where the property, or a group above it, says so (§5). */
   translatable: boolean
   /**
@@ -415,6 +423,7 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
           translatable?: unknown
           accept?: unknown
           maxBytes?: unknown
+          placeholders?: unknown
         })
       : {}
   const translatable = keyword.translatable === false ? false : at.translatable
@@ -438,12 +447,19 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
         ? (keyword.accept as string[])
         : null
     const maxBytes = holdsAFile && typeof keyword.maxBytes === 'number' ? keyword.maxBytes : null
+    const placeholders =
+      widget === 'template'
+        ? Array.isArray(keyword.placeholders)
+          ? keyword.placeholders.filter((name): name is string => typeof name === 'string')
+          : []
+        : null
     at.found.push({
       path: path.join('.'),
       ...(ref !== null ? { ref } : {}),
       ...(widget !== null ? { widget } : {}),
       ...(accept !== null ? { accept } : {}),
       ...(maxBytes !== null ? { maxBytes } : {}),
+      ...(placeholders !== null ? { placeholders } : {}),
       translatable,
       ...(at.branches.length > 0 ? { branches: at.branches } : {}),
     })

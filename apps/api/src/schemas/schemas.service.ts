@@ -44,6 +44,7 @@ import { isSingletonSchema } from './singletons'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
 import { validateBody } from './validate'
+import { validateTemplates } from './widget-rules'
 
 /**
  * Which version of a schema a check reads.
@@ -498,6 +499,31 @@ export class SchemasService {
     options: SchemaReadOptions = {},
   ): Promise<QualifiedPattern[]> {
     return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'link')
+  }
+
+  /**
+   * The rules a widget states about a body that ajv cannot, as field errors.
+   *
+   * Today that is the template: its text holds exactly the placeholders the
+   * field declares. Checked on `merged` — the body a reader is served, a
+   * translation over its default locale — because that is the text a client
+   * fills in; `stored` (the row as written) and `locale` (the row's) are for
+   * rules about what one locale itself holds.
+   *
+   * Off the same descent as every other question about the schema, in the
+   * same mode and through the same batch cache, so a save and a publish ask it
+   * of the version they are already measuring against. Empty when the body
+   * breaks none of them, which keeps the callers' merge a spread.
+   */
+  async checkWidgets(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    input: { merged: unknown; stored: unknown; locale: string },
+    options: SchemaReadOptions = {},
+  ): Promise<FieldErrors> {
+    const { paths } = await this.describe(scopeOf(ctx), name, mode, options)
+    return validateTemplates(input.merged, paths)
   }
 
   /**

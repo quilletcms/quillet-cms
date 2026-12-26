@@ -1011,6 +1011,49 @@ describe('schema documents', () => {
       })
     })
 
+    it('reports text whose placeholders differ from its template field', async () => {
+      const { api, cookie, slug } = await fixture()
+      const greeting = (text: Record<string, unknown>) => ({
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text },
+      })
+      await api
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: greeting({ type: 'string' }),
+        })
+        .expect(200)
+      await api
+        .put('notes/hello', 'en-US', { type: 'json', schema: 'greeting', content: { text: 'Hi' } })
+        .expect(200)
+      // Made a template after the body was written, which a save does not
+      // re-check: the report is how the author finds out.
+      await api
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: greeting({
+            type: 'string',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          }),
+        })
+        .expect(200)
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/greeting/validate`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(res.body.results).toEqual([
+        expect.objectContaining({
+          key: 'notes/hello',
+          locale: 'en-US',
+          valid: false,
+          fields: { 'content.text': 'Use exactly these placeholders: {{ name }}.' },
+        }),
+      ])
+    })
+
     it('answers 404 for a schema this environment does not have', async () => {
       const { cookie, slug } = await bound()
       await request(app.getHttpServer())

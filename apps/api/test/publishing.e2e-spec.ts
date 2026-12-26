@@ -847,4 +847,45 @@ describe('publishing', () => {
       expect((await rowOf('pages/home', 'en-US')).publishedRefs).toEqual([])
     })
   })
+
+  describe('a template field', () => {
+    /** `greeting`, with `text` either plain or a template taking `name`. */
+    const greeting = (text: Record<string, unknown>) => ({
+      type: 'object',
+      additionalProperties: false,
+      required: ['text'],
+      properties: { text },
+    })
+
+    it('refuses to publish text saved before the field became a template', async () => {
+      const fx = await fixture(['en-US', 'uk-UA'])
+      await fx.api
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: greeting({ type: 'string' }),
+        })
+        .expect(200)
+      await fx.api.publish([{ key: '_schemas/greeting' }]).expect(200)
+      await fx.api
+        .put('notes/hello', 'en-US', { type: 'json', schema: 'greeting', content: { text: 'Hi' } })
+        .expect(200)
+
+      await fx.api
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: greeting({
+            type: 'string',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          }),
+        })
+        .expect(200)
+      await fx.api.publish([{ key: '_schemas/greeting' }]).expect(200)
+
+      const res = await fx.api.publish([{ key: 'notes/hello', locale: 'en-US' }]).expect(422)
+      expect(res.body.fields['documents.0.content.text']).toBe(
+        'Use exactly these placeholders: {{ name }}.',
+      )
+      expect(await fx.liveAt('notes/hello', null)).toBeNull()
+    })
+  })
 })
