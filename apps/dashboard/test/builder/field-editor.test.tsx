@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { screen, within, type within as Within } from '@testing-library/react'
+import { screen, waitFor, within, type within as Within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { PLURAL_TRANSLATES_EACH_LOCALE } from '@/components/builder/model'
 import { CODE_LANGUAGES } from '@/lib/schema-builder'
 import { server } from '../msw/server'
+import { state } from '../msw/state'
 import { renderRoute } from '../render'
 import { builderPath, give, HERO } from './world'
 
@@ -401,6 +403,99 @@ describe('a field’s settings', () => {
     expect(
       within(row).getByText('Inside a block list, blocks are translated whole.'),
     ).toBeInTheDocument()
+  })
+
+  it.each(['Text', 'Text with placeholders', 'Group'])(
+    'offers %s a translatable flag',
+    async (type) => {
+      const { user, row } = await openField('headline')
+
+      await choose(user, within(row), 'Type', type)
+
+      expect(within(row).getByRole('checkbox', { name: 'Translatable' })).toBeInTheDocument()
+    },
+  )
+
+  it('offers a plural no translatable flag, since its forms are each locale’s own', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Plural text')
+
+    expect(within(row).queryByRole('checkbox', { name: 'Translatable' })).toBeNull()
+    expect(within(row).getByText(PLURAL_TRANSLATES_EACH_LOCALE)).toBeInTheDocument()
+  })
+
+  it('makes a shared field translatable when it becomes a plural', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    const row = await screen.findByRole('listitem', { name: /^sku/ })
+    await user.click(within(row).getByRole('button', { name: 'Edit sku' }))
+
+    await choose(user, within(row), 'Type', 'Plural text')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(
+        (
+          state.documents.get('_schemas/hero@en-US')!.content as {
+            properties: Record<string, unknown>
+          }
+        ).properties.sku,
+      ).toEqual({ type: 'object', 'x-quillet': { widget: 'plural' } }),
+    )
+  })
+
+  it('puts the server’s refusal of a shared plural on its row', async () => {
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: {
+              'content.properties.items.x-quillet.translatable':
+                'A plural field is written in each locale: remove translatable.',
+              'content.properties.meta.properties.seats.x-quillet.widget':
+                'A plural field cannot sit inside a field that is not translatable.',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    // Written by hand: the builder offers no way to mark a plural shared.
+    give('hero', {
+      ...HERO,
+      properties: {
+        ...HERO.properties,
+        items: { type: 'object', 'x-quillet': { widget: 'plural', translatable: false } },
+        meta: {
+          type: 'object',
+          'x-quillet': { translatable: false },
+          properties: { seats: { type: 'object', 'x-quillet': { widget: 'plural' } } },
+          additionalProperties: false,
+        },
+      },
+      'x-quillet': { ...HERO['x-quillet'], order: [...HERO['x-quillet'].order, 'items', 'meta'] },
+    })
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const items = await screen.findByRole('listitem', { name: /^items/ })
+    expect(
+      await within(items).findByText(
+        'A plural field is written in each locale: remove translatable.',
+      ),
+    ).toBeInTheDocument()
+    const seats = screen.getByRole('listitem', { name: /^seats/ })
+    expect(
+      within(seats).getByText('A plural field cannot sit inside a field that is not translatable.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/ — A plural field/)).toBeNull()
   })
 
   it('offers an embedded component neither a label, a help nor a translatable flag', async () => {

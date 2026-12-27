@@ -252,6 +252,28 @@ export const pluralDefinesItsShape = (keyword: string): string =>
 export const PLURAL_IS_FIELD = 'Only a field can be a plural.'
 
 /**
+ * What a plural marked `translatable: false` is told.
+ *
+ * A shared field is the default locale's value in every locale, and a
+ * plural's forms are the default locale's grammar: `uk-UA` would be served
+ * `one` and `other`, refused its own four forms, and told nothing in
+ * `_meta.fallbacks`. Reported under the flag, which is the thing to remove.
+ */
+export const PLURAL_IS_TRANSLATED = 'A plural field is written in each locale: remove translatable.'
+
+/**
+ * What a plural inside a group marked `translatable: false` is told.
+ *
+ * The flag is inherited by every field below the group (`schema-paths`), so
+ * the plural is shared exactly as if it carried the flag itself. Reported
+ * under the plural's widget, because the flag that causes it is on another
+ * field the author may still want shared. A list in between ends the rule:
+ * a list merges and falls back whole, and nothing in it is shared.
+ */
+export const PLURAL_INSIDE_SHARED =
+  'A plural field cannot sit inside a field that is not translatable.'
+
+/**
  * The keywords a plural leaves to the widget.
  *
  * Every keyword that says which keys an object has: `properties` and
@@ -437,6 +459,7 @@ export function validateSchemaDocument(content: unknown): FieldErrors | null {
 
   const fields: FieldErrors = {}
   checkEverySchemaNode(content, fields)
+  checkPluralsOutsideSharedGroups(root, [], false, fields)
   return Object.keys(fields).length > 0 ? fields : null
 }
 
@@ -1146,6 +1169,9 @@ function checkXQuillet(
         ? PLURAL_SHAPE_KEYWORDS.find((name) => object[name] !== undefined)
         : undefined
     if (shape !== undefined) at(fields, path, pluralDefinesItsShape(shape))
+    if (keyword.widget === 'plural' && keyword.translatable === false && !isRoot) {
+      at(fields, [...path, 'translatable'], PLURAL_IS_TRANSLATED)
+    }
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
@@ -1192,6 +1218,32 @@ function checkXQuillet(
     else checkRole(keyword.role, object, keyword, [...path, 'role'], fields)
   }
   if (keyword.order !== undefined) checkOrder(keyword.order, object.properties, path, fields)
+}
+
+/**
+ * No plural below a group that shares its fields (`PLURAL_INSIDE_SHARED`).
+ *
+ * Follows `properties` only, as the locale merge does: a group's flag reaches
+ * every field below it (`schema-paths`'s descent inherits it), and an array —
+ * `items` or `prefixItems` — is where it stops mattering, because an array
+ * merges whole. A plural's own flag is `checkXQuillet`'s to report.
+ */
+function checkPluralsOutsideSharedGroups(
+  node: Record<string, unknown>,
+  path: string[],
+  shared: boolean,
+  fields: FieldErrors,
+): void {
+  if (!isPropertyMap(node.properties)) return
+  for (const [name, value] of Object.entries(node.properties)) {
+    if (!isPropertyMap(value)) continue
+    const here = [...path, 'properties', name]
+    const keyword = isPropertyMap(value['x-quillet']) ? value['x-quillet'] : {}
+    if (shared && keyword.widget === 'plural') {
+      at(fields, [...here, 'x-quillet', 'widget'], PLURAL_INSIDE_SHARED)
+    }
+    checkPluralsOutsideSharedGroups(value, here, shared || keyword.translatable === false, fields)
+  }
 }
 
 /**

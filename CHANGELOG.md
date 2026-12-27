@@ -47,8 +47,14 @@ when upgrading, as for every release.
   field with `Give exactly these forms for uk-UA: one, few, many, other.`, and a form that is
   empty or not text, or whose placeholders differ, is refused at the form. A translation that
   leaves the field out inherits the default locale's plural whole, never some forms of each, and
-  is listed as one fallback. The generated types write the field as `Plural`, and `plural` is
-  reserved as a schema name. An environment that already has a component named `plural` keeps
+  is listed as one fallback. A plural field is written in each locale, so it cannot be shared
+  across locales: one marked `translatable: false` is refused with
+  `A plural field is written in each locale: remove translatable.`, and one inside a group
+  marked `translatable: false` with
+  `A plural field cannot sit inside a field that is not translatable.` The component builder
+  offers Plural text no **Translatable** checkbox, and a field switched to it becomes
+  translatable. The generated types write the field as `Plural`, and `plural` is reserved as a
+  schema name. An environment that already has a component named `plural` keeps
   it, and the built-in type is then generated as `Plural2`. The MCP `validate_document` tool
   takes a `locale`, the project's default when left out, and checks a plural against that
   locale's forms as a save does.

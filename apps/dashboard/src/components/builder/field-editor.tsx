@@ -40,6 +40,7 @@ import {
   BLOCKS_TRANSLATE_WHOLE,
   boundsProblem,
   COMPONENT_TRANSLATES_ITSELF,
+  PLURAL_TRANSLATES_EACH_LOCALE,
   defaultProblem,
   optionsProblem,
   templateDefaultProblem,
@@ -248,11 +249,16 @@ export function FieldEditor({
       </FieldLayout>
 
       {/* Shown for every type except Component and Block list, where the
-          embedded component's own flags apply (§3.4). The sentence takes its
-          place rather than a checkbox that silently does nothing. */}
-      {field.type === 'blocks' || bare ? (
+          embedded component's own flags apply (§3.4), and Plural text, which
+          is always written in each locale. The sentence takes its place
+          rather than a checkbox that silently does nothing. */}
+      {field.type === 'blocks' || field.type === 'plural' || bare ? (
         <FieldDescription>
-          {field.type === 'blocks' ? BLOCKS_TRANSLATE_WHOLE : COMPONENT_TRANSLATES_ITSELF}
+          {field.type === 'blocks'
+            ? BLOCKS_TRANSLATE_WHOLE
+            : field.type === 'plural'
+              ? PLURAL_TRANSLATES_EACH_LOCALE
+              : COMPONENT_TRANSLATES_ITSELF}
         </FieldDescription>
       ) : (
         <FieldLayout

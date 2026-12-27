@@ -18,7 +18,9 @@ import {
   PLACEHOLDER_NAME_INVALID,
   PLACEHOLDERS_NEED_WIDGET,
   pluralDefinesItsShape,
+  PLURAL_INSIDE_SHARED,
   PLURAL_IS_FIELD,
+  PLURAL_IS_TRANSLATED,
   placeholdersAtMost,
   PREVIEW_IS_ROOT,
   metaValidator,
@@ -731,6 +733,78 @@ describe('the component settings', () => {
         properties: {
           items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
         },
+      }),
+    ).toBeNull()
+  })
+
+  it('keeps a plural written in each locale, never shared from the default one', () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+    const withItems = (items: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { items } })
+    const marked = (translatable: unknown) => ({
+      ...plural,
+      'x-quillet': { ...plural['x-quillet'], translatable },
+    })
+
+    expect(withItems(marked(false))).toEqual({
+      'content.properties.items.x-quillet.translatable': PLURAL_IS_TRANSLATED,
+    })
+    expect(PLURAL_IS_TRANSLATED).toBe(
+      'A plural field is written in each locale: remove translatable.',
+    )
+    // Wherever the plural sits: the flag means nothing a plural can honour.
+    expect(withItems({ type: 'array', items: marked(false) })).toEqual({
+      'content.properties.items.items.x-quillet.translatable': PLURAL_IS_TRANSLATED,
+    })
+    expect(withItems(marked(true))).toBeNull()
+    expect(withItems(plural)).toBeNull()
+    // A template's one text is shared as any other text is.
+    expect(
+      withItems({
+        type: 'string',
+        'x-quillet': { widget: 'template', placeholders: ['count'], translatable: false },
+      }),
+    ).toBeNull()
+  })
+
+  it('keeps a plural out of a group that is not translatable, which shares every field in it', () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural' } }
+    const group = (translatable: unknown, inside: Record<string, unknown>) => ({
+      type: 'object',
+      properties: {
+        meta: {
+          type: 'object',
+          ...(translatable === undefined ? {} : { 'x-quillet': { translatable } }),
+          properties: inside,
+        },
+      },
+    })
+
+    expect(validateSchemaDocument(group(false, { items: plural }))).toEqual({
+      'content.properties.meta.properties.items.x-quillet.widget': PLURAL_INSIDE_SHARED,
+    })
+    expect(PLURAL_INSIDE_SHARED).toBe(
+      'A plural field cannot sit inside a field that is not translatable.',
+    )
+    // Any depth: the flag is inherited by every field below the group.
+    expect(
+      validateSchemaDocument(
+        group(false, { deeper: { type: 'object', properties: { items: plural } } }),
+      ),
+    ).toEqual({
+      'content.properties.meta.properties.deeper.properties.items.x-quillet.widget':
+        PLURAL_INSIDE_SHARED,
+    })
+    expect(validateSchemaDocument(group(true, { items: plural }))).toBeNull()
+    expect(validateSchemaDocument(group(undefined, { items: plural }))).toBeNull()
+    // A list merges whole and falls back whole, so a plural in one is not shared.
+    expect(
+      validateSchemaDocument(group(false, { list: { type: 'array', items: plural } })),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { list: { type: 'array', items: plural } },
       }),
     ).toBeNull()
   })

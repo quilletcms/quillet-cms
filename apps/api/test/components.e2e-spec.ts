@@ -4144,5 +4144,32 @@ describe('component settings, end to end', () => {
         'content.properties.seats.default': 'This kind of field cannot have a default.',
       })
     })
+
+    it('refuses a plural that would be shared across locales', async () => {
+      const { api } = await fixture()
+      const res = await api
+        .put('_schemas/cart', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              items: { type: 'object', 'x-quillet': { widget: 'plural', translatable: false } },
+              meta: {
+                type: 'object',
+                'x-quillet': { translatable: false },
+                properties: { seats: { type: 'object', 'x-quillet': { widget: 'plural' } } },
+              },
+            },
+          },
+        })
+        .expect(422)
+      expect(res.body.error).toBe('validation_failed')
+      expect(res.body.fields).toEqual({
+        'content.properties.items.x-quillet.translatable':
+          'A plural field is written in each locale: remove translatable.',
+        'content.properties.meta.properties.seats.x-quillet.widget':
+          'A plural field cannot sit inside a field that is not translatable.',
+      })
+    })
   })
 })

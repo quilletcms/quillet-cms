@@ -37,12 +37,25 @@ export function typeLabel(type: BuilderType): string {
  *
  * Between a template and a plural the placeholders come over as well: they
  * mean the same thing in both, the names the text must hold.
+ *
+ * Translatable is carried except onto a plural, which is always translatable:
+ * its forms are the grammar of the locale that writes them, and the API
+ * refuses one shared across locales.
  */
 const HOLDS_PLACEHOLDERS: ReadonlySet<BuilderType> = new Set<BuilderType>(['template', 'plural'])
 
 export function retype(field: BuilderField, type: BuilderType): BuilderField {
   const { id, name, label, help, required, translatable } = field
-  const fresh = { ...newField(), id, name, label, help, required, translatable, type }
+  const fresh = {
+    ...newField(),
+    id,
+    name,
+    label,
+    help,
+    required,
+    translatable: type === 'plural' ? true : translatable,
+    type,
+  }
   return HOLDS_PLACEHOLDERS.has(field.type) && HOLDS_PLACEHOLDERS.has(type)
     ? { ...fresh, placeholders: [...field.placeholders] }
     : fresh
@@ -69,6 +82,10 @@ export const DEFAULT_OUTSIDE_RULES = "The default must satisfy the field's own r
 
 /** What a Block list says instead of offering a Translatable checkbox (§3.4). */
 export const BLOCKS_TRANSLATE_WHOLE = 'Inside a block list, blocks are translated whole.'
+
+/** What Plural text says instead of offering a Translatable checkbox. */
+export const PLURAL_TRANSLATES_EACH_LOCALE =
+  'Plural text is written in each locale, in its own forms.'
 
 /** The same, for an embedded component: its own fields carry the flags (§3.4). */
 export const COMPONENT_TRANSLATES_ITSELF =
@@ -239,7 +256,9 @@ function controlPathsOf(field: BuilderField): string[] {
   const shared =
     field.type === 'component'
       ? ['$ref']
-      : ['x-quillet.label', 'x-quillet.help', 'x-quillet.translatable']
+      : field.type === 'plural'
+        ? ['x-quillet.label', 'x-quillet.help']
+        : ['x-quillet.label', 'x-quillet.help', 'x-quillet.translatable']
   switch (field.type) {
     case 'text':
     case 'longtext':
@@ -281,6 +300,20 @@ function controlPathsOf(field: BuilderField): string[] {
     case 'blocks':
       return [...shared, 'items', 'minItems', 'maxItems']
   }
+}
+
+/**
+ * The paths a field of this type has no control for, and whose message is
+ * drawn on the row itself, relative to its property.
+ *
+ * A plural's two locale refusals: Plural text offers no Translatable checkbox,
+ * and the refusal of a plural inside a shared group is about the plural being
+ * there rather than about its type, so neither has a control to sit under —
+ * and the banner would send somebody to the JSON tab for a field the builder
+ * shows.
+ */
+function rowPathsOf(field: BuilderField): string[] {
+  return field.type === 'plural' ? ['x-quillet.translatable', 'x-quillet.widget'] : []
 }
 
 /** Where every message the server sent lands, and what is left over (§3.9). */
@@ -334,11 +367,17 @@ export function placeBuilderProblems(
     'x-quillet.singleton',
     'x-quillet.order',
   ])
+  /** A path drawn on a row rather than under a control, and that row's base. */
+  const onRow = new Map<string, string>()
   const collect = (list: readonly BuilderField[], prefix: string): void => {
     for (const field of list) {
       const base = `${prefix}properties.${field.name}`
       drawn.add(base)
       for (const path of controlPathsOf(field)) drawn.add(`${base}.${path}`)
+      for (const path of rowPathsOf(field)) {
+        drawn.add(`${base}.${path}`)
+        onRow.set(`${base}.${path}`, base)
+      }
       if (field.type === 'blocks') {
         field.blocks.forEach((_, index) => drawn.add(`${base}.items.oneOf.${index}.$ref`))
       }
@@ -375,7 +414,10 @@ export function placeBuilderProblems(
 
   return {
     at: (path) => byPath.get(path),
-    restOf: (base) => [...byPath].filter(([path]) => path === base).map(([, message]) => message),
+    restOf: (base) =>
+      [...byPath]
+        .filter(([path]) => path === base || onRow.get(path) === base)
+        .map(([, message]) => message),
     under: (base) =>
       [...byPath.keys()].some((path) => path === base || path.startsWith(`${base}.`)),
     unplaced,
