@@ -65,11 +65,13 @@ const EXAMPLES = [1, 2, 3, 5, 0, 11, 21, 100, 1.5, 1000000] as const
 
 /**
  * The first example number the locale's rules put in `form`, or `null` where
- * none of them does.
+ * none of them does — and for a tag the runtime has no rules for, whose
+ * numbers would be the runtime's default locale's, as `pluralCategories` says.
  */
 export function exampleFor(locale: string, form: PluralCategory): number | null {
   let rules: Intl.PluralRules
   try {
+    if (Intl.PluralRules.supportedLocalesOf(locale).length === 0) return null
     rules = new Intl.PluralRules(locale)
   } catch {
     return null

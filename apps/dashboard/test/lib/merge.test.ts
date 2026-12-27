@@ -145,48 +145,87 @@ describe('deepMergeWithFallbacks', () => {
     const { fallbacks } = deepMergeWithFallbacks({ a: 1 }, {}, 'hero.inner')
     expect(fallbacks).toEqual(['hero.inner.a'])
   })
+})
 
-  /**
-   * The paths a component shares across locales (§5), which the API's own
-   * merge has had since the component-builder work: the base wins there
-   * whatever the translation holds, and the path is deliberately not reported
-   * as inherited — it is not untranslated, it is somebody else's field.
-   */
-  describe('a shared path', () => {
-    it('takes the base’s value even where the override holds one', () => {
-      const { merged, fallbacks } = deepMergeWithFallbacks(
-        { title: 'Hello', sku: 'A1' },
-        { title: 'Hallo', sku: 'B2' },
+describe('shared paths', () => {
+  it('takes the base at a shared path, whatever the override holds', () => {
+    const shared = new Set(['sku'])
+    expect(
+      deepMergeWithFallbacks(
+        { sku: 'A-1', name: 'Chair' },
+        { sku: 'B-2', name: 'Stuhl' },
         '',
-        new Set(['sku']),
-      )
-      expect(merged).toEqual({ title: 'Hallo', sku: 'A1' })
-      // Not "inherited": a translator cannot edit it, and a row offering to
-      // start translating it would be an invitation the API refuses.
-      expect(fallbacks).toEqual([])
+        shared,
+      ),
+    ).toEqual({ merged: { sku: 'A-1', name: 'Stuhl' }, fallbacks: [] })
+  })
+
+  it('does not call a shared path a fallback: it is not untranslated, it is shared', () => {
+    const shared = new Set(['sku'])
+    expect(
+      deepMergeWithFallbacks({ sku: 'A-1', name: 'Chair' }, { name: 'Stuhl' }, '', shared),
+    ).toEqual({
+      merged: { sku: 'A-1', name: 'Stuhl' },
+      fallbacks: [],
     })
-
-    it('leaves the key off entirely where the base does not hold it', () => {
-      const { merged } = deepMergeWithFallbacks(
-        { title: 'Hello' },
-        { title: 'Hallo', sku: 'B2' },
-        '',
-        new Set(['sku']),
-      )
-      expect(Object.hasOwn(merged as object, 'sku')).toBe(false)
+    // The same body without the flag *is* a fallback: the difference between
+    // "nobody has translated this" and "this is not translated at all".
+    expect(deepMergeWithFallbacks({ sku: 'A-1', name: 'Chair' }, { name: 'Stuhl' })).toEqual({
+      merged: { sku: 'A-1', name: 'Stuhl' },
+      fallbacks: ['sku'],
     })
+  })
 
-    it('is whole rather than merged into, because one path may be an object', () => {
-      // A link, an image and a reference are each *one* shared path whose value
-      // is an object: merging into one would produce a link with the base's
-      // href and the translation's label.
-      const { merged } = deepMergeWithFallbacks(
-        { cta: { href: 'https://a.test', label: 'Go' } },
-        { cta: { label: 'Los' } },
+  it('works at a path inside a group and an embedded component', () => {
+    const shared = new Set(['specs.weight', 'cta.href'])
+    expect(
+      deepMergeWithFallbacks(
+        { specs: { weight: '4kg', note: 'EN' }, cta: { label: 'Shop', href: '/shop' } },
+        { specs: { weight: '9kg', note: 'DE' }, cta: { label: 'Kaufen', href: '/kaufen' } },
         '',
-        new Set(['cta']),
-      )
-      expect(merged).toEqual({ cta: { href: 'https://a.test', label: 'Go' } })
+        shared,
+      ),
+    ).toEqual({
+      merged: { specs: { weight: '4kg', note: 'DE' }, cta: { label: 'Kaufen', href: '/shop' } },
+      fallbacks: [],
+    })
+  })
+
+  it('keeps the base\u2019s absence: a shared path the base does not hold is absent', () => {
+    expect(deepMergeWithFallbacks({}, { sku: 'B-2' }, '', new Set(['sku']))).toEqual({
+      merged: {},
+      fallbacks: [],
+    })
+  })
+
+  it('is inert inside an array, because an array merges whole (\u00a75)', () => {
+    // `sections.*.sku` is never in the set — `sharedPathsOf` drops wildcards —
+    // and a path that names the array itself replaces the whole thing.
+    expect(
+      deepMergeWithFallbacks(
+        { sections: [{ sku: 'A-1' }] },
+        { sections: [{ sku: 'B-2' }, { sku: 'C-3' }] },
+        '',
+        new Set(['sections.0.sku']),
+      ),
+    ).toEqual({ merged: { sections: [{ sku: 'B-2' }, { sku: 'C-3' }] }, fallbacks: [] })
+  })
+
+  it('takes a whole object from the base at a shared pointer path', () => {
+    // A `link`, an `image` and an `x-quillet.ref` are each *one* path whose
+    // value is an object — the only shared paths that are not scalars — so the
+    // base wins the whole of it rather than field by field. Merged, this would
+    // be the base's `href` under the translation's `label`.
+    expect(
+      deepMergeWithFallbacks(
+        { more: { label: 'Shop', href: 'https://shop.test' } },
+        { more: { label: 'Kaufen' } },
+        '',
+        new Set(['more']),
+      ),
+    ).toEqual({
+      merged: { more: { label: 'Shop', href: 'https://shop.test' } },
+      fallbacks: [],
     })
   })
 })

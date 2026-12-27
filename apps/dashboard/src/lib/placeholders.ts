@@ -2,11 +2,14 @@
  * The `{{ name }}` placeholders a text holds, and the rule a template field and
  * each form of a plural field are held to.
  *
- * Copied from `apps/api/src/schemas/placeholders.ts` deliberately rather than
- * imported: the dashboard cannot import from the API workspace. The grammar is
- * the read clients' own, unchanged — a name is one or more identifiers joined by
- * dots, with optional whitespace inside the braces, and `\{{` is an escape that
- * names nothing. Where the two copies drift the API is right: this one only
+ * Copied from two API files deliberately rather than imported: the dashboard
+ * cannot import from the API workspace. `apps/api/src/schemas/placeholders.ts`
+ * gives the grammar, the name bound and the rule; `apps/api/src/schemas/x-quillet.ts`
+ * gives `MAX_PLACEHOLDERS`, `PLACEHOLDER_NAME_INVALID` and `placeholdersAtMost`
+ * (and `listedTwice` is `meta-validation.ts`'s). The grammar is the read
+ * clients' own, unchanged — a name is one or more identifiers joined by dots,
+ * with optional whitespace inside the braces, and `\{{` is an escape that
+ * names nothing. Where the copies drift the API is right: this one only
  * says before the save what the save would answer.
  */
 

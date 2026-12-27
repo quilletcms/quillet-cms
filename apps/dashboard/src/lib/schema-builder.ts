@@ -387,9 +387,11 @@ export function emitField(field: BuilderField): Record<string, unknown> {
       break
     case 'richtext':
     case 'code':
-    case 'template':
       property.type = 'string'
       break
+    // A template is text with holes in it, bounded as text is: the bounds
+    // count the text as written, `{{ name }}` and all.
+    case 'template':
     default:
       property.type = 'string'
       if (field.minLength !== undefined) property.minLength = field.minLength
@@ -705,10 +707,11 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
 
   // A string, in whichever of its ten shapes.
   field.default = property.default
+  field.maxLength = numberOr(property.maxLength)
   if (x.widget === 'template') {
+    field.minLength = numberOr(property.minLength)
     return { ...field, type: 'template', placeholders: placeholdersOf(x) }
   }
-  field.maxLength = numberOr(property.maxLength)
   if (x.widget === 'richtext') return { ...field, type: 'richtext' }
   if (x.widget === 'code') {
     const language = CODE_LANGUAGES.includes(x.language as CodeLanguage)

@@ -247,6 +247,46 @@ describe('the kinds a form can edit', () => {
     })
   })
 
+  it('takes a template with the length bounds a text field takes', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        minLength: 1,
+        maxLength: 160,
+        'x-quillet': { widget: 'template', placeholders: ['name'] },
+      }),
+    ).toEqual({
+      kind: 'template',
+      name: 'it',
+      label: 'it',
+      required: false,
+      translatable: true,
+      placeholders: ['name'],
+      minLength: 1,
+      maxLength: 160,
+    })
+  })
+
+  it('keeps a component holding a bounded template editable as a form', () => {
+    // The API accepts the bounds on a template, so the widget must not cost
+    // the whole component its form.
+    expect(
+      analyseSchema({
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          greeting: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160,
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+      }),
+    ).toMatchObject({ simple: true, fields: [{ kind: 'string' }, { kind: 'template' }] })
+  })
+
   it('takes a plural with the placeholders each form holds', () => {
     expect(
       fieldOf({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }, true),

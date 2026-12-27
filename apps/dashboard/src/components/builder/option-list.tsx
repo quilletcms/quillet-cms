@@ -27,7 +27,7 @@ interface OptionListProps {
    *
    * Asked on Add, before the entry is in: a refused entry stays in the box,
    * with the sentence under it, so it can be fixed rather than retyped. The
-   * sentence goes once the box changes. A list with no rule of its own —
+   * sentence goes once the box or the list changes. A list with no rule of its own —
    * a Select's options, whose two refusals are about the list as it stands —
    * takes whatever is typed.
    */
@@ -79,6 +79,7 @@ export function OptionList({
     }
     onChange([...options, value])
     setDraft('')
+    setRefusal(null)
     setAnnouncement(`${value} added.`)
   }
 
@@ -86,6 +87,9 @@ export function OptionList({
     const gone = options[at]
     const next = options.filter((_, index) => index !== at)
     onChange(next)
+    // The list the refusal was about is not the list any more: the name it
+    // turned away may well fit now, and Add will say so if it still does not.
+    setRefusal(null)
     setAnnouncement(`${gone} removed.`)
     if (next.length === 0) addControl.current?.focus()
     else refocus.current = Math.min(at, next.length - 1)

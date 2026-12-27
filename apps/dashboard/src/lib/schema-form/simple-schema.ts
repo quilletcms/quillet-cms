@@ -138,11 +138,10 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   ref: new Set([...ANNOTATIONS, 'type']),
   asset: new Set([...ANNOTATIONS, 'type']),
   link: new Set([...ANNOTATIONS, 'type']),
-  // A template's text is held by its placeholders rather than by bounds, and
-  // a plural's forms are its locale's: `properties` on one is a second,
-  // locale-blind answer to the question the widget answers (the API refuses
-  // it too, `PLURAL_DEFINES_ITS_SHAPE`).
-  template: new Set([...ANNOTATIONS, 'type']),
+  // A plural's forms are its locale's: `properties` on one is a second,
+  // locale-blind answer to the question the widget answers, and the API
+  // refuses it (`PLURAL_DEFINES_ITS_SHAPE`). A template has no entry: it is a
+  // string, and takes what a string takes, as rich text and code do.
   plural: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
@@ -531,11 +530,13 @@ function readLeaf(schema: Record<string, unknown>): LeafBody {
       throw new NotSimple(REASONS.unsupported)
     }
     if (widget === 'template') {
-      refuseUnknown(schema, 'template')
+      refuseUnknown(schema, 'string')
       refuseExtension(schema, PLACEHOLDER_EXTENSION)
       return {
         kind: 'template',
         placeholders: stringList(extensionOf(schema).placeholders) ?? [],
+        minLength: numberOr(schema.minLength),
+        maxLength: numberOr(schema.maxLength),
         default: typeof schema.default === 'string' ? schema.default : undefined,
       }
     }

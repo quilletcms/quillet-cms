@@ -121,7 +121,7 @@ describe('a field’s settings', () => {
     ['Markdown', ['Min length', 'Max length', 'Default']],
     ['Rich text', ['Max length']],
     ['Code', ['Language', 'Max length', 'Default']],
-    ['Text with placeholders', ['Placeholders', 'Default']],
+    ['Text with placeholders', ['Min length', 'Max length', 'Placeholders', 'Default']],
     ['Plural text', ['Placeholders']],
     ['Number', ['Minimum', 'Maximum', 'Default']],
     ['Integer', ['Minimum', 'Maximum', 'Default']],
@@ -277,6 +277,59 @@ describe('a field’s settings', () => {
     expect(within(row).getAllByRole('button', { name: /^Move (n\d+|more)$/ })).toHaveLength(20)
   })
 
+  it('clears a refusal once the refused name is added after all', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Plural text')
+    const box = within(row).getByLabelText('Placeholders')
+    const add = within(row).getByRole('button', { name: 'Add placeholder' })
+    for (let index = 0; index < 20; index++) await user.type(box, `n${index}{Enter}`)
+    await user.type(box, 'more')
+    await user.click(add)
+    expect(within(row).getByText('List at most 20 placeholders.')).toBeInTheDocument()
+
+    await user.click(within(row).getByRole('button', { name: 'Remove n0' }))
+    await user.click(add)
+    expect(within(row).getByRole('button', { name: 'Move more' })).toBeInTheDocument()
+    expect(within(row).queryByText('List at most 20 placeholders.')).toBeNull()
+  })
+
+  it('clears a refusal when a chip is removed', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Text with placeholders')
+    const box = within(row).getByLabelText('Placeholders')
+    await user.type(box, 'x{Enter}')
+    await user.type(box, 'x{Enter}')
+    expect(within(row).getByText('"x" is listed twice.')).toBeInTheDocument()
+
+    await user.click(within(row).getByRole('button', { name: 'Remove x' }))
+    expect(within(row).queryByText('"x" is listed twice.')).toBeNull()
+    await user.click(within(row).getByRole('button', { name: 'Add placeholder' }))
+    expect(within(row).getAllByRole('button', { name: 'Move x' })).toHaveLength(1)
+  })
+
+  it('keeps the placeholders when a template becomes a plural, and back', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Text with placeholders')
+    await user.type(within(row).getByLabelText('Placeholders'), 'count{Enter}')
+    await user.type(within(row).getByLabelText('Placeholders'), 'user.name{Enter}')
+
+    await choose(user, within(row), 'Type', 'Plural text')
+    const chips = /^Move (count|user\.name)$/
+    const names = () =>
+      within(row)
+        .queryAllByRole('button', { name: chips })
+        .map((chip) => chip.textContent)
+    expect(names()).toEqual(['count', 'user.name'])
+
+    await choose(user, within(row), 'Type', 'Text with placeholders')
+    expect(names()).toEqual(['count', 'user.name'])
+
+    // Not to a type that has no such list.
+    await choose(user, within(row), 'Type', 'Text')
+    await choose(user, within(row), 'Type', 'Plural text')
+    expect(names()).toEqual([])
+  })
+
   it('holds a template’s default to its placeholders before the save', async () => {
     const { user, row } = await openField('headline')
     await choose(user, within(row), 'Type', 'Text with placeholders')
@@ -412,6 +465,42 @@ describe('a field’s settings', () => {
       'aria-invalid',
       'true',
     )
+  })
+
+  it('puts the server’s refusal of one placeholder under the Placeholders control', async () => {
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: {
+              'content.properties.greeting.x-quillet.placeholders.1': '"name" is listed twice.',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    give('hero', {
+      ...HERO,
+      properties: {
+        ...HERO.properties,
+        greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+      },
+      'x-quillet': { ...HERO['x-quillet'], order: [...HERO['x-quillet'].order, 'greeting'] },
+    })
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const greeting = await screen.findByRole('listitem', { name: /^greeting/ })
+    expect(within(greeting).getByLabelText('Placeholders')).toHaveAccessibleDescription(
+      expect.stringContaining('"name" is listed twice.'),
+    )
+    expect(within(greeting).getByLabelText('Placeholders')).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('lets a row the server’s refusal opened be closed again', async () => {

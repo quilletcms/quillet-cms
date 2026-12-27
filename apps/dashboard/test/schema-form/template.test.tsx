@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LeafField } from '@/components/schema-form/leaf-field'
-import { renderWithProviders } from '../render'
+import { fx, hash } from '../msw/fixtures'
+import { renderRoute, renderWithProviders } from '../render'
+import { documentId, state } from '../msw/state'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
 
 type TemplateSpec = Extract<LeafSpec, { kind: 'template' }>
@@ -109,5 +111,42 @@ describe('a template field', () => {
     const { seen } = renderField({ kind: 'template', placeholders: ['name'] }, 'H')
     await user.clear(screen.getByRole('textbox'))
     expect(seen.value).toBeUndefined()
+  })
+})
+
+describe('a template field in the editor', () => {
+  const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
+
+  /** The page schema with a template of at most 12 characters, holding `content`. */
+  function pageHasGreeting(content: unknown) {
+    const schema = documentId('_schemas/page', 'en-US')
+    state.documents.set(schema, {
+      ...state.documents.get(schema)!,
+      content: {
+        type: 'object',
+        title: 'Page',
+        properties: {
+          title: { type: 'string' },
+          greeting: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12,
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+        'x-quillet': { order: ['title', 'greeting'] },
+      },
+    })
+    const id = documentId('landing/spring', 'en-US')
+    const row = state.documents.get(id)!
+    state.documents.set(id, fx.documentView({ ...row, content, contentHash: hash(content) }))
+  }
+
+  it('says a length bound under the box, as a text field does', async () => {
+    pageHasGreeting({ title: 'Spring sale', greeting: 'Welcome back, {{ name }}' })
+    await renderRoute(SPRING)
+    const box = await screen.findByRole('textbox', { name: 'greeting' })
+    expect(box).toHaveAccessibleDescription('Use at most 12 characters.')
   })
 })

@@ -177,9 +177,16 @@ export type LeafSpec = Named &
     | { kind: 'code'; language: CodeLanguage; maxLength?: number }
     /**
      * Text a client fills in: `x-quillet.widget: "template"`, holding exactly
-     * the declared `{{ placeholders }}`, in declared order (`[]` for none).
+     * the declared `{{ placeholders }}`, in declared order (`[]` for none),
+     * and held to a plain text field's length bounds.
      */
-    | { kind: 'template'; placeholders: string[]; default?: string }
+    | {
+        kind: 'template'
+        placeholders: string[]
+        minLength?: number
+        maxLength?: number
+        default?: string
+      }
     /**
      * One such text per plural form of the row's locale:
      * `x-quillet.widget: "plural"`. Which forms there are is the locale's, so

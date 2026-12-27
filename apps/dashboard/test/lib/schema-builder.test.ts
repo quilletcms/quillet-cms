@@ -483,6 +483,29 @@ describe('reading a schema back', () => {
     expect(emitSchema(parsed.component)).toEqual(body)
   })
 
+  it('keeps a template’s length bounds across the round trip, as a text field’s', () => {
+    const body = {
+      type: 'object',
+      properties: {
+        greeting: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 160,
+          'x-quillet': { widget: 'template', placeholders: ['name'] },
+        },
+      },
+      additionalProperties: false,
+      'x-quillet': { order: ['greeting'] },
+    }
+    const parsed = parseSchema(body)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields).toMatchObject([
+      { name: 'greeting', type: 'template', placeholders: ['name'], minLength: 1, maxLength: 160 },
+    ])
+    expect(emitSchema(parsed.component)).toEqual(body)
+  })
+
   it('keeps a list field’s default across the round trip', () => {
     // The array branch read `minItems`, `maxItems`, `uniqueItems` and the item
     // type and returned without ever reading `default` — the one asymmetry in

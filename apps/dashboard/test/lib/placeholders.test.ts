@@ -81,4 +81,12 @@ describe('the number a form is shown with', () => {
   it('is nothing for a form no candidate falls in', () => {
     expect(exampleFor('en-US', 'few')).toBeNull()
   })
+
+  it('is nothing for a tag the runtime has no rules for, never the runtime’s own default', () => {
+    // Its rules would be the runtime's default locale's, which label `other`
+    // with a number the tag's own language may not put there.
+    expect(exampleFor('xx-YY', 'other')).toBeNull()
+    expect(exampleFor('xx-YY', 'one')).toBeNull()
+    expect(exampleFor('not a tag', 'other')).toBeNull()
+  })
 })

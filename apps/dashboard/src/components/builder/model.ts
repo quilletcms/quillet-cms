@@ -34,10 +34,18 @@ export function typeLabel(type: BuilderType): string {
  *
  * The id comes over too, because the row on screen is the same row — keying it
  * anew would remount it and take the focus out of whatever was just used.
+ *
+ * Between a template and a plural the placeholders come over as well: they
+ * mean the same thing in both, the names the text must hold.
  */
+const HOLDS_PLACEHOLDERS: ReadonlySet<BuilderType> = new Set<BuilderType>(['template', 'plural'])
+
 export function retype(field: BuilderField, type: BuilderType): BuilderField {
   const { id, name, label, help, required, translatable } = field
-  return { ...newField(), id, name, label, help, required, translatable, type }
+  const fresh = { ...newField(), id, name, label, help, required, translatable, type }
+  return HOLDS_PLACEHOLDERS.has(field.type) && HOLDS_PLACEHOLDERS.has(type)
+    ? { ...fresh, placeholders: [...field.placeholders] }
+    : fresh
 }
 
 /** What to say on a minimum that exceeds its maximum (§3.4). */
@@ -242,7 +250,7 @@ function controlPathsOf(field: BuilderField): string[] {
     case 'code':
       return [...shared, 'x-quillet.language', 'maxLength', 'default']
     case 'template':
-      return [...shared, 'x-quillet.placeholders', 'default']
+      return [...shared, 'minLength', 'maxLength', 'x-quillet.placeholders', 'default']
     case 'plural':
       return [...shared, 'x-quillet.placeholders']
     case 'number':

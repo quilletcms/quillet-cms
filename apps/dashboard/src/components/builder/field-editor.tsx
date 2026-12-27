@@ -407,8 +407,8 @@ function Constraints({ field, base, problems, library, self, set }: ConstraintPr
         </>
       )
     case 'template':
-    case 'plural':
-      return (
+    case 'plural': {
+      const placeholders = (
         <OptionList
           label="Placeholders"
           help={`The names ${field.type === 'plural' ? 'each form' : 'the text'} must hold as {{ name }}: up to ${MAX_PLACEHOLDERS}, each like count or user.name and at most ${MAX_PLACEHOLDER_NAME_LENGTH} characters.`}
@@ -420,6 +420,31 @@ function Constraints({ field, base, problems, library, self, set }: ConstraintPr
           error={problems.at(`${base}.x-quillet.placeholders`)}
         />
       )
+      if (field.type === 'plural') return placeholders
+      // A template is bounded as text is, so it offers a text field's two
+      // bounds: a builder save would otherwise drop the ones it was read with.
+      return (
+        <>
+          <NumberSetting
+            label="Min length"
+            value={field.minLength}
+            onChange={(next) => set({ minLength: next })}
+            error={
+              problems.at(`${base}.minLength`) ??
+              boundsProblem(field.minLength, field.maxLength) ??
+              undefined
+            }
+          />
+          <NumberSetting
+            label="Max length"
+            value={field.maxLength}
+            onChange={(next) => set({ maxLength: next })}
+            error={problems.at(`${base}.maxLength`)}
+          />
+          {placeholders}
+        </>
+      )
+    }
     case 'number':
     case 'integer':
       return (
