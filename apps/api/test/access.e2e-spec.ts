@@ -1,9 +1,12 @@
+import { HttpException } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import { AccessService } from '../src/access/access.service'
 import { ApiKey, type ApiKeyDocument } from '../src/keys/schemas/api-key.schema'
 import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import {
+  basicAuth,
   createKey,
   createProject,
   registerAndLogin,
@@ -94,6 +97,63 @@ describe('access groups and limits', () => {
     expect(limited.body.limits).toEqual([
       expect.objectContaining({ path: 'email/', groups: ['web'] }),
     ])
+  })
+
+  it('keeps the groups and limits of an old project row through a save of a stale read', async () => {
+    const old = await createProject(harness.app, owner.cookie)
+    const id = new Types.ObjectId(old.id)
+    await projects().collection.updateOne(
+      { _id: id },
+      { $unset: { accessGroups: '', accessLimits: '' } },
+    )
+    // Read as the guard reads it, before the access writes land.
+    const stale = await projects().findById(id).exec()
+    if (!stale) throw new Error('the project row is gone')
+
+    const service = harness.app.get(AccessService)
+    await service.createGroup((await projects().findById(id).exec())!, 'web')
+    await service.setLimit(
+      (await projects().findById(id).exec())!,
+      { kind: 'folder', path: 'email/', access: 'limited', groups: ['web'] },
+      `user:${owner.user.id}`,
+    )
+
+    // An unrelated change, saved the way `ProjectsService.update` saves.
+    stale.name = 'Renamed meanwhile'
+    await stale.save()
+
+    const raw = await projects().collection.findOne({ _id: id })
+    expect(raw?.name).toBe('Renamed meanwhile')
+    expect(raw?.accessGroups).toEqual([expect.objectContaining({ name: 'web' })])
+    expect(raw?.accessLimits).toEqual([expect.objectContaining({ kind: 'folder', path: 'email/' })])
+  })
+
+  it('lets a cli key of the project read access, and no other key', async () => {
+    const own = await createKey(harness.app, owner.cookie, project.slug, { kind: 'cli' })
+    const deliveryKey = await createKey(harness.app, owner.cookie, project.slug, {
+      kind: 'delivery',
+      env: 'prod',
+      scopes: ['content:read'],
+    })
+    const other = await createProject(harness.app, owner.cookie)
+    const elsewhere = await createKey(harness.app, owner.cookie, other.slug, { kind: 'cli' })
+    const asKey = (key: { keyId: string; secret: string }) => basicAuth(key.keyId, key.secret)
+
+    const answer = await http().get(base()).set('Authorization', asKey(own)).expect(200)
+    expect(answer.body).toEqual(await read())
+
+    // What the same keys hear on another viewer route of the project.
+    const environments = `/api/v1/projects/${project.slug}/environments`
+    for (const [key, status] of [
+      [elsewhere, 404],
+      [deliveryKey, 403],
+    ] as const) {
+      const there = await http().get(environments).set('Authorization', asKey(key))
+      const here = await http().get(base()).set('Authorization', asKey(key))
+      expect(there.status).toBe(status)
+      expect(here.status).toBe(status)
+      expect(here.body).toEqual(there.body)
+    }
   })
 
   it('lets only an owner create a group', async () => {
@@ -190,6 +250,7 @@ describe('access groups and limits', () => {
   })
 
   it('keeps a limit that loses its last group, read by no key', async () => {
+    expect(await limitAt('folder', 'email/')).toMatchObject({ groups: ['backend'] })
     await setLimit({ kind: 'folder', path: 'email/', access: 'limited', groups: [] }).expect(200)
     expect(await limitAt('folder', 'email/')).toMatchObject({ groups: [] })
   })
@@ -341,5 +402,194 @@ describe('access groups and limits', () => {
       .set('Cookie', owner.cookie)
       .send({ kind: 'lake', path: 'lake-7', access: 'limited', groups: [] })
       .expect(200)
+  })
+
+  /**
+   * Each case reads the row as the guard would, changes it behind that read,
+   * then hands the service the stale document: the in-memory rule passes, so
+   * only the write's own condition can refuse it.
+   */
+  describe('a write that lost its race', () => {
+    const service = () => harness.app.get(AccessService)
+    const group = (name: string) => ({ _id: new Types.ObjectId(), name, createdAt: new Date() })
+    const limit = (kind: 'folder' | 'lake', path: string, groupIds: Types.ObjectId[] = []) => ({
+      kind,
+      path,
+      groupIds,
+      updatedAt: new Date(),
+      updatedBy: 'user:meanwhile',
+    })
+
+    /** A project with these stored fields, read once and then changed by `meanwhile`, if given. */
+    const staleProject = async (
+      stored: { accessGroups?: unknown[]; accessLimits?: unknown[] },
+      meanwhile?: Record<string, unknown>,
+    ) => {
+      const made = await createProject(harness.app, owner.cookie)
+      const id = new Types.ObjectId(made.id)
+      await projects().collection.updateOne(
+        { _id: id },
+        { $set: { accessGroups: [], accessLimits: [], ...stored } },
+      )
+      const stale = await projects().findById(id).exec()
+      if (!stale) throw new Error('the project row is gone')
+      if (meanwhile) await projects().collection.updateOne({ _id: id }, meanwhile)
+      const row = async () => {
+        const raw = await projects().collection.findOne({ _id: id })
+        return { accessGroups: raw?.accessGroups, accessLimits: raw?.accessLimits }
+      }
+      return { stale, id, before: await row(), row }
+    }
+
+    /** What the service threw, as the HTTP answer would carry it. */
+    const refusal = async (attempt: Promise<unknown>) => {
+      try {
+        await attempt
+      } catch (err) {
+        if (err instanceof HttpException)
+          return { status: err.getStatus(), body: err.getResponse() }
+        throw err
+      }
+      throw new Error('the write went through')
+    }
+    const fieldsOf = (answer: { status: number; body: unknown }) => {
+      expect(answer.status).toBe(422)
+      return (answer.body as { fields: Record<string, string> }).fields
+    }
+    const limited = (kind: 'folder' | 'lake', path: string, groups: string[] = []) =>
+      ({ kind, path, access: 'limited', groups }) as const
+
+    it('refuses a folder inside one limited meanwhile', async () => {
+      const { stale, before, row } = await staleProject(
+        {},
+        { $push: { accessLimits: limit('folder', 'a/') } },
+      )
+      const answer = await refusal(service().setLimit(stale, limited('folder', 'a/b/c/'), 'user:x'))
+      expect(fieldsOf(answer)).toEqual({
+        path: '"a/" is already limited. Limits cannot be nested; change that one instead.',
+      })
+      expect(await row()).toEqual(before)
+    })
+
+    it('refuses a folder above one limited meanwhile', async () => {
+      const { stale, before, row } = await staleProject(
+        {},
+        { $push: { accessLimits: limit('folder', 'a/b/c/') } },
+      )
+      const answer = await refusal(service().setLimit(stale, limited('folder', 'a/b/'), 'user:x'))
+      expect(fieldsOf(answer)).toEqual({
+        path: '"a/b/c/" is already limited. Limits cannot be nested; change that one instead.',
+      })
+      expect(await row()).toEqual(before)
+    })
+
+    it('still limits a folder beside one limited meanwhile, or a lake of its name', async () => {
+      const { stale, row } = await staleProject(
+        {},
+        { $push: { accessLimits: { $each: [limit('folder', 'a/bc/'), limit('lake', 'a')] } } },
+      )
+      const view = await service().setLimit(stale, limited('folder', 'a/b/'), 'user:x')
+      expect(view.limits.map((one) => `${one.kind}:${one.path}`)).toEqual([
+        'folder:a/b/',
+        'folder:a/bc/',
+        'lake:a',
+      ])
+      expect((await row()).accessLimits).toHaveLength(3)
+    })
+
+    it('refuses a new limit to a group deleted meanwhile', async () => {
+      const web = group('web')
+      const { stale, before, row } = await staleProject(
+        { accessGroups: [web] },
+        { $pull: { accessGroups: { _id: web._id } } },
+      )
+      const answer = await refusal(
+        service().setLimit(stale, limited('folder', 'x/', ['web']), 'user:x'),
+      )
+      expect(fieldsOf(answer)).toEqual({ groups: 'No such access group: web.' })
+      expect(await row()).toEqual(before)
+    })
+
+    it('refuses to change a limit to a group deleted meanwhile', async () => {
+      const web = group('web')
+      const { stale, before, row } = await staleProject(
+        { accessGroups: [web], accessLimits: [limit('folder', 'x/')] },
+        { $pull: { accessGroups: { _id: web._id } } },
+      )
+      const answer = await refusal(
+        service().setLimit(stale, limited('folder', 'x/', ['web']), 'user:x'),
+      )
+      expect(fieldsOf(answer)).toEqual({ groups: 'No such access group: web.' })
+      expect(await row()).toEqual(before)
+    })
+
+    it('refuses to delete a group a limit came to name meanwhile', async () => {
+      const web = group('web')
+      const { stale, before, row } = await staleProject(
+        { accessGroups: [web] },
+        { $push: { accessLimits: limit('folder', 'x/', [web._id]) } },
+      )
+      const answer = await refusal(service().deleteGroup(stale, 'web'))
+      expect(answer).toEqual({
+        status: 409,
+        body: {
+          error: 'group_in_use',
+          message: 'Move its keys and its limits to another group first.',
+        },
+      })
+      expect(await row()).toEqual(before)
+    })
+
+    it('refuses a group past the cap reached meanwhile', async () => {
+      const groups = Array.from({ length: 49 }, (_, at) => group(`g${at}`))
+      const { stale, before, row } = await staleProject(
+        { accessGroups: groups },
+        { $push: { accessGroups: group('g49') } },
+      )
+      const answer = await refusal(service().createGroup(stale, 'one-more'))
+      expect(fieldsOf(answer)).toEqual({ _form: 'A project has at most 50 access groups.' })
+      expect(await row()).toEqual(before)
+    })
+
+    it('refuses a limit past the cap reached meanwhile', async () => {
+      const limits = Array.from({ length: 199 }, (_, at) => limit('lake', `lake-${at}`))
+      const { stale, before, row } = await staleProject(
+        { accessLimits: limits },
+        { $push: { accessLimits: limit('lake', 'lake-199') } },
+      )
+      const answer = await refusal(service().setLimit(stale, limited('lake', 'one-more'), 'user:x'))
+      expect(fieldsOf(answer)).toEqual({ _form: 'A project has at most 200 limits.' })
+      expect(await row()).toEqual(before)
+    })
+
+    it('answers conflict when the fresh read is beaten too', async () => {
+      // Two reads of the row before a limit on "b/" lands: the service's own
+      // second read is handed the second one, so its condition misses again.
+      const { stale, id, row } = await staleProject({})
+      const again = await projects().findById(id).exec()
+      await projects().collection.updateOne(
+        { _id: id },
+        { $push: { accessLimits: limit('folder', 'b/') } },
+      )
+      const before = await row()
+      const findById = jest
+        .spyOn(projects(), 'findById')
+        .mockReturnValueOnce({ exec: async () => again } as never)
+      try {
+        const answer = await refusal(service().setLimit(stale, limited('folder', 'b/c/'), 'user:x'))
+        expect(answer).toEqual({
+          status: 409,
+          body: {
+            error: 'conflict',
+            message:
+              'Somebody changed this project’s access at the same moment. Read it again and retry.',
+          },
+        })
+        expect(findById).toHaveBeenCalledTimes(1)
+      } finally {
+        findById.mockRestore()
+      }
+      expect(await row()).toEqual(before)
+    })
   })
 })

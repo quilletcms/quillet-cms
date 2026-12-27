@@ -1,7 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
 import { SchemaTypes, type HydratedDocument, type Types } from 'mongoose'
 
-/** One access group, as the project row stores it. Named in every view; the id stays inside. */
+/**
+ * One access group, as the project row stores it. Paths and bodies name it;
+ * its view carries the id too, and keys and limits hold it by that id.
+ */
 @Schema({ _id: true })
 export class AccessGroup {
   _id!: Types.ObjectId
@@ -108,20 +111,25 @@ export class Project {
    * rename touches this row and nothing else.
    *
    * The project's rather than an environment's: a group is about who reads,
-   * and the same reader reads every environment. Absent on a row written
-   * before access groups existed, which reads as `[]` — see `limitsOf`.
+   * and the same reader reads every environment.
+   *
+   * No stored default, here or on `accessLimits`: a default is written back
+   * by any `save()` of a document read from a row that lacks the field, so a
+   * stale document saved after a group or limit was written would replace
+   * them with `[]` and make limited content public. Absent — on a row written
+   * before access groups existed, or on a project that never had one — reads
+   * as `[]` everywhere; see `limitsOf`.
    */
-  @Prop({ type: [AccessGroupSchema], default: [] })
-  accessGroups!: AccessGroup[]
+  @Prop({ type: [AccessGroupSchema], default: undefined })
+  accessGroups?: AccessGroup[]
 
   /**
    * The folders and data lakes only some delivery keys may read. Content no
    * limit names is public: every delivery key of the environment reads it.
-   * Absent on a row written before access groups existed, which limits
-   * nothing.
+   * Absent on a row that never had a limit, which limits nothing.
    */
-  @Prop({ type: [AccessLimitSchema], default: [] })
-  accessLimits!: AccessLimitRow[]
+  @Prop({ type: [AccessLimitSchema], default: undefined })
+  accessLimits?: AccessLimitRow[]
 
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date

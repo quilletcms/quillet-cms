@@ -852,6 +852,24 @@ describe('a delivery key’s access group', () => {
     expect(row?.groupChangedBy).toMatch(/^user:/)
   })
 
+  it('leaves a key untouched when the patch keeps its group', async () => {
+    const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+    const grouped = (await mint({ group: 'web' }).expect(201)).body as { keyId: string }
+    const loose = (await mint({}).expect(201)).body as { keyId: string }
+
+    for (const [keyId, group] of [
+      [grouped.keyId, 'web'],
+      [loose.keyId, null],
+    ] as const) {
+      const kept = await http().patch(keyPath(keyId)).set('Cookie', cookie).send({ group })
+      expect(kept.status).toBe(200)
+      expect(kept.body).toMatchObject({ keyId, group, groupChangedAt: null })
+      const row = await keys.findOne({ keyId }).exec()
+      expect(row?.groupChangedAt).toBeNull()
+      expect(row?.groupChangedBy).toBeNull()
+    }
+  })
+
   it('lets only an owner move a key, and never a revoked one', async () => {
     const minted = await mint({ group: 'web' }).expect(201)
     const keyId = (minted.body as { keyId: string }).keyId

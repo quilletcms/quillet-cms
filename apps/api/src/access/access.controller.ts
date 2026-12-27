@@ -19,7 +19,7 @@ import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
-import { SESSION_AUTH } from '../openapi/security'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { AccessService } from './access.service'
@@ -39,7 +39,8 @@ import type { AccessGroupView, AccessView } from './views'
  * Anyone on the project may read them: an editor deciding where to put content
  * has to know who will read it there. Only an owner changes them, because a
  * change decides what a credential outside the project can read. Groups are
- * named in paths, bodies and views; their ids stay inside the server.
+ * named in paths and bodies; a group's view also carries its id, which keys
+ * and limits hold it by.
  */
 @Controller('api/v1/projects/:project/access')
 @UseGuards(ActorGuard, ProjectRoleGuard)
@@ -53,10 +54,11 @@ export class AccessController {
     id: 'access.get',
     summary: 'Read a project’s access groups and limits',
     description:
-      'Viewers and above. Content no limit names is public: every delivery key of the ' +
-      'environment reads it. A limit names the groups whose delivery keys read it, and a ' +
-      'limit with no groups is read by none.',
-    auth: [SESSION_AUTH],
+      'Viewers and above. A `cli` key of the project may read it too, as it may read the ' +
+      'project; a delivery key may not. Content no limit names is public: every delivery ' +
+      'key of the environment reads it. A limit names the groups whose delivery keys read ' +
+      'it, and a limit with no groups is read by none.',
+    auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     status: 200,
     response: view('AccessView'),

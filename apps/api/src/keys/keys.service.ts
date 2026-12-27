@@ -215,7 +215,8 @@ export class KeysService {
    * revoked key is refused — it reads nothing, and its group is part of the
    * record of what it could read — and the write is conditioned on it still
    * not being revoked. A cli key is refused a group; moving one to `null`
-   * changes nothing it did not already have.
+   * changes nothing it did not already have. A patch that keeps the key's
+   * group answers the key as it is, without restamping who moved it when.
    */
   async setGroup(
     projectId: string,
@@ -231,11 +232,15 @@ export class KeysService {
     if (key.kind !== 'delivery' && groupId) {
       throw new FieldValidationException({ group: GROUP_ONLY_FOR_DELIVERY }, COULD_NOT_MOVE)
     }
+    const current = key.groupId ?? null
+    if (current === null ? groupId === null : groupId !== null && current.equals(groupId)) {
+      return key
+    }
     const updated = await this.keys
       .findOneAndUpdate(
         { _id: key._id, revokedAt: null },
         { $set: { groupId, groupChangedAt: new Date(), groupChangedBy: actor } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec()
     if (!updated) throw new FieldValidationException({ group: KEY_IS_REVOKED }, COULD_NOT_MOVE)

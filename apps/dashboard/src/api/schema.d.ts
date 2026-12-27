@@ -453,7 +453,7 @@ export interface paths {
         };
         /**
          * Read a project’s access groups and limits
-         * @description Viewers and above. Content no limit names is public: every delivery key of the environment reads it. A limit names the groups whose delivery keys read it, and a limit with no groups is read by none.
+         * @description Viewers and above. A `cli` key of the project may read it too, as it may read the project; a delivery key may not. Content no limit names is public: every delivery key of the environment reads it. A limit names the groups whose delivery keys read it, and a limit with no groups is read by none.
          */
         get: operations["access.get"];
         put?: never;

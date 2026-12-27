@@ -73,7 +73,7 @@ export class AccessService {
             [`accessGroups.${MAX_GROUPS - 1}`]: { $exists: false },
           },
           { $push: { accessGroups: group } },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec()
       return updated ? toAccessGroupView(group) : null
@@ -99,7 +99,7 @@ export class AccessService {
             'accessGroups.name': { $ne: name },
           },
           { $set: { 'accessGroups.$[group].name': name } },
-          { new: true, arrayFilters: [{ 'group._id': group._id }] },
+          { returnDocument: 'after', arrayFilters: [{ 'group._id': group._id }] },
         )
         .exec()
       return updated ? { ...toAccessGroupView(group), name } : null
@@ -110,9 +110,9 @@ export class AccessService {
    * Deletes a group no live key belongs to and no limit names.
    *
    * The limit half is in the write's condition. The key half is a read of
-   * another collection, so a key moved into the group in the same moment can
-   * outlive it; such a key reads public content only, as a key with no group
-   * does, because no limit names a group that is gone.
+   * another collection, so a key moved into the group, or minted with it, in
+   * the same moment can outlive it; such a key reads public content only, as
+   * a key with no group does, because no limit names a group that is gone.
    */
   async deleteGroup(project: ProjectDocument, name: string): Promise<void> {
     await this.write(project, async (current) => {
@@ -131,7 +131,7 @@ export class AccessService {
         .findOneAndUpdate(
           { _id: current._id, 'accessGroups._id': id, 'accessLimits.groupIds': { $ne: id } },
           { $pull: { accessGroups: { _id: id } } },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec()
       return updated ? true : null
@@ -162,7 +162,7 @@ export class AccessService {
         .findOneAndUpdate(
           { _id: project._id },
           { $pull: { accessLimits: { kind, path } } },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec()
       if (!updated) throw new NotFoundException(NO_SUCH_PROJECT)
@@ -206,7 +206,10 @@ export class AccessService {
                   'accessLimits.$[limit].updatedBy': stamp.updatedBy,
                 },
               },
-              { new: true, arrayFilters: [{ 'limit.kind': kind, 'limit.path': path }] },
+              {
+                returnDocument: 'after',
+                arrayFilters: [{ 'limit.kind': kind, 'limit.path': path }],
+              },
             )
             .exec()
         : await this.projects
@@ -222,7 +225,7 @@ export class AccessService {
                 ],
               },
               { $push: { accessLimits: { kind, path, groupIds, ...stamp } } },
-              { new: true },
+              { returnDocument: 'after' },
             )
             .exec()
       return updated ? toAccessView(updated) : null

@@ -51,12 +51,14 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   and not under `_schemas/` or `_lakes/`; a lake is its name; neither has to exist yet. A limit
   set to no group is read by no delivery key, and becomes public only when it is set public. A
   folder inside or above a limited folder cannot be limited, and a project holds at most 200
-  limits. `GET …/access` answers the groups and limits to anyone on the project, with who
-  changed each limit last. Renaming a group (`PATCH …/access/groups/{group}`) carries its keys
-  and limits with it, and deleting one (`DELETE …/access/groups/{group}`) is refused with
-  `409 group_in_use` while a key that is not revoked belongs to it or a limit names it. Groups and
-  limits belong to the project, not to an environment, and only an owner changes them. The
-  delivery API does not apply limits yet.
+  limits. `GET …/access` answers the groups and limits to anyone on the project and to its
+  `cli` keys, with who changed each limit last. Renaming a group
+  (`PATCH …/access/groups/{group}`) carries its keys and limits with it, and deleting one
+  (`DELETE …/access/groups/{group}`) is refused with `409 group_in_use` while a key that is not
+  revoked belongs to it or a limit names it. Groups and limits belong to the project, not to an
+  environment, and only an owner changes them. The delivery API does not apply limits yet. A
+  project restored from a backup comes back without its access groups and limits, so limit its
+  folders and lakes again before minting delivery keys for it.
 - **A delivery key's access group.** Minting a delivery key takes an optional `group`, and
   `PATCH /api/v1/projects/{project}/keys/{keyId}` moves a key to another group or to none
   (`group: null`). The key keeps its `keyId` and its secret, so a site holding it keeps working;
