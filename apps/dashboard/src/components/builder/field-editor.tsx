@@ -15,6 +15,11 @@ import {
 } from '@/components/ui/select'
 import { useLazyModule } from '@/lib/use-lazy-module'
 import {
+  MAX_PLACEHOLDER_NAME_LENGTH,
+  MAX_PLACEHOLDERS,
+  placeholderNameProblem,
+} from '@/lib/placeholders'
+import {
   BUILDER_TYPES,
   CODE_LANGUAGES,
   LEAF_ONLY,
@@ -35,8 +40,10 @@ import {
   BLOCKS_TRANSLATE_WHOLE,
   boundsProblem,
   COMPONENT_TRANSLATES_ITSELF,
+  PLURAL_TRANSLATES_EACH_LOCALE,
   defaultProblem,
   optionsProblem,
+  templateDefaultProblem,
   retype,
   retypeWarning,
   type BuilderProblems,
@@ -242,11 +249,16 @@ export function FieldEditor({
       </FieldLayout>
 
       {/* Shown for every type except Component and Block list, where the
-          embedded component's own flags apply (§3.4). The sentence takes its
-          place rather than a checkbox that silently does nothing. */}
-      {field.type === 'blocks' || bare ? (
+          embedded component's own flags apply (§3.4), and Plural text, which
+          is always written in each locale. The sentence takes its place
+          rather than a checkbox that silently does nothing. */}
+      {field.type === 'blocks' || field.type === 'plural' || bare ? (
         <FieldDescription>
-          {field.type === 'blocks' ? BLOCKS_TRANSLATE_WHOLE : COMPONENT_TRANSLATES_ITSELF}
+          {field.type === 'blocks'
+            ? BLOCKS_TRANSLATE_WHOLE
+            : field.type === 'plural'
+              ? PLURAL_TRANSLATES_EACH_LOCALE
+              : COMPONENT_TRANSLATES_ITSELF}
         </FieldDescription>
       ) : (
         <FieldLayout
@@ -281,7 +293,12 @@ export function FieldEditor({
         <DefaultControl
           field={field}
           onChange={(next) => set({ default: next })}
-          error={problems.at(`${base}.default`) ?? defaultProblem(field, validate) ?? undefined}
+          error={
+            problems.at(`${base}.default`) ??
+            defaultProblem(field, validate) ??
+            templateDefaultProblem(field) ??
+            undefined
+          }
         />
       ) : null}
 
@@ -395,6 +412,45 @@ function Constraints({ field, base, problems, library, self, set }: ConstraintPr
           />
         </>
       )
+    case 'template':
+    case 'plural': {
+      const placeholders = (
+        <OptionList
+          label="Placeholders"
+          help={`The names ${field.type === 'plural' ? 'each form' : 'the text'} must hold as {{ name }}: up to ${MAX_PLACEHOLDERS}, each like count or user.name and at most ${MAX_PLACEHOLDER_NAME_LENGTH} characters.`}
+          addLabel="Add placeholder"
+          options={field.placeholders}
+          onChange={(placeholders) => set({ placeholders })}
+          maxLength={null}
+          refuse={placeholderNameProblem}
+          error={problems.at(`${base}.x-quillet.placeholders`)}
+        />
+      )
+      if (field.type === 'plural') return placeholders
+      // A template is bounded as text is, so it offers a text field's two
+      // bounds: a builder save would otherwise drop the ones it was read with.
+      return (
+        <>
+          <NumberSetting
+            label="Min length"
+            value={field.minLength}
+            onChange={(next) => set({ minLength: next })}
+            error={
+              problems.at(`${base}.minLength`) ??
+              boundsProblem(field.minLength, field.maxLength) ??
+              undefined
+            }
+          />
+          <NumberSetting
+            label="Max length"
+            value={field.maxLength}
+            onChange={(next) => set({ maxLength: next })}
+            error={problems.at(`${base}.maxLength`)}
+          />
+          {placeholders}
+        </>
+      )
+    }
     case 'number':
     case 'integer':
       return (

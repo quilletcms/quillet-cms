@@ -101,7 +101,12 @@ export function DefaultControl({ field, onChange, error }: DefaultControlProps) 
             />
           )
         }
-        if (field.type === 'longtext' || field.type === 'markdown' || field.type === 'code') {
+        if (
+          field.type === 'longtext' ||
+          field.type === 'markdown' ||
+          field.type === 'code' ||
+          field.type === 'template'
+        ) {
           return (
             <Textarea
               {...wiring}

@@ -94,6 +94,35 @@ describe('what the builder emits', () => {
     })
   })
 
+  it('emits a template with its placeholders, and none where it declares none', () => {
+    expect(
+      emitSchema(oneField('template', { placeholders: ['name', 'user.city'] })).properties,
+    ).toEqual({
+      headline: {
+        type: 'string',
+        'x-quillet': { widget: 'template', placeholders: ['name', 'user.city'] },
+      },
+    })
+    expect(emitSchema(oneField('template')).properties).toEqual({
+      headline: { type: 'string', 'x-quillet': { widget: 'template' } },
+    })
+  })
+
+  it('emits a plural as an object the widget shapes, with no default', () => {
+    expect(
+      emitSchema(oneField('plural', { placeholders: ['count'], default: 'stale' })).properties,
+    ).toEqual({
+      headline: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+    })
+  })
+
+  it('names the two new types as the select offers them', () => {
+    expect(BUILDER_TYPES.filter((entry) => ['template', 'plural'].includes(entry.value))).toEqual([
+      { value: 'template', label: 'Text with placeholders', group: 'Text' },
+      { value: 'plural', label: 'Plural text', group: 'Text' },
+    ])
+  })
+
   it('emits a select as an enum', () => {
     expect(emitSchema(oneField('select', { options: ['s', 'm', 'l'] })).properties).toEqual({
       headline: { type: 'string', enum: ['s', 'm', 'l'] },
@@ -423,6 +452,60 @@ describe('reading a schema back', () => {
     expect(parsed.reason).toContain('Edit it as JSON.')
   })
 
+  it('keeps a template’s and a plural’s widget and placeholders across the round trip', () => {
+    // The API accepts both widgets, so a schema holding them is one the
+    // builder is handed; a widget list here that lacked either would drop it
+    // on the next save.
+    const body = {
+      type: 'object',
+      properties: {
+        greeting: {
+          type: 'string',
+          default: 'Hello, {{ name }}',
+          'x-quillet': { widget: 'template', placeholders: ['name'] },
+        },
+        items: {
+          type: 'object',
+          'x-quillet': { label: 'Items', widget: 'plural', placeholders: ['count', 'user.name'] },
+        },
+      },
+      required: ['items'],
+      additionalProperties: false,
+      'x-quillet': { order: ['greeting', 'items'] },
+    }
+    const parsed = parseSchema(body)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields).toMatchObject([
+      { name: 'greeting', type: 'template', placeholders: ['name'], default: 'Hello, {{ name }}' },
+      { name: 'items', type: 'plural', placeholders: ['count', 'user.name'] },
+    ])
+    expect(emitSchema(parsed.component)).toEqual(body)
+  })
+
+  it('keeps a template’s length bounds across the round trip, as a text field’s', () => {
+    const body = {
+      type: 'object',
+      properties: {
+        greeting: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 160,
+          'x-quillet': { widget: 'template', placeholders: ['name'] },
+        },
+      },
+      additionalProperties: false,
+      'x-quillet': { order: ['greeting'] },
+    }
+    const parsed = parseSchema(body)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields).toMatchObject([
+      { name: 'greeting', type: 'template', placeholders: ['name'], minLength: 1, maxLength: 160 },
+    ])
+    expect(emitSchema(parsed.component)).toEqual(body)
+  })
+
   it('keeps a list field’s default across the round trip', () => {
     // The array branch read `minItems`, `maxItems`, `uniqueItems` and the item
     // type and returned without ever reading `default` — the one asymmetry in
@@ -559,6 +642,33 @@ describe('reading a schema back', () => {
     expect(parsed).toMatchObject({ buildable: false })
     if (parsed.buildable !== false) return
     expect(parsed.reason).toContain('`deprecated` on `address.city`')
+  })
+
+  it('refuses a text field with a pattern, which it has no control for, rather than drop it', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', minLength: 1, pattern: '^[a-z-]+$' },
+        greeting: {
+          type: 'string',
+          pattern: '^Hi',
+          'x-quillet': { widget: 'template', placeholders: ['name'] },
+        },
+      },
+    }
+    // The form edits it, so the refusal is the builder's own.
+    expect(analyseSchema(schema)).toMatchObject({ simple: true })
+    expect(parseSchema(schema)).toEqual({
+      buildable: false,
+      reason:
+        'This component uses `pattern` on `slug`, which the builder has no control for. Edit it as JSON.',
+    })
+    const template = { type: 'object', properties: { greeting: schema.properties.greeting } }
+    expect(parseSchema(template)).toEqual({
+      buildable: false,
+      reason:
+        'This component uses `pattern` on `greeting`, which the builder has no control for. Edit it as JSON.',
+    })
   })
 
   it('hands a form-uneditable schema the §3.7 sentence, because the shape is the reason', () => {

@@ -691,6 +691,84 @@ describe('the MCP tools', () => {
       await stored('mcp/hero').expect(200)
     })
 
+    it('checks a template field’s placeholders the way a save does', async () => {
+      await docs(ctx.app, ownerCookie, 'beta', 'prod')
+        .put('_schemas/greeting', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+            },
+          },
+        })
+        .expect(200)
+      const c = await client(readOnly)
+      const check = (text: string) =>
+        call(c, 'validate_document', { ...inBeta, schema: 'greeting', content: { text } })
+
+      expect(payload(await check('Hi {{ name }}'))).toEqual({ valid: true, fields: {} })
+      expect(payload(await check('Hi'))).toEqual({
+        valid: false,
+        fields: { 'content.text': 'Use exactly these placeholders: {{ name }}.' },
+      })
+    })
+
+    it('checks a plural field against the locale it is given, the default one when left out', async () => {
+      await createProject(ctx.app, ownerCookie, {
+        slug: 'plurals',
+        name: 'Plurals',
+        locales: ['en-US', 'uk-UA'],
+      })
+      await docs(ctx.app, ownerCookie, 'plurals', 'prod')
+        .put('_schemas/cart', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+            },
+          },
+        })
+        .expect(200)
+      const c = await client(readOnly)
+      const check = (items: Record<string, string>, locale?: string) =>
+        call(c, 'validate_document', {
+          project: 'plurals',
+          environment: 'prod',
+          schema: 'cart',
+          content: { items },
+          ...(locale ? { locale } : {}),
+        })
+      const ukrainian = {
+        one: '{{ count }} товар',
+        few: '{{ count }} товари',
+        many: '{{ count }} товарів',
+        other: '{{ count }} товару',
+      }
+      const english = { one: '{{ count }} item', other: '{{ count }} items' }
+
+      expect(payload(await check(ukrainian, 'uk-UA'))).toEqual({ valid: true, fields: {} })
+      expect(payload(await check(english, 'uk-UA'))).toEqual({
+        valid: false,
+        fields: { 'content.items': 'Give exactly these forms for uk-UA: one, few, many, other.' },
+      })
+      expect(payload(await check(english))).toEqual({ valid: true, fields: {} })
+      expect(payload(await check(ukrainian))).toEqual({
+        valid: false,
+        fields: { 'content.items': 'Give exactly these forms for en-US: one, other.' },
+      })
+
+      const unknown = await check(english, 'fr-FR')
+      expect(unknown.isError).toBe(true)
+      expect(unknown.content[0]!.text).toContain('This project does not have a fr-FR locale.')
+
+      const { tools } = await c.listTools()
+      expect(
+        tools.find((tool) => tool.name === 'validate_document')?.inputSchema.properties,
+      ).toHaveProperty('locale')
+    })
+
     it('refuses a write with a read-only token even when the tool is called by name', async () => {
       const result = await call(await client(readOnly), 'put_document', {
         ...inBeta,

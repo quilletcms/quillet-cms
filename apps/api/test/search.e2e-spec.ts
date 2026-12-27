@@ -9,6 +9,7 @@ import {
   registerAndLogin,
   type DeliverySearchQuery,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import { withTestApp, type TestApp } from './setup'
 
 describe('the delivery search route', () => {
@@ -313,5 +314,91 @@ describe('the delivery search route', () => {
       new Set([...first.body.hits, ...second.body.hits].map((hit: { key: string }) => hit.key))
         .size,
     ).toBe(10)
+  })
+})
+
+describe('the delivery search route under access limits', () => {
+  let harness: TestApp
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    const { cookie } = await registerAndLogin(harness.app)
+    fx = await seedAccessProject(harness.app, cookie)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  const keysOf = (body: { hits: { key: string }[] }) => body.hits.map((hit) => hit.key).sort()
+  /** What every live answer carries when no limit the asking key may read shapes it. */
+  const SHARED = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+
+  it('leaves a limited folder out of the hits and the total, for a key outside it', async () => {
+    // The key inside asks first, so a shared cache entry would be there to serve.
+    const inside = await fx.d.M.search({ q: 'unicorn' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/home'])
+    expect(inside.body.total).toBe(2)
+
+    const outside = await fx.d.W.search({ q: 'unicorn' }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/home'])
+    expect(outside.body.total).toBe(1)
+  })
+
+  it('answers the key inside its whole search after a key outside was answered', async () => {
+    const q = 'unicorn lives writes'
+    const outside = await fx.d.W.search({ q }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/home'])
+    expect(outside.body.total).toBe(1)
+
+    const inside = await fx.d.M.search({ q }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/home'])
+    expect(inside.body.total).toBe(2)
+  })
+
+  it('searches a folder a key may read, with folders denied to it', async () => {
+    const res = await fx.d.W.search({ q: 'unicorn', prefix: 'site/' }).expect(200)
+    expect(keysOf(res.body)).toEqual(['site/home'])
+    expect(res.body.total).toBe(1)
+  })
+
+  it('answers a search inside a limited folder as one in a folder with nothing in it', async () => {
+    // The key inside asks first, so a shared cache entry would be there to serve.
+    const inside = await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome'])
+
+    for (const reader of ['W', 'N'] as const) {
+      const denied = await fx.d[reader].search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+      const empty = await fx.d[reader].search({ q: 'unicorn', prefix: 'nothing/' }).expect(200)
+      expect(denied.body).toMatchObject({ hits: [], total: 0 })
+      expect(denied.body).toEqual(empty.body)
+      expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+      // The header a project with no limits sends, so it confirms no guess.
+      expect(denied.headers['cache-control']).toBe(empty.headers['cache-control'])
+      expect(denied.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('answers a key outside every limit a search with no prefix as a shared cache may keep it', async () => {
+    for (const reader of ['W', 'N'] as const) {
+      const res = await fx.d[reader].search({ q: 'unicorn' }).expect(200)
+      expect(keysOf(res.body)).toEqual(['site/home'])
+      expect(res.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('answers a key outside a limit its own search for the ETag of the search inside', async () => {
+    const inside = await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
+    const outside = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).set(
+      'If-None-Match',
+      etag,
+    )
+    expect(outside.status).toBe(200)
+    expect(outside.body).toMatchObject({ hits: [], total: 0 })
+    expect(outside.headers.etag).not.toBe(etag)
   })
 })

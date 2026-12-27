@@ -14,6 +14,7 @@ import {
 } from '../src/documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
+import { PreviewTokenSigner } from '../src/preview/preview-token'
 import {
   basicAuth,
   createKey,
@@ -26,6 +27,7 @@ import {
   type DocumentsClient,
   type SyncClient,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import { testKeys, withTestApp, type TestApp } from './setup'
 
 /**
@@ -1101,6 +1103,75 @@ describe('the delivery api', () => {
       expect([...byKey.keys()]).not.toContain('_schemas/hero')
     })
   })
+
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+    const ENGLISH = { one: '{{ count }} item', other: '{{ count }} items' }
+    const UKRAINIAN = {
+      one: '{{ count }} товар',
+      few: '{{ count }} товари',
+      many: '{{ count }} товарів',
+      other: '{{ count }} товару',
+    }
+
+    /** A project of its own, so its locales can be the two a plural differs in. */
+    async function shop(locales: string[]): Promise<{ api: DocumentsClient; d: DeliveryClient }> {
+      const { cookie } = await registerAndLogin(app)
+      const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const api = docs(app, cookie, project.slug, 'prod')
+      await api.put('_schemas/cart', locales[0], { type: 'json', content: CART }).expect(200)
+      await api.publish([{ key: '_schemas/cart', locale: locales[0] }]).expect(200)
+      return { api, d: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)) }
+    }
+
+    async function publish(
+      api: DocumentsClient,
+      locale: string,
+      content: unknown,
+      schema?: string,
+    ): Promise<void> {
+      await api
+        .put('shop/cart', locale, { type: 'json', content, ...(schema ? { schema } : {}) })
+        .expect(200)
+      await api.publish([{ key: 'shop/cart', locale }]).expect(200)
+    }
+
+    it('serves a translation that leaves it out the default locale’s plural, named once', async () => {
+      const { api, d } = await shop(['en-US', 'uk-UA'])
+      await publish(api, 'en-US', { title: 'Cart', items: ENGLISH }, 'cart')
+      await publish(api, 'uk-UA', {})
+
+      const res = await d.content('shop/cart', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.content.items).toEqual(ENGLISH)
+      expect(res.body._meta.fallbacks).toContain('items')
+      expect(res.body._meta.fallbacks).not.toContain('items.one')
+      expect(res.body._meta.fallbacks).not.toContain('items.other')
+    })
+
+    it('serves a translation that holds it its own forms and none of the default’s', async () => {
+      // The default locale has more forms than the translation: merged form by
+      // form, an English reader would get Ukrainian `few` and `many`.
+      const { api, d } = await shop(['uk-UA', 'en-US'])
+      await publish(api, 'uk-UA', { title: 'Кошик', items: UKRAINIAN }, 'cart')
+      await publish(api, 'en-US', { items: ENGLISH })
+
+      const res = await d.content('shop/cart', { locale: 'en-US' }).expect(200)
+      expect(res.body.content).toEqual({ title: 'Кошик', items: ENGLISH })
+      expect(res.body._meta.fallbacks).toEqual(['title'])
+    })
+  })
 })
 
 describe('the delivery rate limit', () => {
@@ -1137,5 +1208,257 @@ describe('the delivery rate limit', () => {
     }
     expect(statuses.slice(0, LIMIT)).toEqual(Array(LIMIT).fill(200))
     expect(statuses.at(-1)).toBe(429)
+  })
+})
+
+describe('the delivery api under access limits', () => {
+  let harness: TestApp
+  let owner: string[]
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    owner = (await registerAndLogin(harness.app)).cookie
+    fx = await seedAccessProject(harness.app, owner)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  /** What every live answer carries when no limit shapes it. */
+  const SHARED = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+  /** What a live answer a limit shapes carries instead. */
+  const LIMITED = 'private, max-age=60'
+
+  /** What a reader is told about a document that does not exist. */
+  const missing = async () => (await fx.d.M.content('email/nothing').expect(404)).body
+
+  const keysOf = (body: { items: { key: string }[] }) => body.items.map((item) => item.key).sort()
+  const pathsOf = (body: { folders: { path: string }[] }) => body.folders.map((f) => f.path)
+  /** Deep enough to list every document of the fixture from the root. */
+  const everything = { depth: 2 }
+
+  it('serves a limited document to its group’s key only, refused as a missing one is', async () => {
+    // The key inside first, so a shared cache entry would be there to serve.
+    await fx.d.M.content('email/welcome').expect(200)
+    const outside = await fx.d.W.content('email/welcome').expect(404)
+    expect(outside.body).toEqual(await missing())
+    await fx.d.N.content('email/welcome').expect(404)
+  })
+
+  it('refuses a key outside a limit before a conditional request is answered', async () => {
+    const inside = await fx.d.M.content('email/welcome').expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
+    const outside = await fx.d.W.content('email/welcome').set('If-None-Match', etag)
+    expect(outside.status).toBe(404)
+    expect(outside.headers.etag).toBeUndefined()
+  })
+
+  it('holds a preview read of a limited draft, or a preview listing, to the same rule', async () => {
+    await fx.api
+      .put('email/welcome', undefined, { type: 'md', content: 'A unicorn writes again.' })
+      .expect(200)
+    const signer = harness.app.get(PreviewTokenSigner)
+    const scope = { projectId: fx.projectId, envId: fx.envId, locale: 'en-US' }
+    const token = signer.mint({ ...scope, key: 'email/welcome' }).token
+
+    const inside = await fx.d.M.content('email/welcome', { preview: token }).expect(200)
+    expect(inside.body.content).toBe('A unicorn writes again.')
+    await fx.d.W.content('email/welcome', { preview: token }).expect(404)
+
+    // A token opens every listing of its environment, whatever key it names.
+    const outside = await fx.d.W.list({ ...everything, preview: token }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    const inLimit = await fx.d.W.list({ prefix: 'email/', preview: token }).expect(200)
+    expect(inLimit.body).toMatchObject({ folder: null, folders: [], items: [] })
+  })
+
+  it('inlines a limited document into a public one that points at it', async () => {
+    const res = await fx.d.W.content('site/card', { refs: 1 }).expect(200)
+    expect(res.body.content).toBe('A unicorn writes to you.')
+    expect(res.body._meta.refs).toEqual([expect.objectContaining({ key: 'email/welcome' })])
+  })
+
+  it('leaves a limited folder out of a listing', async () => {
+    // The key inside lists first: an entry it left behind must not answer W.
+    const inside = await fx.d.M.list(everything).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
+    expect(pathsOf(inside.body)).toContain('email/')
+
+    const outside = await fx.d.W.list(everything).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    expect(pathsOf(outside.body)).not.toContain('email/')
+  })
+
+  it('lists a prefix inside a limited folder as one with nothing under it, for a key outside', async () => {
+    // The key inside lists first: an entry it left behind must not answer W.
+    const inside = await fx.d.M.list({ prefix: 'email/' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome'])
+
+    for (const reader of ['W', 'N'] as const) {
+      const denied = await fx.d[reader].list({ prefix: 'email/' }).expect(200)
+      const empty = await fx.d[reader].list({ prefix: 'nothing/' }).expect(200)
+      expect(denied.body).toMatchObject({ folder: null, folders: [], items: [] })
+      expect({ ...denied.body, prefix: '-' }).toEqual({ ...empty.body, prefix: '-' })
+      expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+      // The header a project with no limits sends, so it confirms no guess.
+      expect(denied.headers['cache-control']).toBe(empty.headers['cache-control'])
+      expect(denied.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('answers a key outside every limit a listing with no prefix as a shared cache may keep it', async () => {
+    for (const reader of ['W', 'N'] as const) {
+      const res = await fx.d[reader].list(everything).expect(200)
+      expect(keysOf(res.body)).toEqual(['site/card', 'site/home'])
+      expect(res.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('marks private only the listings that reach a folder the asking key may read', async () => {
+    // A project of its own: `site/` limited to `web` beside `email/` limited to `mail`.
+    const two = await seedAccessProject(harness.app, owner)
+    await two.setLimit('folder', 'site/', 'limited', ['web'])
+    const answers = [
+      [two.d.W.list(everything), LIMITED, ['site/card', 'site/home']],
+      [two.d.W.list({ prefix: 'site/' }), LIMITED, ['site/card', 'site/home']],
+      [two.d.W.list({ prefix: 'email/' }), SHARED, []],
+      [two.d.W.list({ prefix: 'nothing/' }), SHARED, []],
+    ] as const
+    for (const [answer, cacheControl, keys] of answers) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, cacheControl])
+      expect(keysOf(res.body)).toEqual(keys)
+    }
+    const search = async (prefix?: string) =>
+      two.d.W.search({ q: 'unicorn', ...(prefix ? { prefix } : {}) }).expect(200)
+    expect((await search()).headers['cache-control']).toBe(LIMITED)
+    expect((await search('site/')).headers['cache-control']).toBe(LIMITED)
+    const denied = await search('email/')
+    expect(denied.body).toMatchObject({ hits: [], total: 0 })
+    expect(denied.headers['cache-control']).toBe(SHARED)
+  }, 60_000)
+
+  it('answers a key outside a limit its own listing for the ETag of the listing inside', async () => {
+    const inside = await fx.d.M.list(everything).expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
+    const outside = await fx.d.W.list(everything).set('If-None-Match', etag)
+    expect(outside.status).toBe(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    expect(outside.headers.etag).not.toBe(etag)
+  })
+
+  it('answers the key inside its whole listing after a key outside was answered', async () => {
+    await fx.d.W.list(everything).expect(200)
+    const inside = await fx.d.M.list(everything).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
+    await fx.d.M.list({ prefix: 'email/' }).expect(200)
+  })
+
+  it('marks an answer a limit shapes private, and leaves every other answer as it was', async () => {
+    const answers = [
+      // A document in a limited folder, and one beside it.
+      [fx.d.M.content('email/welcome'), LIMITED],
+      [fx.d.M.content('site/home'), SHARED],
+      // A public document that inlines a limited one, read from inside and out.
+      [fx.d.M.content('site/card', { refs: 1 }), SHARED],
+      [fx.d.W.content('site/card', { refs: 1 }), SHARED],
+      // A limited lake, and a public one that holds limited copies.
+      [fx.d.M.lake('mail'), LIMITED],
+      [fx.d.M.lake('all'), SHARED],
+      [fx.d.W.lake('all'), SHARED],
+      // A listing or a search with no prefix, a prefix in a limit, and one beside it.
+      [fx.d.M.list(everything), LIMITED],
+      [fx.d.M.list({ prefix: 'email/' }), LIMITED],
+      [fx.d.M.list({ prefix: 'site/' }), SHARED],
+      [fx.d.M.search({ q: 'unicorn' }), LIMITED],
+      [fx.d.M.search({ q: 'unicorn', prefix: 'email/' }), LIMITED],
+      [fx.d.M.search({ q: 'unicorn', prefix: 'site/' }), SHARED],
+    ] as const
+    for (const [answer, cacheControl] of answers) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, cacheControl])
+      expect(res.headers.vary).toBe('Authorization')
+    }
+  })
+
+  it('answers a 304 with the Cache-Control its 200 carries', async () => {
+    const reads = [
+      () => fx.d.M.content('email/welcome'),
+      () => fx.d.M.content('site/home'),
+      () => fx.d.M.lake('mail'),
+      () => fx.d.M.list(everything),
+      () => fx.d.M.search({ q: 'unicorn', prefix: 'site/' }),
+    ]
+    for (const read of reads) {
+      const first = await read().expect(200)
+      const again = await read()
+        .set('If-None-Match', first.headers.etag as string)
+        .expect(304)
+      expect(again.headers['cache-control']).toBe(first.headers['cache-control'])
+      expect(again.headers.vary).toBe('Authorization')
+    }
+  })
+
+  it('answers every route of a project with no limits as a shared cache may keep it', async () => {
+    const open = await seedAccessProject(harness.app, owner)
+    await open.setLimit('folder', 'email/', 'public')
+    await open.setLimit('lake', 'mail', 'public')
+    for (const answer of [
+      open.d.M.content('email/welcome'),
+      open.d.M.lake('mail'),
+      open.d.M.list(everything),
+      open.d.M.list({ prefix: 'email/' }),
+      open.d.M.search({ q: 'unicorn' }),
+      open.d.M.search({ q: 'unicorn', prefix: 'email/' }),
+    ]) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, SHARED])
+      expect(res.headers.vary).toBe('Authorization')
+    }
+  }, 60_000)
+
+  it('reads a key row with no group field as a key in no group', async () => {
+    const { key, d } = await fx.mint()
+    await fx.forgetKeyGroup(key.keyId)
+    await d.content('site/home').expect(200)
+    await d.content('email/welcome').expect(404)
+  })
+
+  it('applies a key’s move to another group on its next request, with the same secret', async () => {
+    await fx.d.W.content('email/welcome').expect(404)
+    await fx.moveKey(fx.keys.W.keyId, 'mail')
+    // `fx.d.W` still sends the secret W was minted with.
+    await fx.d.W.content('email/welcome').expect(200)
+
+    await fx.moveKey(fx.keys.W.keyId, 'web')
+    await fx.d.W.content('email/welcome').expect(404)
+  })
+
+  it('holds a key whose group no longer exists to the limits that still name that group', async () => {
+    // A project of its own: the group goes from the project's row while the
+    // key and the limit on `email/` both still hold its id, so only a check
+    // that the group exists keeps the key out.
+    const gone = await seedAccessProject(harness.app, owner)
+    await gone.d.M.content('email/welcome').expect(200)
+    await gone.dropGroup('mail')
+    await gone.d.M.content('email/welcome').expect(404)
+    await gone.d.M.content('site/home').expect(200)
+  }, 60_000)
+
+  it('shuts every key out of a limit that loses its last group', async () => {
+    await fx.d.M.content('email/welcome').expect(200)
+    await fx.setLimit('folder', 'email/', 'limited', [])
+    await fx.d.M.content('email/welcome').expect(404)
+    await fx.d.N.content('email/welcome').expect(404)
+    expect(keysOf((await fx.d.M.list(everything).expect(200)).body)).toEqual([
+      'site/card',
+      'site/home',
+    ])
   })
 })

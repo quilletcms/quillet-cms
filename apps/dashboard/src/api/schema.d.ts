@@ -444,6 +444,90 @@ export interface paths {
         patch: operations["projects.update"];
         trace?: never;
     };
+    "/api/v1/projects/{project}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a project’s access groups and limits
+         * @description Viewers and above. A `cli` key of the project may read it too, as it may read the project; a delivery key may not. Content no limit names is public: every delivery key of the environment reads it. A limit names the groups whose delivery keys read it, and a limit with no groups is read by none.
+         */
+        get: operations["access.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/access/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an access group
+         * @description Owners only. A name is lowercase letters, digits and dashes, starting with a letter or a digit, at most 64 characters, and unique in the project; a project holds at most 50 groups. A delivery key joins a group when it is minted or moved.
+         */
+        post: operations["access.createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/access/groups/{group}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an access group
+         * @description Owners only. Refused with `group_in_use` while a key that is not revoked belongs to the group or a limit names it: move those keys and limits first. A revoked key may keep naming a group that is gone; it authenticates nothing.
+         */
+        delete: operations["access.deleteGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename an access group
+         * @description Owners only. Keys and limits follow the group to its new name: they hold it by id. The new name follows the same rules as a new group’s.
+         */
+        patch: operations["access.renameGroup"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/access/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a folder or a data lake public, or limit it to groups
+         * @description Owners only. A folder `path` ends in a slash, is not the root, and is not under `_schemas/` or `_lakes/`; a lake `path` is the lake’s name. Neither has to exist yet. `public` removes the limit and takes no `groups`. `limited` takes 0 to 20 of the project’s groups, each once; with none, no delivery key reads it — a limit never becomes public by losing its groups. A folder inside or above a limited folder cannot be limited. A project holds at most 200 limits. The delivery API serves a lake whole to a key that may read it.
+         */
+        put: operations["access.setLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/assets": {
         parameters: {
             query?: never;
@@ -616,7 +700,7 @@ export interface paths {
         get: operations["documents.get"];
         /**
          * Create or update a document
-         * @description Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/"<contentHash>"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Saving a folder’s `_index` in the default locale *without* a `defaultSchema` is the same removal made from the other side, and is refused the same way the deletion of that `_index` is: 409 `in_use` with the message `This folder binds documents to a component.` and `usedBy` naming the live documents its `defaultSchema` binds. It is decided on the settings as parsed, so a `defaultSchema` of the wrong type or of a name no key could hold is a removal like any other — those fields are dropped rather than refused. Naming a *different* component is not a removal: the documents move to it and none of them is left bound to nothing. An `_index` in any other locale binds nothing and is never refused for this. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. `_component` is reserved. When the API compiles a schema it adds `properties._component: { "const": "<the schema’s own name>" }` to the compiled copy — first, so the generated interface leads with it; never in `required`, so a body may omit it; on every schema it loads, not only the one being compiled. Stored bodies are untouched and `additionalProperties: false` is unaffected, because the property is in `properties`. A body that carries it must name the schema it is being checked against. That is what makes a block list’s `oneOf` decidable where two components have the same shape, and what gives the generated types a discriminant. An embedded component’s body may carry it; a *group* — an inline object with `properties` of its own — may not, because a group is not a component and has no name, which is how a reader tells the two apart. A `_component` on a group is refused whether or not the group closes itself. In a block list that names two or more components it is **required**: which component a block is decides whose rules that block is under, so a block that leaves it out is refused with "Say which component this block is." at the block’s own path. A list that names one component keeps it optional — every block in it is that component — so a list that *gains* a second component needs `_component` added to the blocks already stored under it: until then those bodies are refused by this route and by `publish`, one message per block, and nothing about them is changed or lost. A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so the answer carries the stored body and a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema document. That list is what an asset’s `…/references` reads and what refuses its deletion with 409 `in_use`, and both are asked of the **project** rather than of one environment — an asset is project-scoped and the documents pointing at it are not, so a pointer in `staging` keeps the file alive for `main` and each referrer is named with its `env`. An id outside the grammar is 422 `content.<path>`: "Not an asset id.", wherever it sits, because it can never resolve; a pointer inside a schema document is "A schema cannot hold an asset." Where the schema marks the slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one sentence per way it can be wrong: `No asset "…".`, `"logo.pdf" is not an image.` or `is not a video.` for the family a widget insists on, `"logo.pdf" is not one of: image/png, image/svg+xml.` for an `accept`, and `"hero.png" is 30 MB; this field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema never marked, or in a document with no schema, is extracted and guarded but not checked — the permissive rule an unmarked `$ref` gets. Which is why a schema document — a body under `_schemas/` — is refused when it uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, `if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, `propertyNames`, `patternProperties`, `unevaluatedProperties`, `unevaluatedItems`, an anchor keyword, an `additionalProperties` other than `false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the walk that finds rich text, links, references and groups cannot report it, so the shape is refused rather than stored and half-enforced; one schema points at another by name, and §3.7 already calls all of these uneditable as a form. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too — including through a folder, so an `_index` in an ordinary folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other direction for the same reason: a component cannot become a singleton while documents are instances of it or an `_index` defaults to it, so neither value is ever left contradicting the other. Unlike `_schemas/`, the folder is served and listed by delivery.
+         * @description Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/"<contentHash>"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Saving a folder’s `_index` in the default locale *without* a `defaultSchema` is the same removal made from the other side, and is refused the same way the deletion of that `_index` is: 409 `in_use` with the message `This folder binds documents to a component.` and `usedBy` naming the live documents its `defaultSchema` binds. It is decided on the settings as parsed, so a `defaultSchema` of the wrong type or of a name no key could hold is a removal like any other — those fields are dropped rather than refused. Naming a *different* component is not a removal: the documents move to it and none of them is left bound to nothing. An `_index` in any other locale binds nothing and is never refused for this. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. `_component` is reserved. When the API compiles a schema it adds `properties._component: { "const": "<the schema’s own name>" }` to the compiled copy — first, so the generated interface leads with it; never in `required`, so a body may omit it; on every schema it loads, not only the one being compiled. Stored bodies are untouched and `additionalProperties: false` is unaffected, because the property is in `properties`. A body that carries it must name the schema it is being checked against. That is what makes a block list’s `oneOf` decidable where two components have the same shape, and what gives the generated types a discriminant. An embedded component’s body may carry it; a *group* — an inline object with `properties` of its own — may not, because a group is not a component and has no name, which is how a reader tells the two apart. A `_component` on a group is refused whether or not the group closes itself. In a block list that names two or more components it is **required**: which component a block is decides whose rules that block is under, so a block that leaves it out is refused with "Say which component this block is." at the block’s own path. A list that names one component keeps it optional — every block in it is that component — so a list that *gains* a second component needs `_component` added to the blocks already stored under it: until then those bodies are refused by this route and by `publish`, one message per block, and nothing about them is changed or lost. A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so the answer carries the stored body and a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A template field — `x-quillet.widget: "template"` on a string, with `x-quillet.placeholders` listing up to 20 names such as `count` or `user.name`, each at most 64 characters — holds text whose `{{ name }}` placeholders are exactly the declared ones: each at least once, in any order and any number of times, and no others. `\{{` is an escape and names nothing. Text that differs is refused at its path with "Use exactly these placeholders: {{ count }}, {{ user.name }}." (the declared order), or "This text takes no placeholders." where none are declared. A translation is checked on the body it resolves to, so one that inherits the default locale’s text is accepted. A plural field — `x-quillet.widget: "plural"` on an object with no `properties`, `required` or `additionalProperties`, and `placeholders` as a template has them — holds one text per CLDR plural form of the row’s own locale: exactly those keys, `one` and `other` for `en-US`, `one`, `few`, `many` and `other` for `uk-UA`. Other keys are refused at the field with "Give exactly these forms for uk-UA: one, few, many, other.", and a form that is empty or not text, or whose placeholders differ, at `content.<path>.<form>`. A plural is checked on the row as written, in its locale; a translation that leaves it out is not checked and inherits the default locale’s plural whole, never some forms of each, and `_meta.fallbacks` names the field once. A plural takes no `default`. A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema document. That list is what an asset’s `…/references` reads and what refuses its deletion with 409 `in_use`, and both are asked of the **project** rather than of one environment — an asset is project-scoped and the documents pointing at it are not, so a pointer in `staging` keeps the file alive for `main` and each referrer is named with its `env`. An id outside the grammar is 422 `content.<path>`: "Not an asset id.", wherever it sits, because it can never resolve; a pointer inside a schema document is "A schema cannot hold an asset." Where the schema marks the slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one sentence per way it can be wrong: `No asset "…".`, `"logo.pdf" is not an image.` or `is not a video.` for the family a widget insists on, `"logo.pdf" is not one of: image/png, image/svg+xml.` for an `accept`, and `"hero.png" is 30 MB; this field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema never marked, or in a document with no schema, is extracted and guarded but not checked — the permissive rule an unmarked `$ref` gets. Which is why a schema document — a body under `_schemas/` — is refused when it uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, `if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, `propertyNames`, `patternProperties`, `unevaluatedProperties`, `unevaluatedItems`, an anchor keyword, an `additionalProperties` other than `false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the walk that finds rich text, links, references and groups cannot report it, so the shape is refused rather than stored and half-enforced; one schema points at another by name, and §3.7 already calls all of these uneditable as a form. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too — including through a folder, so an `_index` in an ordinary folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other direction for the same reason: a component cannot become a singleton while documents are instances of it or an `_index` defaults to it, so neither value is ever left contradicting the other. Unlike `_schemas/`, the folder is served and listed by delivery.
          */
         put: operations["documents.put"];
         post?: never;
@@ -741,7 +825,7 @@ export interface paths {
         put?: never;
         /**
          * Publish documents
-         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it. A rich text field is sanitised here as well as on save, against the schema that will be serving it: a field that became `richtext` after a body was stored has never met the sanitiser, so the version being published is rewritten and re-hashed before it goes live — and its `preview` re-derived from the rewritten body, so no listing labels a row out of markup the stored version no longer holds. Sanitising is idempotent, so a body that is already clean is left exactly as it is. A link’s `ref` is checked here too, for the same liveness a typed reference is: publishing a document whose link points at a draft is refused unless the target is in the same call. An entry may carry `version`, the version whose summary the caller read: it is a precondition rather than a choice of what to publish, and a draft that has moved past it is refused with 409 `conflict` naming both versions, inside the transaction and before any write. A caller that names no version publishes whatever is current, exactly as before.
+         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it. A rich text field is sanitised here as well as on save, against the schema that will be serving it: a field that became `richtext` after a body was stored has never met the sanitiser, so the version being published is rewritten and re-hashed before it goes live — and its `preview` re-derived from the rewritten body, so no listing labels a row out of markup the stored version no longer holds. Sanitising is idempotent, so a body that is already clean is left exactly as it is. A link’s `ref` is checked here too, for the same liveness a typed reference is: publishing a document whose link points at a draft is refused unless the target is in the same call. A template field’s placeholders are checked here as well as on save, against the schema that will be serving it: text saved before its field became a `template`, or before its `placeholders` changed, is refused at `documents.<n>.content.<path>` with the same sentence a save gives. A plural field’s forms are checked the same way, on the row being published, in its own locale. An entry may carry `version`, the version whose summary the caller read: it is a precondition rather than a choice of what to publish, and a draft that has moved past it is refused with 409 `conflict` naming both versions, inside the transaction and before any write. A caller that names no version publishes whatever is current, exactly as before.
          */
         post: operations["publishing.publish"];
         delete?: never;
@@ -861,7 +945,7 @@ export interface paths {
         put?: never;
         /**
          * Push a working copy
-         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for "must not exist yet"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Deleting that row does not unbind the key: its component is read from that row whether or not the row is deleted, so every translation stays bound to it, including one written after the delete. The remaining translations are given that component explicitly as well, in the same transaction; a key with more than 100 of them refuses the batch with 409 `in_use` instead. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema document. That list is what an asset’s `…/references` reads and what refuses its deletion with 409 `in_use`, and both are asked of the **project** rather than of one environment — an asset is project-scoped and the documents pointing at it are not, so a pointer in `staging` keeps the file alive for `main` and each referrer is named with its `env`. An id outside the grammar is 422 `content.<path>`: "Not an asset id.", wherever it sits, because it can never resolve; a pointer inside a schema document is "A schema cannot hold an asset." Where the schema marks the slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one sentence per way it can be wrong: `No asset "…".`, `"logo.pdf" is not an image.` or `is not a video.` for the family a widget insists on, `"logo.pdf" is not one of: image/png, image/svg+xml.` for an `accept`, and `"hero.png" is 30 MB; this field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema never marked, or in a document with no schema, is extracted and guarded but not checked — the permissive rule an unmarked `$ref` gets. A block of a list that names two or more components must say which one it is, with `_component`: which component a block is decides whose rules it is under. A list naming one component leaves it optional. So a list that gains a second component needs `_component` added to the blocks already stored under it — until then a push carrying them is refused, one message per block, and nothing stored is changed or lost. Every write here also derives the document’s `preview` — the value of the component’s `x-quillet.preview` field in the body being written, trimmed and cut to 120 characters — from the schema version the write was measured against. It is what labels an instance in a listing, a picker and a validate report, so a push relabels what it writes and nothing else. `_singletons/` is an ordinary content prefix here — `_singletons/<name>` holds the one instance of the component `<name>`, is bound to it by its key whether or not that component still carries the flag, and is covered by the whole-environment scope or by naming the folder. Pushing a second instance of a singleton component, at any other key, is refused at that entry, and so is an `_index` in an ordinary folder naming one as its `defaultSchema` — as is the component itself, if the flag goes on while documents are instances of it or an `_index` defaults to it. Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the message `This component is in use.` while anything is bound to it — a live json document by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema` or by being its singleton, or another component that embeds or references it; `usedBy` names the first 50, sorted by key then locale. Documents and components deleted in the same batch do not count, so a push may stop using a component and remove it at once. Deleting a folder’s `_index` in the default locale is refused the same way, with the message `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it — `usedBy` names them, and documents deleted in the same batch do not count. Pushing that same `_index` *without* a `defaultSchema` is refused identically, because it takes the same binding away — the writes of a batch are applied before its deletions, so emptying a folder and deleting the documents it binds are two pushes. No operation may leave a document whose stored body was written under a binding without that binding: an unbound body is stored and served exactly as it was sent. An `_index` in any other locale binds nothing and is never refused for this.
+         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for "must not exist yet"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Deleting that row does not unbind the key: its component is read from that row whether or not the row is deleted, so every translation stays bound to it, including one written after the delete. The remaining translations are given that component explicitly as well, in the same transaction; a key with more than 100 of them refuses the batch with 409 `in_use` instead. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A template field — `x-quillet.widget: "template"` on a string, with `x-quillet.placeholders` listing up to 20 names such as `count` or `user.name`, each at most 64 characters — holds text whose `{{ name }}` placeholders are exactly the declared ones: each at least once, in any order and any number of times, and no others. `\{{` is an escape and names nothing. Text that differs is refused at its path with "Use exactly these placeholders: {{ count }}, {{ user.name }}." (the declared order), or "This text takes no placeholders." where none are declared. A translation is checked on the body it resolves to, so one that inherits the default locale’s text is accepted. A plural field — `x-quillet.widget: "plural"` on an object with no `properties`, `required` or `additionalProperties`, and `placeholders` as a template has them — holds one text per CLDR plural form of the row’s own locale: exactly those keys, `one` and `other` for `en-US`, `one`, `few`, `many` and `other` for `uk-UA`. Other keys are refused at the field with "Give exactly these forms for uk-UA: one, few, many, other.", and a form that is empty or not text, or whose placeholders differ, at `content.<path>.<form>`. A plural is checked on the row as written, in its locale; a translation that leaves it out is not checked and inherits the default locale’s plural whole, never some forms of each, and `_meta.fallbacks` names the field once. A plural takes no `default`. A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema document. That list is what an asset’s `…/references` reads and what refuses its deletion with 409 `in_use`, and both are asked of the **project** rather than of one environment — an asset is project-scoped and the documents pointing at it are not, so a pointer in `staging` keeps the file alive for `main` and each referrer is named with its `env`. An id outside the grammar is 422 `content.<path>`: "Not an asset id.", wherever it sits, because it can never resolve; a pointer inside a schema document is "A schema cannot hold an asset." Where the schema marks the slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one sentence per way it can be wrong: `No asset "…".`, `"logo.pdf" is not an image.` or `is not a video.` for the family a widget insists on, `"logo.pdf" is not one of: image/png, image/svg+xml.` for an `accept`, and `"hero.png" is 30 MB; this field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema never marked, or in a document with no schema, is extracted and guarded but not checked — the permissive rule an unmarked `$ref` gets. A block of a list that names two or more components must say which one it is, with `_component`: which component a block is decides whose rules it is under. A list naming one component leaves it optional. So a list that gains a second component needs `_component` added to the blocks already stored under it — until then a push carrying them is refused, one message per block, and nothing stored is changed or lost. Every write here also derives the document’s `preview` — the value of the component’s `x-quillet.preview` field in the body being written, trimmed and cut to 120 characters — from the schema version the write was measured against. It is what labels an instance in a listing, a picker and a validate report, so a push relabels what it writes and nothing else. `_singletons/` is an ordinary content prefix here — `_singletons/<name>` holds the one instance of the component `<name>`, is bound to it by its key whether or not that component still carries the flag, and is covered by the whole-environment scope or by naming the folder. Pushing a second instance of a singleton component, at any other key, is refused at that entry, and so is an `_index` in an ordinary folder naming one as its `defaultSchema` — as is the component itself, if the flag goes on while documents are instances of it or an `_index` defaults to it. Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the message `This component is in use.` while anything is bound to it — a live json document by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema` or by being its singleton, or another component that embeds or references it; `usedBy` names the first 50, sorted by key then locale. Documents and components deleted in the same batch do not count, so a push may stop using a component and remove it at once. Deleting a folder’s `_index` in the default locale is refused the same way, with the message `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it — `usedBy` names them, and documents deleted in the same batch do not count. Pushing that same `_index` *without* a `defaultSchema` is refused identically, because it takes the same binding away — the writes of a batch are applied before its deletions, so emptying a folder and deleting the documents it binds are two pushes. No operation may leave a document whose stored body was written under a binding without that binding: an unbound body is stored and served exactly as it was sent. An `_index` in any other locale binds nothing and is never refused for this.
          */
         post: operations["sync.bulk"];
         delete?: never;
@@ -1157,7 +1241,7 @@ export interface paths {
         put?: never;
         /**
          * Mint an API key
-         * @description Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key works against the management API — across every environment, or bound to the one named in `env`.
+         * @description Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key works against the management API — across every environment, or bound to the one named in `env`. A `delivery` key may name an access `group`, whose limited content it then reads; with none it reads public content only.
          */
         post: operations["keys.create"];
         delete?: never;
@@ -1183,7 +1267,11 @@ export interface paths {
         delete: operations["keys.revoke"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Move a delivery key to another access group
+         * @description Owners only. `group` names one of the project’s access groups, or is `null` for none, which reads public content only. The `keyId` and the secret stay the same, so the site holding the key keeps working. A revoked key cannot change group, and only a `delivery` key belongs to one.
+         */
+        patch: operations["keys.update"];
         trace?: never;
     };
     "/api/v1/projects/{project}/keys/{keyId}/remove": {
@@ -1451,7 +1539,7 @@ export interface paths {
         };
         /**
          * Read a published document
-         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422.
+         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A plural field (`x-quillet.widget: "plural"`) falls back as one value: a translation that holds it is served its own forms, and one that leaves it out the default locale’s whole, listed once in `_meta.fallbacks` — never a mix of the two. Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422. A document in a folder limited to access groups is a 404, as a missing one is, to a delivery key outside those groups, draft or published; a `{ "$ref" }` into such a folder from a document the key may read is still inlined.
          */
         get: operations["delivery.content"];
         put?: never;
@@ -1471,7 +1559,7 @@ export interface paths {
         };
         /**
          * Read a published data lake
-         * @description The data lake `_lakes/{name}` resolved into one locale. `fields` is a tree: each field’s path (dotted segments such as `errors.card-declined`) is split on `.`. A group is an object holding only its own paths. A leaf holds its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale. A group appears where its first path appears, and paths keep stored order inside it, except that a segment written as a plain whole number from `0` to `4294967294` without leading zeros (such as `404`, not `007`) comes first at its level of `fields`, in ascending order, whether it names a copy or a group. In the flat `_meta.fields` only a one-segment path that is such a number moves (`404`, not `errors.404`). Order carries no meaning. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale, `fallbacks` relative to that copy. `_meta.fields` is flat, keyed by the full path: a path present there is a copy, which is how a json copy is told from a group. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields` that run through the groups (`page.home.hero.image`); a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 10000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered.
+         * @description The data lake `_lakes/{name}` resolved into one locale. `fields` is a tree: each field’s path (dotted segments such as `errors.card-declined`) is split on `.`. A group is an object holding only its own paths. A leaf holds its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale. A group appears where its first path appears, and paths keep stored order inside it, except that a segment written as a plain whole number from `0` to `4294967294` without leading zeros (such as `404`, not `007`) comes first at its level of `fields`, in ascending order, whether it names a copy or a group. In the flat `_meta.fields` only a one-segment path that is such a number moves (`404`, not `errors.404`). Order carries no meaning. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale, `fallbacks` relative to that copy. `_meta.fields` is flat, keyed by the full path: a path present there is a copy, which is how a json copy is told from a group. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ "$ref" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ "$asset" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields` that run through the groups (`page.home.hero.image`); a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 10000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered. A lake limited to access groups is a 404, as a missing one is, to a delivery key outside those groups; a lake the key may read is served whole, whatever folders its copies live in.
          */
         get: operations["delivery.lake"];
         put?: never;
@@ -1491,7 +1579,7 @@ export interface paths {
         };
         /**
          * List published content under a folder
-         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.
+         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422. For a delivery key outside the groups a folder is limited to, the folder’s documents are left out of `items` and `folders`, and a `prefix` inside it lists as a folder with nothing in it: no `folder`, no `folders`, no `items`.
          */
         get: operations["delivery.list"];
         put?: never;
@@ -1511,7 +1599,7 @@ export interface paths {
         };
         /**
          * Search published content
-         * @description The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`"a phrase"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it.
+         * @description The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`"a phrase"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it. For a delivery key outside the groups a folder is limited to, the folder’s pages are left out of `hits` and of `total`, and a `prefix` inside it answers as a folder with nothing in it: no `hits`, `total` 0.
          */
         get: operations["delivery.search"];
         put?: never;
@@ -1570,6 +1658,34 @@ export interface components {
         AboutView: {
             version: string;
             revision: string | null;
+        };
+        /** @description An access group: the delivery keys in it read the content limited to it. */
+        AccessGroupView: {
+            id: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            createdAt: string;
+        };
+        /** @description A folder or data lake only some delivery keys read. A limit with no groups is read by no key; it becomes public only when it is set public. */
+        AccessLimitView: {
+            /** @enum {string} */
+            kind: "folder" | "lake";
+            path: string;
+            groups: string[];
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            updatedAt: string;
+            updatedBy: string;
+        };
+        /** @description A project’s access groups and limits. Content no limit names is public: every delivery key of the environment reads it. */
+        AccessView: {
+            groups: components["schemas"]["AccessGroupView"][];
+            limits: components["schemas"]["AccessLimitView"][];
         };
         /** @description The envelope used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404. `error` is a machine code in every envelope this API serves — `unauthorized`, `forbidden`, `not_found`, or `http_<status>` for a status none of them names — and never a human reason phrase. `message` is the sentence to show somebody. */
         ApiError: {
@@ -2017,6 +2133,12 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description An access group a key that is not revoked belongs to, or a limit names, cannot be deleted: it would change what those keys read without anybody choosing it. Move the keys and the limits to another group first. */
+        GroupInUse: {
+            /** @enum {string} */
+            error: "group_in_use";
+            message: string;
+        };
         /** @description What the commit wrote, environment by environment. A 207 means at least one environment was rolled back and is named under `failed`; the rest committed and the import is still there to retry with. */
         ImportCommitView: {
             committed: string[];
@@ -2148,6 +2270,12 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             revokedAt: string | null;
+            group: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            groupChangedAt: string | null;
         };
         /** @description What a site reading the lake gets in this locale. `published`: this locale has its own published version of the copy. `draft`: it has a row with no published version, so delivery falls back to the default locale or answers null. `inherited`: it has no row, and delivery answers the default locale’s published version. `missing`: nothing is published here or in the default locale, and delivery answers null. `preview` is the string delivery would serve, trimmed and cut to 120 characters — absent for a json copy and for `missing`. */
         LakeFieldLocale: {
@@ -2250,6 +2378,12 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             revokedAt: string | null;
+            group: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            groupChangedAt: string | null;
             secret: string;
         };
         /** @description A freshly minted personal access token. The `secret` appears in this response and nowhere else, ever — store it now or mint another token. */
@@ -4432,6 +4566,389 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocaleInUse"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "access.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups by name, and the limits by kind and path. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "access.createGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The new group. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another writer changed the same document first. Read again and retry. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "access.deleteGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An access group’s name, as `GET …/access` reports it. */
+                group: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A key that is not revoked belongs to the group, or a limit names it (`group_in_use`); nothing was deleted. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupInUse"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "access.renameGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An access group’s name, as `GET …/access` reports it. */
+                group: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The group, under its new name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another writer changed the same document first. Read again and retry. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "access.setLimit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "folder" | "lake";
+                    path: string;
+                    /** @enum {string} */
+                    access: "public" | "limited";
+                    groups?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The project’s access after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another writer changed the same document first. Read again and retry. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
                 };
             };
             /** @description The request was understood and refused, field by field. */
@@ -8213,6 +8730,7 @@ export interface operations {
                     scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[];
                     env?: string;
                     expiresAt?: string;
+                    group?: string;
                 };
             };
         };
@@ -8319,6 +8837,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "keys.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The API key’s public `keyId` — the half of the credential that is safe to store and to name in a URL, not the database `id`. */
+                keyId: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    group: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The key, in its new group, without its secret. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
                 };
             };
             /** @description Something went wrong on our side. */
@@ -9532,9 +10126,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9547,9 +10141,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9651,9 +10245,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9666,9 +10260,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9774,9 +10368,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9789,9 +10383,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9901,9 +10495,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };
@@ -9916,9 +10510,9 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. */
+                    /** @description `public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. An answer that holds content an access limit protects is `private, max-age=60` instead, and is not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: a document in a folder limited to that group, a lake limited to it, and a listing or a search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever a folder is limited to the key’s group. An answer to a key outside every limit it touches carries the header a project with no limits sends. A change to an access limit or to a key’s group applies here on the next request, except to a copy a cache already holds: a browser or client cache may keep one for up to 60 seconds, and a shared cache that stored an answer while the content was still public may go on serving it to the same key for up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. */
                     "Cache-Control"?: string;
-                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. An answer that holds content an access limit protects does not rely on it, because it is never kept by a shared cache. Two answers that hold content from a limited folder or lake are kept by a shared cache and do rely on it: a public document that inlines a record from a limited folder, and a public lake that holds copies from one. */
                     Vary?: string;
                     [name: string]: unknown;
                 };

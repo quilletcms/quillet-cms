@@ -169,6 +169,7 @@ export function DocumentEditor({
     unplaced,
     fields,
     sharedPaths,
+    wholePaths,
     analysis,
     undecided,
     loading,
@@ -299,7 +300,9 @@ export function DocumentEditor({
               onInsertBlock={(name, schemas) => {
                 const api = editor.current
                 if (!api) return
-                api.insertText(blockText(name, schemas[name], schemas, api.columnAtCursor()))
+                api.insertText(
+                  blockText(name, schemas[name], schemas, api.columnAtCursor(), doc.locale),
+                )
               }}
             />
           </>
@@ -774,6 +777,7 @@ export function DocumentEditor({
               defaultLocale={defaultLocale}
               defaultContent={defaultContent}
               sharedPaths={sharedPaths}
+              wholePaths={wholePaths}
               content={draft.content}
               valid={draft.valid}
               onApply={draft.applyJson}

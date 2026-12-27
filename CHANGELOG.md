@@ -7,6 +7,138 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+Two new schema widgets and access groups. A `template` field holds text a client fills in, with
+exactly the `{{ name }}` placeholders it declares, and a `plural` field holds one such text for
+each plural form of the row's locale; the component builder and the editor offer both. Access
+groups limit a folder or a data lake to chosen delivery keys: the delivery API answers every
+other key as it answers for content that does not exist, and an owner manages groups and limits
+under **Settings → Access**. Before upgrading, read Added and Changed: a project restored from
+a backup comes back without its access groups and limits, so its folders and lakes have to be
+limited again before delivery keys are minted for it, `plural` is reserved as a schema name (an
+environment that already has a component of that name keeps it, and the built-in type is then
+generated as `Plural2`), and a text field with a `pattern` is now edited in the form. A release
+before 1.7.0 ignores limits, so rolling back, or an old replica during a rolling update, serves
+limited content to every delivery key. Nothing in the database changes; run the `migrate` step
+when upgrading, as for every release.
+
+### Added
+
+- **A `template` field.** `x-quillet.widget: "template"` on a string field marks text a client
+  fills in, and `x-quillet.placeholders` lists the names it takes: up to 20, each a name such as
+  `count` or `user.name` of at most 64 characters, each once. The text must hold exactly those
+  `{{ name }}` placeholders, each at least once and in any order, and no others; `\{{` is an
+  escape and names nothing.
+  Saving, pushing or publishing text that differs is refused at its field with
+  `Use exactly these placeholders: {{ count }}, {{ user.name }}.`, or with
+  `This text takes no placeholders.` where none are declared, and the schema's validate action
+  lists it the same way. A translation is checked on the body a reader gets, so one that
+  inherits the default locale's text is accepted. A template's `default` is held to the same
+  rule when the schema is saved. A schema without the widget behaves as before.
+- **A `plural` field.** `x-quillet.widget: "plural"` on an object field holds one text per CLDR
+  plural form of the row's locale — `one` and `other` in `en-US`; `one`, `few`, `many` and
+  `other` in `uk-UA` — and takes `x-quillet.placeholders` as a template does. The forms of a
+  locale come from the CLDR data of the Node runtime the server runs on (French, Spanish, Italian
+  and Portuguese, for example, take `one`, `many` and `other`), so a runtime upgrade that brings
+  newer CLDR data can change which forms a locale takes. The widget defines
+  the forms, so the field writes no `properties`, `required` or `additionalProperties` and takes
+  no `default`. A row is checked as written, in its own locale: other keys are refused at the
+  field with `Give exactly these forms for uk-UA: one, few, many, other.`, and a form that is
+  empty or not text, or whose placeholders differ, is refused at the form. A translation that
+  leaves the field out inherits the default locale's plural whole, never some forms of each, and
+  is listed as one fallback. A plural field is written in each locale, so a component cannot
+  share it across locales: one marked `translatable: false` is refused with
+  `A plural field is written in each locale: remove translatable.`, and one inside a group
+  marked `translatable: false`, with no list in between, with
+  `A plural field cannot sit inside a field that is not translatable.` The component builder
+  offers Plural text no **Translatable** checkbox, and a field switched to it becomes
+  translatable. One case is not refused, because a component is checked on its own: a plural
+  inside a component embedded under `translatable: false`, on the embedding field or on a group
+  above it. Every locale is then served the default locale's forms, a translation that writes
+  its own is refused, and `_meta.fallbacks` does not list the field. The generated types write
+  the field as `Plural`, and `plural` is reserved as a
+  schema name. An environment that already has a component named `plural` keeps
+  it, and the built-in type is then generated as `Plural2`. The MCP `validate_document` tool
+  takes a `locale`, the project's default when left out, and checks a plural against that
+  locale's forms as a save does.
+- **Template and plural fields in the dashboard.** The component builder offers two more types,
+  **Text with placeholders** and **Plural text**, each with a **Placeholders** list that refuses a
+  name that is not one, a name past 64 characters, a name listed twice and a twenty-first name;
+  a template's default is held to its placeholders before the save. In the editor a template
+  field has a button per placeholder that writes `{{ name }}` at the caret, and says under the
+  box which placeholders the text must hold as it is typed. A plural field draws one box per form
+  of the locale being edited, each labelled with a number that takes that form (`one · 1`,
+  `few · 2`, `many · 5`, `other · 1.5` in Ukrainian), and a form with the wrong placeholders is
+  told so under its own box. A translation that has not supplied a plural lists it once among its
+  inherited fields, and one that holds its own is not listed whatever forms the default locale
+  has. The preview draws a template as written and a plural by its `other` form.
+- **Access groups, and limits on folders and data lakes.** A project's owner creates access
+  groups (`POST /api/v1/projects/{project}/access/groups`): up to 50, each named in lowercase
+  letters, digits and dashes, at most 64 characters. `PUT …/access/limits` makes a folder or a
+  data lake `public` or `limited` to 0 to 20 groups. A folder is slash-terminated, not the root,
+  and not under `_schemas/` or `_lakes/`; a lake is its name; neither has to exist yet. A limit
+  set to no group is read by no delivery key, and becomes public only when it is set public. A
+  folder inside or above a limited folder cannot be limited, and a project holds at most 200
+  limits. `GET …/access` answers the groups and limits to anyone on the project and to its
+  `cli` keys, with who changed each limit last. Renaming a group
+  (`PATCH …/access/groups/{group}`) carries its keys and limits with it, and deleting one
+  (`DELETE …/access/groups/{group}`) is refused with `409 group_in_use` while a key that is not
+  revoked belongs to it or a limit names it. Groups and limits belong to the project, not to an
+  environment, and only an owner changes them. A limit follows the path, not the document: a
+  document renamed or re-created outside a limited folder is no longer covered by that limit. A
+  project restored from a backup comes back without its access groups and limits, so limit its
+  folders and lakes again before minting delivery keys for it.
+- **A delivery key's access group.** Minting a delivery key takes an optional `group`, and
+  `PATCH /api/v1/projects/{project}/keys/{keyId}` moves a key to another group or to none
+  (`group: null`). The key keeps its `keyId` and its secret, so a site holding it keeps working;
+  a revoked key cannot change group, and only a delivery key belongs to one. `KeyView` and
+  `MintedKeyView` gain `group` (a name, or `null`) and `groupChangedAt`. A project and its keys
+  from an earlier release have no groups and no limits, and read as before: nothing to migrate.
+- **The delivery API honours access limits.** A folder or a data lake limited to access groups
+  is read only by delivery keys in those groups; every other key is answered the route's own
+  404 for a record that does not exist, before any cached answer or `If-None-Match` is looked
+  at. `content/{key}` refuses a document in a limited folder, draft previews included, and a
+  document the key may read still inlines a `{ "$ref" }` into one. `lake/{name}` refuses a
+  limited lake, and serves a lake the key may read whole, whatever folders its copies live in.
+  `list` and `search` leave the limited folders' documents out of `items`, `folders`, `hits` and
+  `total`, and answer a `prefix` inside one as a folder with nothing in it, so a key cannot tell
+  a limited folder from an empty one; their answers are cached per set of folders denied, so a
+  key never gets an answer cached for a key allowed more. A limit left with no group shuts
+  every key out, and a key whose group no longer exists reads public content only. A change to a
+  limit or a key's group applies at the API on the key's next request; a shared cache that
+  stored an answer while the content was still public may go on serving it to the same key for
+  up to 300 seconds, and 60 more while it revalidates, after the folder or lake is limited. An
+  answer that holds content a limit protects (for a key in a group the limit names: a document
+  in its folder, its lake, a listing or a search whose `prefix` lies in that folder or above it)
+  is marked `Cache-Control: private, max-age=60` and is not kept by a shared cache; a browser or
+  client cache may keep it for up to 60 seconds. Every other answer, an answer to a key outside the
+  limit, a public document that inlines a limited one and a public lake that holds limited
+  copies included, carries the same `Cache-Control` as before. A limit binds the
+  delivery API only: members, `cli` keys, personal tokens and connected apps still read limited
+  content through the management API. A release before 1.7.0 ignores limits, so rolling back, or
+  an old replica during a rolling update, serves limited content to every delivery key. A limit
+  covers documents and data lakes, not asset files: a delivery key that holds `assets:private`
+  opens any private file of the project, whatever its group. A project with no limits is served
+  exactly as before.
+- **Access in the dashboard.** **Settings → Access**, offered to every role, lists a project's
+  access groups and its limited folders and data lakes with the groups that read each. An owner
+  creates, renames and deletes groups there, sees which live keys are in each, limits a folder
+  by its path (**Limit a folder**) and changes any limit; a group still in use is refused with
+  the API's own sentence, and a limit with no group ticked is saved with a warning that no
+  delivery key can read it. Every other role sees the same tables and
+  `You need the owner role to change access.` On **Keys**, a new delivery key takes an
+  **Access group**, the table shows each delivery key's group or `Public content only`, and
+  **Change group** moves a live delivery key without minting a new one. A data lake's actions
+  menu offers an owner **Access**, and a limited lake says which groups read it beside its
+  title.
+
+### Changed
+
+- **A text field with a `pattern` is now edited in the form**, a template included, where the
+  whole component used to open as JSON only; a value that does not match is told so under its
+  box.
+
 ## [1.6.3] - 2026-12-23
 
 A Mongo address that names every member of a replica set with its port is accepted; it was

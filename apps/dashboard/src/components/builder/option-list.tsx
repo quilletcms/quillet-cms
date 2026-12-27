@@ -16,6 +16,22 @@ interface OptionListProps {
   addLabel?: string
   /** The most this list may hold. */
   max?: number
+  /**
+   * The longest one entry may be, or `null` for a list whose `refuse` says
+   * so itself — a box that stopped at the bound would cut a pasted name short
+   * without a word.
+   */
+  maxLength?: number | null
+  /**
+   * Why `value` may not join the list, or `null` where it may.
+   *
+   * Asked on Add, before the entry is in: a refused entry stays in the box,
+   * with the sentence under it, so it can be fixed rather than retyped. The
+   * sentence goes once the box or the list changes. A list with no rule of its own —
+   * a Select's options, whose two refusals are about the list as it stands —
+   * takes whatever is typed.
+   */
+  refuse?: (value: string, options: readonly string[]) => string | null
 }
 
 /**
@@ -35,8 +51,11 @@ export function OptionList({
   help = `Up to ${MAX_OPTIONS}, each at most ${MAX_OPTION_LENGTH} characters, all different.`,
   addLabel = 'Add option',
   max = MAX_OPTIONS,
+  maxLength = MAX_OPTION_LENGTH,
+  refuse,
 }: OptionListProps) {
   const [draft, setDraft] = useState('')
+  const [refusal, setRefusal] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const refocus = useRef<number | null>(null)
   const handles = useRef<(HTMLButtonElement | null)[]>([])
@@ -53,8 +72,14 @@ export function OptionList({
   function add(): void {
     const value = draft.trim()
     if (value === '' || full) return
+    const refused = refuse?.(value, options) ?? null
+    if (refused !== null) {
+      setRefusal(refused)
+      return
+    }
     onChange([...options, value])
     setDraft('')
+    setRefusal(null)
     setAnnouncement(`${value} added.`)
   }
 
@@ -62,6 +87,9 @@ export function OptionList({
     const gone = options[at]
     const next = options.filter((_, index) => index !== at)
     onChange(next)
+    // The list the refusal was about is not the list any more: the name it
+    // turned away may well fit now, and Add will say so if it still does not.
+    setRefusal(null)
     setAnnouncement(`${gone} removed.`)
     if (next.length === 0) addControl.current?.focus()
     else refocus.current = Math.min(at, next.length - 1)
@@ -78,7 +106,7 @@ export function OptionList({
   }
 
   return (
-    <FieldLayout label={label} help={help} error={error}>
+    <FieldLayout label={label} help={help} error={refusal ?? error}>
       {(wiring) => (
         // `relative` for the same reason `field-list.tsx` carries it: the
         // `sr-only` live region below is absolutely positioned, and without a
@@ -132,12 +160,15 @@ export function OptionList({
             <Input
               {...wiring}
               ref={addControl}
-              maxLength={MAX_OPTION_LENGTH}
+              maxLength={maxLength ?? undefined}
               autoComplete="off"
               spellCheck={false}
               value={draft}
               disabled={full}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                setRefusal(null)
+              }}
               // Enter adds, because a box beside an Add button is a box people
               // press Enter in. Prevented, so it cannot also submit a form.
               onKeyDown={(event) => {

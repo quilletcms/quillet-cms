@@ -91,6 +91,36 @@ describe('creating an instance', () => {
     })
   })
 
+  it('creates a first instance of a component whose template and plural are required', async () => {
+    state.documents.get('_schemas/hero@en-US')!.content = {
+      type: 'object',
+      title: 'Hero',
+      properties: {
+        greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+        note: { type: 'object', 'x-quillet': { widget: 'plural' } },
+      },
+      required: ['greeting', 'items'],
+      additionalProperties: false,
+      'x-quillet': { order: ['greeting', 'items', 'note'] },
+    }
+    const { user, router, dialog } = await openDialog('Hero')
+
+    const key = within(dialog).getByLabelText('Key')
+    await user.clear(key)
+    await user.type(key, 'cart-hero')
+    await chooseFolder(user, 'docs/')
+    await user.click(within(dialog).getByRole('button', { name: 'Create instance' }))
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/content/docs/cart-hero`),
+    )
+    expect(state.documents.get('docs/cart-hero@en-US')?.content).toEqual({
+      greeting: '{{ name }}',
+      items: { one: '{{ count }}', other: '{{ count }}' },
+    })
+  })
+
   it('sends schema: null where the folder’s default is already this component', async () => {
     const { user, dialog } = await openDialog('hero')
 

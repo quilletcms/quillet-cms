@@ -203,3 +203,40 @@ describe('a field with a default', () => {
     )
   })
 })
+
+/** A plural property, whose forms are the locale's and fall back whole. */
+const PLURAL_ITEMS = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+
+describe('a plural field on a translation', () => {
+  it('is listed once in the inherited panel while the translation has not supplied it', async () => {
+    pageIs({ items: PLURAL_ITEMS })
+    documentHolds('en-US', {
+      title: 'Spring sale',
+      items: { one: '{{ count }} item', other: '{{ count }} items' },
+    })
+    documentHolds('de-DE', { title: 'Frühjahrsangebot' })
+    await renderRoute(DE)
+
+    const panel = await screen.findByRole('region', { name: 'Inherited fields' })
+    expect(within(panel).getByRole('button', { name: 'items' })).toBeInTheDocument()
+    expect(within(panel).queryByText(/^items\./)).toBeNull()
+  })
+
+  it('is the translation’s own once it holds any form, whichever forms the default has', async () => {
+    pageIs({ items: PLURAL_ITEMS })
+    documentHolds('en-US', {
+      title: 'Spring sale',
+      items: { one: '{{ count }} item', other: '{{ count }} items' },
+    })
+    documentHolds('de-DE', { title: 'Frühjahrsangebot', items: { other: '{{ count }} Artikel' } })
+    await renderRoute(DE)
+
+    // Drawn in German's forms, and the one form it holds is its own.
+    const group = await screen.findByRole('group', { name: 'items' })
+    expect(within(group).getByRole('textbox', { name: 'other · 2' })).toHaveValue(
+      '{{ count }} Artikel',
+    )
+    expect(within(group).getByRole('textbox', { name: 'one · 1' })).toHaveValue('')
+    expect(screen.getByText('Nothing inherited from en-US')).toBeInTheDocument()
+  })
+})

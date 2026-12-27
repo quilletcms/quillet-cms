@@ -15,6 +15,13 @@ import {
   PATTERN_MAY_BACKTRACK,
   PATTERN_TOO_LONG,
   PATTERN_WILL_NOT_COMPILE,
+  PLACEHOLDER_NAME_INVALID,
+  PLACEHOLDERS_NEED_WIDGET,
+  pluralDefinesItsShape,
+  PLURAL_INSIDE_SHARED,
+  PLURAL_IS_FIELD,
+  PLURAL_IS_TRANSLATED,
+  placeholdersAtMost,
   PREVIEW_IS_ROOT,
   metaValidator,
   PREVIEW_MUST_BE_TEXT,
@@ -26,6 +33,7 @@ import {
   roleNeedsText,
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
+  TEMPLATE_NEEDS_STRING,
   TITLE_TOO_LONG,
   TRANSLATABLE_IS_FIELD,
   WIDGET_CHOICES,
@@ -302,6 +310,129 @@ describe('the component settings', () => {
         },
       }),
     ).toBeNull()
+  })
+
+  it('keeps a template on text, and its placeholders on a template', () => {
+    const withGreeting = (greeting: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { greeting } })
+
+    expect(
+      withGreeting({ type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } }),
+    ).toBeNull()
+    expect(withGreeting({ type: 'string', 'x-quillet': { widget: 'template' } })).toBeNull()
+    expect(withGreeting({ type: 'number', 'x-quillet': { widget: 'template' } })).toEqual({
+      'content.properties.greeting.x-quillet': TEMPLATE_NEEDS_STRING,
+    })
+    expect(withGreeting({ type: 'string', 'x-quillet': { placeholders: ['a'] } })).toEqual({
+      'content.properties.greeting.x-quillet.placeholders': PLACEHOLDERS_NEED_WIDGET,
+    })
+    expect(
+      withGreeting({ type: 'string', 'x-quillet': { widget: 'template', placeholders: ['1bad'] } }),
+    ).toEqual({
+      'content.properties.greeting.x-quillet.placeholders.0': PLACEHOLDER_NAME_INVALID,
+    })
+    expect(
+      withGreeting({
+        type: 'string',
+        'x-quillet': { widget: 'template', placeholders: ['a', 'a'] },
+      }),
+    ).toEqual({ 'content.properties.greeting.x-quillet.placeholders.1': listedTwice('a') })
+    expect(
+      withGreeting({
+        type: 'string',
+        'x-quillet': {
+          widget: 'template',
+          placeholders: Array.from({ length: 21 }, (_, index) => `p${index}`),
+        },
+      }),
+    ).toEqual({ 'content.properties.greeting.x-quillet.placeholders': placeholdersAtMost(20) })
+  })
+
+  it('lets a plural define its own forms, on an object, with placeholders of its own', () => {
+    const withItems = (items: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { items } })
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+
+    expect(withItems(plural)).toBeNull()
+    expect(withItems({ type: 'object', 'x-quillet': { widget: 'plural' } })).toBeNull()
+    expect(withItems({ ...plural, properties: { one: { type: 'string' } } })).toEqual({
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove properties.',
+    })
+    expect(withItems({ ...plural, required: ['other'] })).toEqual({
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove required.',
+    })
+    expect(withItems({ ...plural, additionalProperties: false })).toEqual({
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove additionalProperties.',
+    })
+    expect(withItems({ ...plural, required: ['other'], additionalProperties: false })).toEqual({
+      'content.properties.items.x-quillet': pluralDefinesItsShape('required'),
+    })
+    expect(withItems({ type: 'string', 'x-quillet': { widget: 'plural' } })).toEqual({
+      'content.properties.items.x-quillet': WIDGET_NEEDS_OBJECT,
+    })
+    expect(
+      withItems({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['n', 'n'] } }),
+    ).toEqual({ 'content.properties.items.x-quillet.placeholders.1': listedTwice('n') })
+  })
+
+  it('refuses a default on a plural, whose forms depend on the locale', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          items: {
+            type: 'object',
+            'x-quillet': { widget: 'plural' },
+            default: { one: 'item', other: 'items' },
+          },
+        },
+      }),
+    ).toEqual({ 'content.properties.items.default': NO_DEFAULT_HERE })
+  })
+
+  it('holds a template’s default to its placeholders', () => {
+    const withDefault = (value: unknown, placeholders?: string[]) =>
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          greeting: {
+            type: 'string',
+            'x-quillet': { widget: 'template', ...(placeholders ? { placeholders } : {}) },
+            default: value,
+          },
+        },
+      })
+
+    expect(withDefault('Hi {{ name }}', ['name'])).toBeNull()
+    expect(withDefault('Hi', ['name'])).toEqual({
+      'content.properties.greeting.default': 'Use exactly these placeholders: {{ name }}.',
+    })
+    expect(withDefault('Hi {{ name }}')).toEqual({
+      'content.properties.greeting.default': 'This text takes no placeholders.',
+    })
+    expect(withDefault('Hi \\{{ name }}')).toBeNull()
+    // Not text at all is the schema's own refusal, said once.
+    expect(withDefault(7, ['name'])).toEqual({
+      'content.properties.greeting.default': BAD_DEFAULT,
+    })
+  })
+
+  it('keeps a placeholder name to 64 characters', () => {
+    const withName = (name: string) =>
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: [name] } },
+        },
+      })
+
+    expect(withName('a'.repeat(64))).toBeNull()
+    expect(withName('a'.repeat(65))).toEqual({
+      'content.properties.greeting.x-quillet.placeholders.0': PLACEHOLDER_NAME_INVALID,
+    })
   })
 
   it('keeps `accept` and `maxBytes` on a field that holds a file', () => {
@@ -585,6 +716,97 @@ describe('the component settings', () => {
         'x-quillet': { order: ['headline'], translatable: false },
       }),
     ).toEqual({ 'content.x-quillet': TRANSLATABLE_IS_FIELD })
+  })
+
+  it('keeps a plural on a field, not on the component', () => {
+    // A component's root is never merged as one value, so a plural there would
+    // be checked by nothing and fall back form by form.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        'x-quillet': { widget: 'plural', placeholders: ['count'] },
+      }),
+    ).toEqual({ 'content.x-quillet': PLURAL_IS_FIELD })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it('keeps a plural written in each locale, never shared from the default one', () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+    const withItems = (items: Record<string, unknown>) =>
+      validateSchemaDocument({ type: 'object', properties: { items } })
+    const marked = (translatable: unknown) => ({
+      ...plural,
+      'x-quillet': { ...plural['x-quillet'], translatable },
+    })
+
+    expect(withItems(marked(false))).toEqual({
+      'content.properties.items.x-quillet.translatable': PLURAL_IS_TRANSLATED,
+    })
+    expect(PLURAL_IS_TRANSLATED).toBe(
+      'A plural field is written in each locale: remove translatable.',
+    )
+    // Wherever the plural sits: the flag means nothing a plural can honour.
+    expect(withItems({ type: 'array', items: marked(false) })).toEqual({
+      'content.properties.items.items.x-quillet.translatable': PLURAL_IS_TRANSLATED,
+    })
+    expect(withItems(marked(true))).toBeNull()
+    expect(withItems(plural)).toBeNull()
+    // A template's one text is shared as any other text is.
+    expect(
+      withItems({
+        type: 'string',
+        'x-quillet': { widget: 'template', placeholders: ['count'], translatable: false },
+      }),
+    ).toBeNull()
+  })
+
+  it('keeps a plural out of a group that is not translatable, which shares every field in it', () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural' } }
+    const group = (translatable: unknown, inside: Record<string, unknown>) => ({
+      type: 'object',
+      properties: {
+        meta: {
+          type: 'object',
+          ...(translatable === undefined ? {} : { 'x-quillet': { translatable } }),
+          properties: inside,
+        },
+      },
+    })
+
+    expect(validateSchemaDocument(group(false, { items: plural }))).toEqual({
+      'content.properties.meta.properties.items.x-quillet.widget': PLURAL_INSIDE_SHARED,
+    })
+    expect(PLURAL_INSIDE_SHARED).toBe(
+      'A plural field cannot sit inside a field that is not translatable.',
+    )
+    // Any depth: the flag is inherited by every field below the group.
+    expect(
+      validateSchemaDocument(
+        group(false, { deeper: { type: 'object', properties: { items: plural } } }),
+      ),
+    ).toEqual({
+      'content.properties.meta.properties.deeper.properties.items.x-quillet.widget':
+        PLURAL_INSIDE_SHARED,
+    })
+    expect(validateSchemaDocument(group(true, { items: plural }))).toBeNull()
+    expect(validateSchemaDocument(group(undefined, { items: plural }))).toBeNull()
+    // A list merges whole and falls back whole, so a plural in one is not shared.
+    expect(
+      validateSchemaDocument(group(false, { list: { type: 'array', items: plural } })),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { list: { type: 'array', items: plural } },
+      }),
+    ).toBeNull()
   })
 
   it('takes only `true` for singleton', () => {

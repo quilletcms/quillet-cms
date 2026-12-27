@@ -3,9 +3,11 @@ import { NotFoundException } from '@nestjs/common'
 import { z } from 'zod'
 import type { Actor } from '../../auth/actor'
 import { FieldValidationException } from '../../common/errors/field-error'
+import { resolveLocale } from '../../documents/inputs'
 import type { Need } from '../../projects/guards/authorise'
 import { BAD_SCHEMA_NAME, brokenSchema, isValidSchemaName } from '../../schemas/schema-key'
 import { COULD_NOT_VALIDATE, NO_SUCH_SCHEMA } from '../../schemas/schema-validation.service'
+import { newSchemaBatchCache } from '../../schemas/schemas.service'
 import { defineTool, fields } from './define'
 import type { ToolServices } from './index'
 import { McpToolError } from './tool-context'
@@ -64,7 +66,9 @@ export function registerSchemaTools(server: McpServer, actor: Actor, services: T
     description:
       'Checks without saving anything. With `content`, checks that body against the named ' +
       'content type’s draft and answers `{ valid, fields }`, where `fields` names each ' +
-      'problem by path (`content.title`): use it before saving. Without `content`, reports ' +
+      'problem by path (`content.title`): use it before saving. A plural field is checked ' +
+      'against the forms of `locale`, the project’s default when it is left out, as a save ' +
+      'in that locale is. Without `content`, reports ' +
       'every document already stored under that type, at most 500, each with its own ' +
       '`valid` and `fields` — what changing the type would cost.',
     scope: 'content:read',
@@ -79,8 +83,9 @@ export function registerSchemaTools(server: McpServer, actor: Actor, services: T
         .unknown()
         .optional()
         .describe('The body to check, as it would be saved. Leave it out to check stored ones.'),
+      locale: fields.locale,
     },
-    run: async ({ project, environment, schema, content }, who) => {
+    run: async ({ project, environment, schema, content, locale }, who) => {
       const ctx = await services.context.content(who, project, environment, READ_SCHEMAS)
       // The check `SchemasController.validate` makes of its path segment.
       if (!isValidSchemaName(schema)) {
@@ -95,15 +100,33 @@ export function registerSchemaTools(server: McpServer, actor: Actor, services: T
         return services.schemaValidation.validateAll(ctx, schema, 'current')
       }
 
+      // The locale a save of this body would be in, refused as that save's is.
+      const inLocale = resolveLocale(ctx.project, locale, COULD_NOT_VALIDATE_BODY)
       // A body: the schema check a save makes, measured against the same
       // draft. A failure is the report, not a refusal — the call did what it
       // was asked — so only a schema that cannot be used at all is an error.
-      const check = await services.schemas.check(ctx, schema, 'current', content)
+      // One batch cache for both reads, so the schema is read once.
+      const cache = newSchemaBatchCache()
+      const check = await services.schemas.check(ctx, schema, 'current', content, { cache })
+      // And the widget rules a save adds, on the body as given and in its
+      // locale: there is no stored row to merge it over.
+      const widgets =
+        check.outcome === 'ok' || check.outcome === 'invalid'
+          ? await services.schemas.checkWidgets(
+              ctx,
+              schema,
+              'current',
+              { merged: content, stored: content, locale: inLocale },
+              { cache },
+            )
+          : {}
       switch (check.outcome) {
         case 'ok':
-          return { valid: true, fields: {} }
+          return Object.keys(widgets).length > 0
+            ? { valid: false, fields: widgets }
+            : { valid: true, fields: {} }
         case 'invalid':
-          return { valid: false, fields: check.fields }
+          return { valid: false, fields: { ...widgets, ...check.fields } }
         case 'missing':
           throw new NotFoundException(NO_SUCH_SCHEMA)
         case 'broken':

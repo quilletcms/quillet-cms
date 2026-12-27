@@ -114,6 +114,44 @@ describe('creating a document', () => {
     })
   })
 
+  // The API measures a plural against the row's own locale, so a document
+  // created in `uk-UA` has to start with the Ukrainian forms, not the default
+  // locale's `one` and `other`.
+  it('seeds a required plural for the locale the document is created in', async () => {
+    state.projects[0].locales = ['en-US', 'uk-UA']
+    const hero = state.documents.get(documentId('_schemas/hero', 'en-US'))!
+    state.documents.set(documentId('_schemas/hero', 'en-US'), {
+      ...hero,
+      content: {
+        type: 'object',
+        properties: {
+          items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+        },
+        required: ['items'],
+      },
+    })
+
+    const { key } = await openReadyDialog('/p/acme/content?prefix=landing%2F')
+    await userEvent.type(key, 'promo')
+    await userEvent.click(screen.getByLabelText('Locale'))
+    await userEvent.click(await screen.findByRole('option', { name: 'uk-UA' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    await waitFor(() =>
+      expect(state.documents.get(documentId('landing/promo', 'uk-UA'))).toMatchObject({
+        type: 'json',
+        content: {
+          items: {
+            one: '{{ count }}',
+            few: '{{ count }}',
+            many: '{{ count }}',
+            other: '{{ count }}',
+          },
+        },
+      }),
+    )
+  })
+
   it('shows a refusal of the body in the dialog, with the path it is about', async () => {
     server.use(
       http.put('/api/v1/projects/:project/envs/:env/documents/*', () =>

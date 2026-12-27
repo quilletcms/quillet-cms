@@ -73,6 +73,57 @@ describe('the delivery cache', () => {
       expect(new Set([all, tagged, other]).size).toBe(3)
     })
 
+    it('keys a listing and a search by the denied set only when there is one', async () => {
+      const plain = await cache.listKey('p1', 'e1', 'docs/', 1, 'en-US', ['guide'])
+      expect(plain).toBe('l2:p1:e1:0:docs/:1:en-US:guide')
+      expect(await cache.listKey('p1', 'e1', 'docs/', 1, 'en-US', ['guide'], '-')).toBe(plain)
+      const limited = await cache.listKey(
+        'p1',
+        'e1',
+        'docs/',
+        1,
+        'en-US',
+        ['guide'],
+        '0123456789abcdef',
+      )
+      expect(limited).not.toBe(plain)
+      expect(limited).toMatch(/:0123456789abcdef$/)
+
+      const search = (access?: string) =>
+        cache.searchKey('p1', 'e1', 'en-US', 'docs/', ['guide'], 10, 0, 'a unicorn', access)
+      expect(await search()).toBe('s1:p1:e1:0:en-US:docs/:guide:10:0:a unicorn')
+      expect(await search('-')).toBe(await search())
+      expect(await search('0123456789abcdef')).not.toBe(await search())
+      expect(await search('0123456789abcdef')).toMatch(/:0123456789abcdef$/)
+    })
+
+    it('never gives a search under a denied set the key of a plain search', async () => {
+      // `q` is free text, so a plain question can itself end in a colon and a
+      // fingerprint; the two must still be told apart.
+      const denied = await cache.searchKey('p', 'e', 'en', '', [], 10, 0, 'q', '0123456789abcdef')
+      const plain = await cache.searchKey('p', 'e', 'en', '', [], 10, 0, 'q:0123456789abcdef')
+      expect(denied).not.toBe(plain)
+    })
+
+    it('never gives a listing under a denied set the key of a plain listing', async () => {
+      // No segment of a listing's key can hold a colon, so a tag or a prefix
+      // spelled like a fingerprint still never lines up with one.
+      const fingerprint = '0123456789abcdef'
+      const denied = [
+        await cache.listKey('p', 'e', '', 1, 'en-US', [], fingerprint),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide'], fingerprint),
+      ]
+      const plain = [
+        await cache.listKey('p', 'e', '', 1, 'en-US'),
+        await cache.listKey('p', 'e', '', 1, 'en-US', [fingerprint]),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide']),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide', fingerprint]),
+        await cache.listKey('p', 'e', `${fingerprint}/`, 1, 'en-US'),
+        await cache.listKey('p', 'e', `docs/${fingerprint}/`, 1, 'en-US', ['guide']),
+      ]
+      for (const key of denied) expect(plain).not.toContain(key)
+    })
+
     it('counts the generation of each environment separately', async () => {
       await cache.bumpGeneration('e1')
       expect(await cache.generation('e1')).toBe(1)

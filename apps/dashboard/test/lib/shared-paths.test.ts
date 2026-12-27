@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sharedPathsOf } from '@/lib/shared-paths'
+import { sharedPathsOf, wholePathsOf } from '@/lib/shared-paths'
 
 describe('the paths a component shares across locales', () => {
   it('collects a root field marked not translatable', () => {
@@ -88,6 +88,33 @@ describe('the paths a component shares across locales', () => {
     // is also not a reason to throw while somebody types. The editor asks again
     // once the closure is whole.
     expect(sharedPathsOf({ type: 'object', properties: { cta: { $ref: 'cta' } } }, {})).toEqual(
+      new Set(),
+    )
+  })
+})
+
+describe('the paths a component falls back at whole', () => {
+  it('collects every plural, at the root, in a group and in an embedded component', () => {
+    const plural = { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }
+    expect(
+      wholePathsOf(
+        {
+          type: 'object',
+          properties: {
+            title: { type: 'string', 'x-quillet': { widget: 'template' } },
+            items: plural,
+            cart: { type: 'object', properties: { left: plural } },
+            summary: { $ref: 'summary' },
+            sections: { type: 'array', items: { oneOf: [{ $ref: 'summary' }] } },
+          },
+        },
+        { summary: { type: 'object', properties: { total: plural } } },
+      ),
+    ).toEqual(new Set(['items', 'cart.left', 'summary.total']))
+  })
+
+  it('names none for a component with no plural', () => {
+    expect(wholePathsOf({ type: 'object', properties: { title: { type: 'string' } } })).toEqual(
       new Set(),
     )
   })

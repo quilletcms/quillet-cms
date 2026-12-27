@@ -3,6 +3,8 @@ import type { ReactNode, Ref } from 'react'
 interface PageHeaderProps {
   /** The page's one `h1`. */
   title: string
+  /** A short state drawn beside the title, such as who may read what the page is about. */
+  badge?: ReactNode
   /** One line of muted explanation under the title. */
   description?: ReactNode
   /** The page's actions, the primary one last. */
@@ -35,6 +37,7 @@ interface PageHeaderProps {
  */
 export function PageHeader({
   title,
+  badge,
   description,
   actions,
   focusable = false,
@@ -43,16 +46,33 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4 sm:flex-nowrap">
       <div className="min-w-0">
-        <h1
-          ref={headingRef}
-          tabIndex={focusable ? -1 : undefined}
-          className="text-2xl font-semibold tracking-tight outline-none"
-        >
-          {title}
-        </h1>
+        {badge ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Heading title={title} focusable={focusable} headingRef={headingRef} />
+            {badge}
+          </div>
+        ) : (
+          <Heading title={title} focusable={focusable} headingRef={headingRef} />
+        )}
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
+  )
+}
+
+function Heading({
+  title,
+  focusable,
+  headingRef,
+}: Pick<PageHeaderProps, 'title' | 'focusable' | 'headingRef'>) {
+  return (
+    <h1
+      ref={headingRef}
+      tabIndex={focusable ? -1 : undefined}
+      className="text-2xl font-semibold tracking-tight outline-none"
+    >
+      {title}
+    </h1>
   )
 }

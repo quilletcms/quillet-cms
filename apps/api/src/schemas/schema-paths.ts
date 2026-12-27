@@ -79,6 +79,15 @@ export type SchemaPath = {
   accept?: string[]
   /** The same for `maxBytes`. */
   maxBytes?: number
+  /**
+   * The placeholders a template field's text, or each form of a plural
+   * field, must hold, in declared order.
+   *
+   * Present on every template and plural node, as `[]` when it declares
+   * none — a text that takes no placeholders is a rule too — and absent on
+   * anything else, for the reason `accept` is.
+   */
+  placeholders?: string[]
   /** `false` only where the property, or a group above it, says so (§5). */
   translatable: boolean
   /**
@@ -236,6 +245,27 @@ export function sharedPathsOf(paths: readonly SchemaPath[]): string[] {
     .map((entry) => entry.path)
 }
 
+/**
+ * The paths whose value falls back as one, as paths rather than patterns.
+ *
+ * Every plural field: a translation holds its own forms or inherits the
+ * default locale's, never a mix (`deepMergeWithFallbacks`). Wildcards and
+ * branch conditions are dropped for the reason `sharedPathsOf` drops them — an
+ * array merges whole, so a plural inside one falls back whole already. The
+ * root (`''`) is not a field, and the schema gate refuses a plural there
+ * (`PLURAL_IS_FIELD`); it is left out here too, so the set only ever names
+ * fields.
+ */
+export function wholePathsOf(paths: readonly SchemaPath[]): ReadonlySet<string> {
+  return new Set(
+    paths
+      .filter(
+        (entry) => entry.widget === 'plural' && entry.path !== '' && !entry.path.includes(WILDCARD),
+      )
+      .map((entry) => entry.path),
+  )
+}
+
 /** The same patterns, each kept once. */
 export function distinct(patterns: readonly QualifiedPattern[]): QualifiedPattern[] {
   const byKey = new Map<string, QualifiedPattern>()
@@ -345,28 +375,38 @@ export type ValueAt = {
 export function valuesAt(
   content: unknown,
   patterns: readonly PatternLike[],
-  { nested = false, unnamed = 'skip' }: { nested?: boolean; unnamed?: WhenUnnamed } = {},
+  options: { nested?: boolean; unnamed?: WhenUnnamed } = {},
 ): ValueAt[] {
-  if (patterns.length === 0) return []
+  return [...eachValueAt(content, patterns, options)]
+}
+
+/**
+ * `valuesAt` one value at a time, in the same order, for a reader that may
+ * stop early: leaving the loop leaves the rest of the body unwalked, which is
+ * what lets a capped answer cost no more than its cap.
+ */
+export function* eachValueAt(
+  content: unknown,
+  patterns: readonly PatternLike[],
+  { nested = false, unnamed = 'skip' }: { nested?: boolean; unnamed?: WhenUnnamed } = {},
+): Generator<ValueAt, void, undefined> {
+  if (patterns.length === 0) return
   const wanted = patterns.map(qualified)
-  const found: ValueAt[] = []
-  const walk = (node: unknown, path: string[]): void => {
-    const dotted = path.join('.')
+  function* walk(node: unknown, path: string[]): Generator<ValueAt, void, undefined> {
     if (path.length > 0 && wanted.some((pattern) => matchesIn(pattern, path, content, unnamed))) {
-      found.push({ path: dotted, segments: path, value: node })
+      yield { path: path.join('.'), segments: path, value: node }
       if (!nested) return
     }
     if (Array.isArray(node)) {
-      node.forEach((item, index) => walk(item, [...path, String(index)]))
+      for (const [index, item] of node.entries()) yield* walk(item, [...path, String(index)])
       return
     }
     if (node === null || typeof node !== 'object') return
     for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
-      walk(value, [...path, name])
+      yield* walk(value, [...path, name])
     }
   }
-  walk(content, [])
-  return found
+  yield* walk(content, [])
 }
 
 /**
@@ -415,6 +455,7 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
           translatable?: unknown
           accept?: unknown
           maxBytes?: unknown
+          placeholders?: unknown
         })
       : {}
   const translatable = keyword.translatable === false ? false : at.translatable
@@ -438,12 +479,19 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
         ? (keyword.accept as string[])
         : null
     const maxBytes = holdsAFile && typeof keyword.maxBytes === 'number' ? keyword.maxBytes : null
+    const placeholders =
+      widget === 'template' || widget === 'plural'
+        ? Array.isArray(keyword.placeholders)
+          ? keyword.placeholders.filter((name): name is string => typeof name === 'string')
+          : []
+        : null
     at.found.push({
       path: path.join('.'),
       ...(ref !== null ? { ref } : {}),
       ...(widget !== null ? { widget } : {}),
       ...(accept !== null ? { accept } : {}),
       ...(maxBytes !== null ? { maxBytes } : {}),
+      ...(placeholders !== null ? { placeholders } : {}),
       translatable,
       ...(at.branches.length > 0 ? { branches: at.branches } : {}),
     })

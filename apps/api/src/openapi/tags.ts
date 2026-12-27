@@ -28,6 +28,11 @@ export const TAGS = [
       'a draft of one on the customer’s own site.',
   },
   { name: 'keys', description: 'Minting, listing and revoking a project’s API keys.' },
+  {
+    name: 'access',
+    description:
+      'Access groups, and the folders and data lakes only the delivery keys in some of them read.',
+  },
   { name: 'documents', description: 'Reading and writing content, and its version history.' },
   { name: 'schemas', description: 'The JSON Schemas content is written against.' },
   {

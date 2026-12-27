@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
-import type { Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import {
   activeElement,
   createProject,
@@ -136,6 +136,15 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
+    // As every project starts: no group and nothing limited. The populated
+    // tables and the dialogs over them are audited further down, on a project
+    // of their own, because the worker's seed is read-only. Waited for by New
+    // group, which is drawn once the read has answered.
+    path: (seed) => `/p/${seed.full}/settings/access`,
+    ready: (page) => page.getByRole('button', { name: 'New group' }),
+    signedIn: true,
+  },
+  {
     // Populated, because the seed mints one subscription into `full`: the
     // chips, the status badge and the row menu's trigger are the half of this
     // screen a project with no webhook in it would never reach. Waited for by
@@ -235,7 +244,7 @@ test.describe('signed in', () => {
   test('exactly one settings section is marked as the current page', async ({ page, seed }) => {
     const sections = page.getByRole('navigation', { name: 'Settings sections' })
 
-    for (const path of ['', '/environments', '/keys', '/webhooks', '/members']) {
+    for (const path of ['', '/environments', '/keys', '/access', '/webhooks', '/members']) {
       await page.goto(`/p/${seed.full}/settings${path}`)
       await expect(sections.locator('[aria-current="page"]')).toHaveCount(1)
     }
@@ -275,7 +284,7 @@ test.describe('signed in', () => {
    * undoes it for the one select that is open; this is what keeps it undone.
    *
    * The Type select on purpose. It is the tallest list in the dashboard —
-   * twenty-two items in five groups, taller than 768 px — so it is also the
+   * twenty-four items in five groups, taller than 768 px — so it is also the
    * one that scrolls, and a scrolling region inside a popup is the second
    * thing a static audit of a closed screen can never reach.
    */
@@ -286,11 +295,63 @@ test.describe('signed in', () => {
     await type.click()
     const listbox = page.getByRole('listbox')
     await expect(listbox.getByRole('option', { name: 'Block list' })).toBeAttached()
+    await expect(listbox.getByRole('option', { name: 'Text with placeholders' })).toBeAttached()
+    await expect(listbox.getByRole('option', { name: 'Plural text' })).toBeAttached()
     await settle(listbox)
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
   })
+
+  /**
+   * The builder's two text types that carry a list of names, each open on its
+   * Placeholders control — chips, an Add box and a live region the hero above
+   * has none of. On a project of its own, because the worker's seed is
+   * read-only, and in both themes: the chips are drawn in muted colours.
+   */
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the builder's template and plural fields have no WCAG A/AA violations (${theme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(theme === 'dark' && testInfo.project.name !== 'wide', 'colour, not layout')
+      if (theme === 'dark') {
+        await page.addInitScript(() => {
+          try {
+            localStorage.setItem('quillet.theme', 'dark')
+          } catch {
+            // `about:blank` has no storage to write to; the next document does.
+          }
+        })
+      }
+      const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+      await putDocument(page.request, {
+        slug,
+        key: '_schemas/cart',
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            greeting: {
+              type: 'string',
+              'x-quillet': { widget: 'template', placeholders: ['name'] },
+            },
+            items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+          },
+          additionalProperties: false,
+          'x-quillet': { order: ['greeting', 'items'] },
+        },
+      })
+      await page.goto(`/p/${slug}/components/cart`)
+      await page.getByRole('button', { name: 'Edit greeting' }).click()
+      await page.getByRole('button', { name: 'Edit items' }).click()
+      await expect(page.getByRole('button', { name: 'Move name', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Move count', exact: true })).toBeVisible()
+      if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+      expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+    })
+  }
 
   /**
    * The environment switcher open, which is the same rule at its widest: this
@@ -753,6 +814,122 @@ test.describe('signed in', () => {
     await settle(dialog)
     await expectNoViolations(page)
   })
+
+  // --- Access -----------------------------------------------------------------
+  //
+  // On a project of its own, because the worker's seed is read-only: a group
+  // `web` with a delivery key in it, the folder `email/` limited to it, and the
+  // data lake `checkout-errors` public. In both themes, because the badges,
+  // the muted "no key" cells and the dialog's notice are drawn in muted colours.
+
+  /** The lake project, with a group, a limit and a delivery key in the group. */
+  async function seedAccessProject(request: APIRequestContext): Promise<string> {
+    const slug = await seedLakeProject(request)
+    const group = await request.post(`/api/v1/projects/${slug}/access/groups`, {
+      data: { name: 'web' },
+    })
+    expect(group.ok(), await group.text()).toBe(true)
+    const limit = await request.put(`/api/v1/projects/${slug}/access/limits`, {
+      data: { kind: 'folder', path: 'email/', access: 'limited', groups: ['web'] },
+    })
+    expect(limit.ok(), await limit.text()).toBe(true)
+    const key = await request.post(`/api/v1/projects/${slug}/keys`, {
+      data: {
+        name: 'Website',
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+        group: 'web',
+      },
+    })
+    expect(key.ok(), await key.text()).toBe(true)
+    return slug
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test.describe(`access (${theme})`, () => {
+      test.beforeEach(async ({ page }, testInfo) => {
+        test.skip(theme === 'dark' && testInfo.project.name !== 'wide', 'colour, not layout')
+        if (theme === 'dark') {
+          await page.addInitScript(() => {
+            try {
+              localStorage.setItem('quillet.theme', 'dark')
+            } catch {
+              // `about:blank` has no storage to write to; the next document does.
+            }
+          })
+        }
+      })
+
+      /** The audit, and that the page came up in the theme it is about. */
+      async function audit(page: Page): Promise<void> {
+        if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+        await expectNoViolations(page)
+      }
+
+      test('the Access tab with groups and limits has no WCAG A/AA violations', async ({
+        page,
+      }) => {
+        const slug = await seedAccessProject(page.request)
+        await page.goto(`/p/${slug}/settings/access`)
+        const groups = page.getByRole('table', { name: 'Access groups' })
+        // The keys column is filled from a second read: waited for, not raced.
+        await expect(groups.getByRole('row', { name: /web/ })).toContainText('Website')
+        await expect(page.getByRole('table', { name: 'Limited content' })).toContainText('email/')
+        await audit(page)
+      })
+
+      test('the access dialog for a folder has no WCAG A/AA violations', async ({ page }) => {
+        const slug = await seedAccessProject(page.request)
+        await page.goto(`/p/${slug}/settings/access`)
+        await page.getByRole('button', { name: 'Change email/' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Who reads email/' })
+        await expect(dialog.getByRole('checkbox', { name: 'web' })).toBeChecked()
+        await settle(dialog)
+        await audit(page)
+      })
+
+      test('the access dialog for a new folder limit has no WCAG A/AA violations', async ({
+        page,
+      }) => {
+        const slug = await seedAccessProject(page.request)
+        await page.goto(`/p/${slug}/settings/access`)
+        await page.getByRole('button', { name: 'Limit a folder' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Limit a folder' })
+        // Submitted empty, so the Folder field carries its message.
+        await dialog.getByRole('button', { name: 'Save' }).click()
+        await expect(dialog.getByLabel('Folder')).toHaveAttribute('aria-invalid', 'true')
+        await settle(dialog)
+        await audit(page)
+      })
+
+      test('the access dialog for a data lake has no WCAG A/AA violations', async ({ page }) => {
+        const slug = await seedAccessProject(page.request)
+        await page.goto(`/p/${slug}/lakes/checkout-errors`)
+        await expect(page.getByRole('table', { name: 'Fields' })).toBeVisible()
+        await page.getByRole('button', { name: 'Data lake actions' }).click()
+        await page.getByRole('menuitem', { name: 'Access' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Who reads checkout-errors' })
+        // Limited with nothing ticked: the notice is what this state adds.
+        await dialog.getByRole('radio', { name: 'Limited to groups' }).check()
+        await expect(
+          dialog.getByText('No group is ticked, so no delivery key can read this.'),
+        ).toBeVisible()
+        await settle(dialog)
+        await audit(page)
+      })
+
+      test('the key-group dialog has no WCAG A/AA violations', async ({ page }) => {
+        const slug = await seedAccessProject(page.request)
+        await page.goto(`/p/${slug}/settings/keys`)
+        await page.getByRole('button', { name: 'Change group for Website' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Change access group' })
+        await expect(dialog.getByLabel('Access group')).toHaveValue('web')
+        await settle(dialog)
+        await audit(page)
+      })
+    })
+  }
 
   /**
    * `/lakes` is a prefix of `/lakes/checkout-errors`, the settings rule above

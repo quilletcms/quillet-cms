@@ -36,6 +36,8 @@ import {
   type EnvironmentView,
   type FolderView,
   type InUse,
+  type AccessLimitView,
+  type AccessView,
   type KeyView,
   type LakeFieldsView,
   type MemberView,
@@ -66,9 +68,11 @@ import {
   type WorkQueuePage,
   withoutBodies,
 } from './fixtures'
-import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
+import { attributeInherited, deepMergeWithFallbacks, NO_SHARED_PATHS } from '@/lib/merge'
+import { placeholderProblem } from '@/lib/placeholders'
+import { PLURAL_FORM_IS_TEXT, pluralCategories, pluralFormsDiffer } from '@/lib/plural-categories'
 import { bareRefNames } from '@/lib/schema-refs'
-import { sharedPathsOf } from '@/lib/shared-paths'
+import { sharedPathsOf, wholePathsOf } from '@/lib/shared-paths'
 import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '@/lib/webhook-events'
 import { documentId, state, type DocumentId, type Role } from './state'
 
@@ -83,6 +87,31 @@ const BAD_CREDENTIALS = 'That email and password do not match.'
 const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
+/** The access routes' sentences, as `access/inputs.ts` and `group-in-use.ts` write them. */
+const GROUP_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+const GROUP_NAME_INVALID =
+  'Use lowercase letters, numbers and dashes, starting with a letter or number.'
+const GROUP_NAME_TAKEN = 'This project already has a group with that name.'
+const GROUP_IN_USE = 'Move its keys and its limits to another group first.'
+const noSuchGroup = (name: string) => `No such access group: ${name}.`
+const COULD_NOT_CREATE_GROUP = 'Could not create the access group.'
+const COULD_NOT_RENAME_GROUP = 'Could not rename the access group.'
+const COULD_NOT_SET_LIMIT = 'Could not change who reads this.'
+const COULD_NOT_MOVE_KEY = 'Could not change the key’s access group.'
+const LIST_THE_GROUPS = 'List the groups that may read it, or none for no key at all.'
+const PUBLIC_TAKES_NO_GROUPS = 'Public content is not limited to groups.'
+const BAD_LAKE_LIMIT = 'Use a data lake’s name, such as checkout-errors.'
+const BAD_FOLDER_LIMIT =
+  'Use a folder path ending in a slash whose segments start with a lowercase letter or a ' +
+  'digit and hold only lowercase letters, digits, dots, dashes and underscores, such as ' +
+  'email/receipts/.'
+const LIMIT_A_LAKE_BY_NAME = 'Limit a data lake by its name, with kind "lake".'
+const SCHEMAS_ARE_NOT_CONTENT = 'Components are not content, and are not limited.'
+const MAX_LIMITS = 200
+const MAX_LIMIT_GROUPS = 20
+const TOO_MANY_LIMITS = `A project has at most ${MAX_LIMITS} limits.`
+const limitsCannotNest = (other: string) =>
+  `"${other}" is already limited. Limits cannot be nested; change that one instead.`
 const NO_SUCH_TOKEN = 'No such token.'
 /** The scopes a token can be limited to, as the API's `SCOPES` lists them. */
 const TOKEN_SCOPES: NonNullable<PersonalTokenView['scopes']> = [
@@ -351,6 +380,49 @@ const SOURCE_NOT_REVIEWED = 'The source locale is not reviewed; translations are
 const SOURCE_MOVED = 'The source changed while you were reviewing. Refresh and look again.'
 const TRANSLATION_MOVED =
   'This translation changed while you were reviewing. Refresh and look again.'
+
+/** Why `name` cannot name a new group, or `null`. */
+function groupNameProblem(name: string): string | null {
+  if (name === '') return 'Enter a name.'
+  if (name.length > 64) return 'Use at most 64 characters.'
+  if (!GROUP_NAME.test(name)) return GROUP_NAME_INVALID
+  if (state.access.groups.some((group) => group.name === name)) return GROUP_NAME_TAKEN
+  return null
+}
+
+/**
+ * Why `path` cannot be limited as `kind`, or `null` — `access/inputs.ts`'s
+ * `pathProblem`. A folder is slash-terminated and not the root, nor under
+ * `_schemas/` or `_lakes/`; a lake is its name. Neither has to exist.
+ */
+function limitPathProblem(kind: AccessLimitView['kind'], path: string): string | null {
+  if (kind === 'lake') return isValidLakeName(path) ? null : BAD_LAKE_LIMIT
+  const reserved = path === SCHEMAS_PREFIX || path === SINGLETONS_PREFIX || path === '_lakes/'
+  if (path === '' || !(reserved || isValidPrefix(path))) return BAD_FOLDER_LIMIT
+  if (path.startsWith(SCHEMAS_PREFIX)) return SCHEMAS_ARE_NOT_CONTENT
+  if (path.startsWith('_lakes/')) return LIMIT_A_LAKE_BY_NAME
+  return null
+}
+
+/** The limited folder `folder` sits inside or above, as the API's refusal names it, or `null`. */
+function nestedIn(folder: string): string | null {
+  const other = state.access.limits.find(
+    (limit) =>
+      limit.kind === 'folder' &&
+      limit.path !== folder &&
+      (limit.path.startsWith(folder) || folder.startsWith(limit.path)),
+  )
+  return other ? limitsCannotNest(other.path) : null
+}
+
+/** The API's order for groups and limits: by code unit, whatever the machine's locale. */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function byName(a: { name: string }, b: { name: string }): number {
+  return byCodeUnit(a.name, b.name)
+}
 
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
@@ -845,8 +917,17 @@ function measure(
     locale === fx.project.defaultLocale
       ? undefined
       : state.documents.get(documentId(key, fx.project.defaultLocale))
-  const resolved = base ? deepMergeWithFallbacks(base.content, body.content) : null
+  // A plural falls back whole, as the API merges it.
+  const whole = wholePathsOf(rules.content, schemaClosure())
+  const resolved = base
+    ? deepMergeWithFallbacks(base.content, body.content, '', NO_SHARED_PATHS, whole)
+    : null
   const fields = checkAgainst(rules.content, resolved ? resolved.merged : body.content)
+  for (const [path, message] of Object.entries(
+    checkWidgets(rules.content, resolved ? resolved.merged : body.content, body.content, locale),
+  )) {
+    if (!(path in fields)) fields[path] = message
+  }
   if (Object.keys(fields).length === 0) return null
   if (!resolved) return fields
 
@@ -1031,10 +1112,11 @@ function translationStatesOf(key: string): TranslationStatus[] | null {
     if (row.type !== 'json') {
       return { locale, state: 'translated', fallbacks: [], ...numbers, review }
     }
+    const whole = body === undefined ? new Set<string>() : wholePathsOf(body, bodies)
     const fallbacks =
       source === undefined
         ? []
-        : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+        : deepMergeWithFallbacks(source.content, row.content, '', shared, whole).fallbacks
     return {
       locale,
       state: fallbacks.length > 0 ? 'partial' : 'translated',
@@ -2542,6 +2624,14 @@ export const handlers: RequestHandler[] = [
     if (body.kind === 'delivery' && !body.env) {
       return invalid({ env: 'A delivery key must be bound to an environment.' }, couldNot)
     }
+    if (body.group != null) {
+      if (body.kind !== 'delivery') {
+        return invalid({ group: 'Only a delivery key belongs to an access group.' }, couldNot)
+      }
+      if (!state.access.groups.some((group) => group.name === body.group)) {
+        return invalid({ group: noSuchGroup(body.group) }, couldNot)
+      }
+    }
     const minted: MintedKeyView = {
       ...fx.mintedKey,
       name: body.name ?? fx.mintedKey.name,
@@ -2549,6 +2639,8 @@ export const handlers: RequestHandler[] = [
       scopes: body.scopes ?? fx.mintedKey.scopes,
       env: body.env ?? null,
       expiresAt: body.expiresAt ?? null,
+      group: body.group ?? null,
+      groupChangedAt: body.group == null ? null : NOW,
     }
     state.keys.push(withoutSecret(minted))
     return HttpResponse.json(minted, { status: 201 })
@@ -2564,6 +2656,39 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  // `KeysController.update` and `KeysService.setGroup`, branch for branch and
+  // in their order: the body, the group by name, the key, revoked, then kind —
+  // so a CLI key moved to no group is answered as it is.
+  http.patch('/api/v1/projects/:project/keys/:keyId', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const body = (await request.json()) as { group?: unknown }
+    const group = body.group
+    if (group !== null && typeof group !== 'string') {
+      return invalid({ group: 'Enter a group name, or null for none.' }, COULD_NOT_MOVE_KEY)
+    }
+    if (group !== null && !state.access.groups.some((one) => one.name === group)) {
+      return invalid({ group: noSuchGroup(group) }, COULD_NOT_MOVE_KEY)
+    }
+    const key = state.keys.find((row) => row.keyId === String(params.keyId))
+    if (!key) return envelope(404, 'not_found', NO_SUCH_KEY)
+    if (key.revokedAt !== null) {
+      return invalid({ group: 'A revoked key cannot change group.' }, COULD_NOT_MOVE_KEY)
+    }
+    if (key.kind !== 'delivery' && group !== null) {
+      return invalid(
+        { group: 'Only a delivery key belongs to an access group.' },
+        COULD_NOT_MOVE_KEY,
+      )
+    }
+    // A patch that keeps the group changes nothing, its moment included.
+    if (key.group !== group) {
+      key.group = group
+      key.groupChangedAt = NOW
+    }
+    return HttpResponse.json(key)
+  }),
+
   http.post('/api/v1/projects/:project/keys/:keyId/remove', ({ params }) => {
     const denied = refuse(String(params.project), 'owner')
     if (denied) return denied
@@ -2575,6 +2700,110 @@ export const handlers: RequestHandler[] = [
     }
     state.keys.splice(at, 1)
     return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── access ────────────────────────────────────────────────────────────────
+  http.get('/api/v1/projects/:project/access', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    return denied ?? HttpResponse.json(state.access)
+  }),
+
+  http.post('/api/v1/projects/:project/access/groups', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const { name = '' } = (await request.json()) as { name?: string }
+    const problem = groupNameProblem(name.trim())
+    if (problem) return invalid({ name: problem }, COULD_NOT_CREATE_GROUP)
+    const group = fx.accessGroup(name.trim())
+    state.access.groups = [...state.access.groups, group].sort(byName)
+    return HttpResponse.json(group, { status: 201 })
+  }),
+
+  http.patch('/api/v1/projects/:project/access/groups/:group', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const from = String(params.group)
+    const group = state.access.groups.find((one) => one.name === from)
+    if (!group) return envelope(404, 'not_found', noSuchGroup(from))
+    const name = ((await request.json()) as { name?: string }).name?.trim() ?? ''
+    const problem = name === from ? null : groupNameProblem(name)
+    if (problem) return invalid({ name: problem }, COULD_NOT_RENAME_GROUP)
+    // Keys and limits hold a group by id in the API, so both follow a rename.
+    group.name = name
+    state.access.groups.sort(byName)
+    for (const limit of state.access.limits) {
+      limit.groups = limit.groups.map((one) => (one === from ? name : one))
+    }
+    for (const key of state.keys) if (key.group === from) key.group = name
+    return HttpResponse.json(group)
+  }),
+
+  http.delete('/api/v1/projects/:project/access/groups/:group', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const name = String(params.group)
+    if (!state.access.groups.some((one) => one.name === name)) {
+      return envelope(404, 'not_found', noSuchGroup(name))
+    }
+    const inUse =
+      state.keys.some((key) => key.group === name && key.revokedAt === null) ||
+      state.access.limits.some((limit) => limit.groups.includes(name))
+    if (inUse) return envelope(409, 'group_in_use', GROUP_IN_USE)
+    state.access.groups = state.access.groups.filter((one) => one.name !== name)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // In `AccessService.setLimit`'s order: the body's shape, the path, then
+  // public (which removes the limit, nested or not, existing or not) or
+  // limited (the groups, then nesting, then the cap).
+  http.put('/api/v1/projects/:project/access/limits', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const body = (await request.json()) as {
+      kind: AccessLimitView['kind']
+      path: string
+      access: 'public' | 'limited'
+      groups?: string[]
+    }
+    if (body.groups !== undefined) {
+      if (body.groups.length > MAX_LIMIT_GROUPS) {
+        return invalid({ groups: `Name at most ${MAX_LIMIT_GROUPS} groups.` }, COULD_NOT_SET_LIMIT)
+      }
+      if (new Set(body.groups).size !== body.groups.length) {
+        return invalid({ groups: 'List each group only once.' }, COULD_NOT_SET_LIMIT)
+      }
+    }
+    const pathProblem = limitPathProblem(body.kind, body.path)
+    if (pathProblem) return invalid({ path: pathProblem }, COULD_NOT_SET_LIMIT)
+    const exists = state.access.limits.some(
+      (limit) => limit.kind === body.kind && limit.path === body.path,
+    )
+    const others = state.access.limits.filter(
+      (limit) => !(limit.kind === body.kind && limit.path === body.path),
+    )
+    if (body.access === 'public') {
+      if (body.groups !== undefined && body.groups.length > 0) {
+        return invalid({ groups: PUBLIC_TAKES_NO_GROUPS }, COULD_NOT_SET_LIMIT)
+      }
+      state.access.limits = others
+      return HttpResponse.json(state.access)
+    }
+    if (body.groups === undefined) return invalid({ groups: LIST_THE_GROUPS }, COULD_NOT_SET_LIMIT)
+    const unknown = body.groups.find((name) => !state.access.groups.some((g) => g.name === name))
+    if (unknown !== undefined) return invalid({ groups: noSuchGroup(unknown) }, COULD_NOT_SET_LIMIT)
+    if (body.kind === 'folder') {
+      const nested = nestedIn(body.path)
+      if (nested) return invalid({ path: nested }, COULD_NOT_SET_LIMIT)
+    }
+    if (!exists && state.access.limits.length >= MAX_LIMITS) {
+      return invalid({ _form: TOO_MANY_LIMITS }, COULD_NOT_SET_LIMIT)
+    }
+    // The groups in the order sent, as the API stores them.
+    state.access.limits = [
+      ...others,
+      fx.accessLimit({ kind: body.kind, path: body.path, groups: [...body.groups] }),
+    ].sort((a, b) => byCodeUnit(a.kind, b.kind) || byCodeUnit(a.path, b.path))
+    return HttpResponse.json(state.access satisfies AccessView)
   }),
 
   // ── webhooks ──────────────────────────────────────────────────────────────
@@ -3358,7 +3587,8 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 //
 // What it *does* answer, because each of these is a sentence a screen reads:
 // `_component` on a block list and the humanised failure without it, the rich
-// text allow-list applied before the hash, the shared-field refusal, the three
+// text allow-list applied before the hash, the shared-field refusal, a
+// top-level template's placeholders and a top-level plural's forms, the three
 // singleton refusals, the bound-component 409 with its own message, and the
 // link shape and its schemes.
 //
@@ -3639,6 +3869,52 @@ function checkAgainst(schema: unknown, content: unknown): Record<string, string>
     // (§8.4). Everything else nested still reports nothing, as the note at the
     // top of this section says.
     Object.assign(fields, checkProperty(property, value, name))
+  }
+  return fields
+}
+
+/**
+ * The two widget rules ajv cannot state, on the top-level properties: a
+ * template's text holds exactly its placeholders, measured on the body a
+ * reader gets (`merged`), and a plural holds exactly its locale's forms, each
+ * of them text holding exactly the placeholders, measured on the row as
+ * written (`stored`) — the API's `validateTemplates` and `validatePlurals`,
+ * in their own sentences. Nested fields report nothing, as everywhere here.
+ */
+function checkWidgets(
+  schema: unknown,
+  merged: unknown,
+  stored: unknown,
+  locale: string,
+): Record<string, string> {
+  const fields: Record<string, string> = {}
+  const properties = rootOf(rootOf(schema).properties)
+  for (const [name, property] of Object.entries(properties)) {
+    const x = rootOf(rootOf(property)['x-quillet'])
+    const declared = Array.isArray(x.placeholders) ? x.placeholders.map(String) : []
+    if (x.widget === 'template') {
+      const text = rootOf(merged)[name]
+      const problem = typeof text === 'string' ? placeholderProblem(text, declared) : null
+      if (problem !== null) fields[`content.${name}`] = problem
+    }
+    if (x.widget === 'plural') {
+      const value = rootOf(stored)[name]
+      if (!isPlainObject(value)) continue
+      const forms = pluralCategories(locale)
+      const keys = Object.keys(value)
+      if (keys.length !== forms.length || !forms.every((form) => Object.hasOwn(value, form))) {
+        fields[`content.${name}`] = pluralFormsDiffer(locale, forms)
+        continue
+      }
+      for (const form of forms) {
+        const text = value[form]
+        const problem =
+          typeof text !== 'string' || text === ''
+            ? PLURAL_FORM_IS_TEXT
+            : placeholderProblem(text, declared)
+        if (problem !== null) fields[`content.${name}.${form}`] = problem
+      }
+    }
   }
   return fields
 }

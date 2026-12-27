@@ -23,6 +23,7 @@ import {
   type DeliveryClient,
   type DocumentsClient,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import {
   CHECKOUT_ERRORS,
   seedLakeProject,
@@ -627,6 +628,81 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
     }, 180_000)
   })
 
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+    const ENGLISH = { one: '{{ count }} item', other: '{{ count }} items' }
+    const UKRAINIAN = {
+      one: '{{ count }} товар',
+      few: '{{ count }} товари',
+      many: '{{ count }} товарів',
+      other: '{{ count }} товару',
+    }
+
+    /**
+     * A project of its own whose `cart` lake is filled from one bound json
+     * copy, written in the default locale and then in the other one.
+     */
+    async function shop(
+      [first, second]: [string, string],
+      contents: [unknown, unknown],
+    ): Promise<DeliveryClient> {
+      const project = await createProject(app, cookie, {
+        defaultLocale: first,
+        locales: [first, second],
+      })
+      const own = docs(app, cookie, project.slug, 'prod')
+      await own.put('_schemas/cart', first, { type: 'json', content: CART }).expect(200)
+      await own
+        .put('shop/cart', first, { type: 'json', schema: 'cart', content: contents[0] })
+        .expect(200)
+      await own.put('shop/cart', second, { type: 'json', content: contents[1] }).expect(200)
+      await own
+        .put('_lakes/cart', first, { type: 'json', content: { cart: { $ref: 'shop/cart' } } })
+        .expect(200)
+      await own
+        .publish([
+          { key: '_schemas/cart', locale: first },
+          { key: 'shop/cart', locale: first },
+          { key: 'shop/cart', locale: second },
+          { key: '_lakes/cart', locale: first },
+        ])
+        .expect(200)
+      const key = await createKey(app, cookie, project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      return delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
+    }
+
+    it('fills a translation that leaves it out with the default locale’s plural, named once', async () => {
+      const lake = await shop(['en-US', 'uk-UA'], [{ title: 'Cart', items: ENGLISH }, {}])
+
+      const res = await lake.lake('cart', { locale: 'uk-UA' }).expect(200)
+      expect(res.body.fields.cart.items).toEqual(ENGLISH)
+      expect(res.body._meta.fields.cart.fallbacks).toContain('items')
+      expect(res.body._meta.fields.cart.fallbacks).not.toContain('items.one')
+    })
+
+    it('fills a translation that holds it with its own forms and none of the default’s', async () => {
+      const lake = await shop(
+        ['uk-UA', 'en-US'],
+        [{ title: 'Кошик', items: UKRAINIAN }, { items: ENGLISH }],
+      )
+
+      const res = await lake.lake('cart', { locale: 'en-US' }).expect(200)
+      expect(res.body.fields.cart).toEqual({ title: 'Кошик', items: ENGLISH })
+      expect(res.body._meta.fields.cart.fallbacks).toEqual(['title'])
+    })
+  })
+
   describe('nested paths', () => {
     // A project of its own, so the copy published in uk-UA below moves no
     // answer the tests above read.
@@ -803,5 +879,52 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       expect(res.body.fields).toEqual({ errors: 'Done' })
       expect(Object.keys(res.body._meta.fields)).toEqual(['errors'])
     })
+  })
+})
+
+describe('GET /d/v1/:project/:env/lake/:name under access limits', () => {
+  let harness: TestApp
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    const { cookie } = await registerAndLogin(harness.app)
+    fx = await seedAccessProject(harness.app, cookie)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  it('serves a limited lake to its group’s key only, refused as a missing one is', async () => {
+    // The key inside first, so a shared cache entry would be there to serve.
+    await fx.d.M.lake('mail').expect(200)
+    const outside = await fx.d.W.lake('mail').expect(404)
+    expect(outside.body).toEqual((await fx.d.M.lake('nothing').expect(404)).body)
+    await fx.d.N.lake('mail').expect(404)
+  })
+
+  it('refuses a key outside a limit before a conditional request is answered', async () => {
+    const inside = await fx.d.M.lake('mail').expect(200)
+    const outside = await fx.d.W.lake('mail').set('If-None-Match', inside.headers.etag as string)
+    expect(outside.status).toBe(404)
+  })
+
+  it('serves a public lake whole, copies from a limited folder included', async () => {
+    const res = await fx.d.W.lake('all').expect(200)
+    expect(res.body.fields).toEqual({
+      welcome: 'A unicorn writes to you.',
+      home: 'A unicorn lives here.',
+    })
+  })
+
+  it('refuses a lake whose limit loses its group, although its answer was cached', async () => {
+    await fx.d.M.lake('mail').expect(200)
+    const cached = harness.app
+      .get(DeliveryCacheService)
+      .lakeKey(fx.projectId, fx.envId, 'mail', 'en-US', false)
+    expect(await harness.redis.get(cached)).not.toBeNull()
+    await fx.setLimit('lake', 'mail', 'limited', [])
+    await fx.d.M.lake('mail').expect(404)
   })
 })

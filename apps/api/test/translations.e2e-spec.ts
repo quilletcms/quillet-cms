@@ -292,6 +292,64 @@ describe('translation status', () => {
     })
   })
 
+  describe('a plural field', () => {
+    const CART = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+    }
+    const ENGLISH = { one: '{{ count }} item', other: '{{ count }} items' }
+    const UKRAINIAN = {
+      one: '{{ count }} товар',
+      few: '{{ count }} товари',
+      many: '{{ count }} товарів',
+      other: '{{ count }} товару',
+    }
+
+    /** A project in the two locales given, its default first, with `cart` saved in both. */
+    async function cart(locales: [string, string], contents: [unknown, unknown]) {
+      const { cookie } = await registerAndLogin(app)
+      const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
+      const api = docs(app, cookie, project.slug, 'prod')
+      await api.put('_schemas/cart', locales[0], { type: 'json', content: CART }).expect(200)
+      await api
+        .put('shop/cart', locales[0], { type: 'json', schema: 'cart', content: contents[0] })
+        .expect(200)
+      await api.put('shop/cart', locales[1], { type: 'json', content: contents[1] }).expect(200)
+      return translations({ api, cookie, slug: project.slug }, 'shop/cart').expect(200)
+    }
+
+    it('reports a translation that leaves it out as inheriting it once', async () => {
+      const res = await cart(
+        ['en-US', 'uk-UA'],
+        [{ title: 'Cart', items: ENGLISH }, { title: 'Кошик' }],
+      )
+      expect(res.body.locales[1]).toMatchObject({
+        locale: 'uk-UA',
+        state: 'partial',
+        fallbacks: ['items'],
+      })
+    })
+
+    it('reports a translation with its own forms as translated, whatever forms the default has', async () => {
+      const res = await cart(
+        ['uk-UA', 'en-US'],
+        [
+          { title: 'Кошик', items: UKRAINIAN },
+          { title: 'Cart', items: ENGLISH },
+        ],
+      )
+      expect(res.body.locales[1]).toMatchObject({
+        locale: 'en-US',
+        state: 'translated',
+        fallbacks: [],
+      })
+    })
+  })
+
   it('answers 404 for a key with no document in any locale', async () => {
     const it = await fixture()
     const res = await translations(it, 'landing/nowhere').expect(404)

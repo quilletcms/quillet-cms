@@ -122,8 +122,9 @@ export class SearchQueryService {
    * fragment of a query object and never as a regular expression — Mongo's own
    * grammar inside it is a feature and cannot reach the query document.
    * `prefix` matches `folders` by equality on an array member, because
-   * `folders` holds every ancestor; `tags` by `$all`. Nothing here is built
-   * out of a caller's string.
+   * `folders` holds every ancestor, and the denied folders by `$nin` on the
+   * same array; `tags` by `$all`. Nothing here is built out of a caller's
+   * string.
    *
    * The `$language` is the one `languageFor` gives for *this* locale, which is
    * the same function the write side stemmed with.
@@ -141,7 +142,17 @@ export class SearchQueryService {
           envId: new Types.ObjectId(ctx.envId),
           locale,
           $text: { $search: input.q, $language: languageFor(locale) },
-          ...(input.prefix ? { folders: input.prefix } : {}),
+          // `folders` holds every ancestor, so a page under a denied folder
+          // holds that folder and `$nin` leaves it out — in the query, so
+          // `total` and the paging count only what the key may read.
+          ...(input.prefix || input.denied.length > 0
+            ? {
+                folders: {
+                  ...(input.prefix ? { $eq: input.prefix } : {}),
+                  ...(input.denied.length > 0 ? { $nin: [...input.denied] } : {}),
+                },
+              }
+            : {}),
           ...(input.tags.length > 0 ? { tags: { $all: input.tags } } : {}),
         },
         {

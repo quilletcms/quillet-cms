@@ -118,7 +118,13 @@ import {
   TypeConflictException,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
-import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
+import {
+  attributeFallbacks,
+  sharedField,
+  sharedIn,
+  type SharedPaths,
+  type WholePaths,
+} from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { SEARCHABLE_CHANGED, type SearchableChangedEvent } from './searchable.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
@@ -1481,6 +1487,7 @@ export class DocumentsService {
     locale: string,
     content: unknown,
     shared: SharedPaths,
+    whole: WholePaths,
     bases?: LocaleBases,
   ): Promise<ResolvedBody> {
     if (locale === ctx.project.defaultLocale) return { body: content, fallbacks: null }
@@ -1503,7 +1510,7 @@ export class DocumentsService {
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
     const found = bases ?? (await this.currentBases(session, ctx, [key]))
-    return mergedBody(hasLiveBase(found, key), found.get(key)?.content, content, shared)
+    return mergedBody(hasLiveBase(found, key), found.get(key)?.content, content, shared, whole)
   }
 
   /**
@@ -1676,6 +1683,12 @@ export class DocumentsService {
       session,
       cache: binding.cache,
     })
+    // And the paths that fall back as one, off the same descent: a plural is
+    // measured as the reader will get it, its own or the default's whole.
+    const whole = await this.schemas.wholePaths(scopeOf(ctx), effectiveSchema, 'current', {
+      session,
+      cache: binding.cache,
+    })
     const resolved = await this.resolvedBody(
       session,
       ctx,
@@ -1683,16 +1696,38 @@ export class DocumentsService {
       locale,
       input.content,
       shared,
+      whole,
       bases,
     )
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
       session,
       cache: binding.cache,
     })
+    // What a widget says about the body that ajv cannot, on the same merge and
+    // attributed the same way: a translation that inherits its template text
+    // is told which locale's text is wrong. Asked only of a schema that could
+    // be measured with — a missing or broken one has nothing to say here.
+    const widgets =
+      check.outcome === 'ok' || check.outcome === 'invalid'
+        ? attributeFallbacks(
+            await this.schemas.checkWidgets(
+              ctx,
+              effectiveSchema,
+              'current',
+              { merged: resolved.body, stored: input.content, locale },
+              { session, cache: binding.cache },
+            ),
+            input.content,
+            resolved.fallbacks,
+            ctx.project.defaultLocale,
+          )
+        : {}
     switch (check.outcome) {
       case 'ok':
-        // The strays on their own, if there are any: ajv had nothing to add.
-        if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
+        // The widgets and the strays, if there are any: ajv had nothing to add.
+        if (strays || Object.keys(widgets).length > 0) {
+          throw new FieldValidationException({ ...widgets, ...strays }, COULD_NOT_SAVE)
+        }
         return
       // Only a folder default can be missing here: a document's own `schema` is
       // refused by `assertSchemaBindable` before this runs. The strays are not
@@ -1709,9 +1744,12 @@ export class DocumentsService {
         // type error costs one round trip rather than two. The strays win a
         // shared path: on a group that closes itself ajv also has something to
         // say there, and "`_component` names a component" is the half that
-        // says why that name in particular is not the author's.
+        // says why that name in particular is not the author's. ajv wins over
+        // a widget at a shared path: a value of the wrong shape is the mistake
+        // to fix first.
         throw new FieldValidationException(
           {
+            ...widgets,
             ...attributeFallbacks(
               check.fields,
               input.content,

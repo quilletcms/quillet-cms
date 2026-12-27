@@ -6,8 +6,9 @@ import type { LakeField } from '@/api/hooks/lakes'
 import { FieldTable } from '@/components/lakes/field-table'
 import { copy } from '@/lib/copy'
 import { fx, hash } from '../msw/fixtures'
+import { recordLimitBodies } from '../msw/limit-bodies'
 import { server } from '../msw/server'
-import { documentId, seedLakeWorld, state } from '../msw/state'
+import { documentId, seedLakeWorld, state, type Role } from '../msw/state'
 import { renderRoute, renderWithRouter } from '../render'
 
 const FIELDS = '/api/v1/projects/:project/envs/:env/lakes/:name/fields'
@@ -509,5 +510,100 @@ describe('a data lake’s page', () => {
     expect(reads).toContain('/api/v1/projects/acme/envs/staging/documents/_lakes/checkout-errors')
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
     expect(writes).toEqual([])
+  })
+})
+
+describe('a data lake’s access', () => {
+  async function openLake(
+    name: string,
+    { role, groups = [], limited }: { role: Role; groups?: string[]; limited?: string[] },
+  ) {
+    seedLakeWorld()
+    state.role = role
+    state.access = {
+      groups: groups.map((group) => fx.accessGroup(group)),
+      limits:
+        limited === undefined
+          ? []
+          : [fx.accessLimit({ kind: 'lake', path: name, groups: limited })],
+    }
+    const bodies = recordLimitBodies()
+    await renderRoute(`/p/acme/lakes/${name}`)
+    await table()
+    return bodies
+  }
+
+  it('limits the lake from its menu', async () => {
+    const bodies = await openLake('checkout-errors', { role: 'owner', groups: ['web'] })
+    await userEvent.click(screen.getByRole('button', { name: copy.lakes.lakeActions }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.access.menuItem }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent(copy.access.lakeNote)
+    // Both choices, opened on what the lake holds: public.
+    expect(await within(dialog).findByRole('radio', { name: 'Public' })).toBeChecked()
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Limited to groups' }))
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'web' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(bodies.at(-1)).toEqual({
+        kind: 'lake',
+        path: 'checkout-errors',
+        access: 'limited',
+        groups: ['web'],
+      }),
+    )
+    // And the title says so, once the dialog has gone.
+    expect(await screen.findByText('Limited to web')).toBeInTheDocument()
+  })
+
+  it('gives focus back to the actions menu when its Access dialog closes', async () => {
+    await openLake('checkout-errors', { role: 'owner', groups: ['web'] })
+    const actions = screen.getByRole('button', { name: copy.lakes.lakeActions })
+    await userEvent.click(actions)
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.access.menuItem }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Limited to groups' }))
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'web' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(actions).toHaveFocus())
+  })
+
+  it('says that its access could not be read, where a limit would be', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project/access', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'Access could not be read.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await openLake('checkout-errors', { role: 'viewer', limited: ['web'] })
+    expect(await screen.findByText(copy.access.lakeAccessFailed)).toBeInTheDocument()
+    expect(screen.queryByText(/^Limited/)).toBeNull()
+  })
+
+  it('says which groups a limited lake is for', async () => {
+    await openLake('checkout-errors', { role: 'editor', groups: ['web'], limited: ['web'] })
+    expect(await screen.findByText('Limited to web')).toBeInTheDocument()
+  })
+
+  it('says that a lake limited to no group is read by no key', async () => {
+    await openLake('checkout-errors', { role: 'viewer', limited: [] })
+    expect(await screen.findByText(copy.access.lakeLimitedToNone)).toBeInTheDocument()
+  })
+
+  it('says nothing about access for a public lake', async () => {
+    await openLake('checkout-errors', { role: 'owner', groups: ['web'] })
+    expect(screen.queryByText(/^Limited/)).toBeNull()
+  })
+
+  it('does not offer Access to an editor', async () => {
+    await openLake('checkout-errors', { role: 'editor', groups: ['web'] })
+    await userEvent.click(screen.getByRole('button', { name: copy.lakes.lakeActions }))
+    await screen.findByRole('menuitem', { name: copy.lakes.deleteLake })
+    expect(screen.queryByRole('menuitem', { name: copy.access.menuItem })).toBeNull()
   })
 })

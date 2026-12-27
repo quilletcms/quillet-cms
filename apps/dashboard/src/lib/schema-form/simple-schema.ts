@@ -45,8 +45,8 @@ export type {
  *
  * Closed means closed on *keywords*, not only on types: every keyword a node
  * carries has to be on that kind's list (`ALLOWED` below), and anything else —
- * `not`, `dependentSchemas`, `propertyNames`, a `pattern` no control here
- * honours, a keyword a future draft adds — refuses. An allow-list is the only
+ * `not`, `dependentSchemas`, `propertyNames`, a `pattern` on rich text, a
+ * keyword a future draft adds — refuses. An allow-list is the only
  * shape of this check that stays true as JSON Schema grows: a deny-list is
  * wrong the day somebody writes a keyword nobody thought to list, and wrong
  * silently, by drawing a form that cannot express the constraint.
@@ -128,9 +128,13 @@ const ANNOTATIONS = [
  *
  * `additionalProperties` is on the object list as a *name*; that it may only be
  * `false` is `refuseOpenProperties`'s business, which has the better sentence
- * for the other case. `pattern` is on no list: the form draws a plain box for a
- * string, and a box that accepts what the schema will refuse is the failure this
- * whole module exists to prevent.
+ * for the other case. `pattern` is on the `text` list only — a plain text field
+ * and a template, not rich text, code or a list's item — because the editor's
+ * validator words a value that fails it under that field's box
+ * (`Does not match the expected format.`), so the box never takes what the
+ * schema will refuse without saying so. Nothing else here holds the pattern:
+ * the form edits values, not the schema, and the builder refuses a schema
+ * that carries one, so no save writes it back without it.
  */
 const ALLOWED: Record<string, ReadonlySet<string>> = {
   object: new Set([...ANNOTATIONS, 'type', 'properties', 'required', 'additionalProperties']),
@@ -138,7 +142,13 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   ref: new Set([...ANNOTATIONS, 'type']),
   asset: new Set([...ANNOTATIONS, 'type']),
   link: new Set([...ANNOTATIONS, 'type']),
+  // A plural's forms are its locale's: `properties` on one is a second,
+  // locale-blind answer to the question the widget answers, and the API
+  // refuses it (`pluralDefinesItsShape`). A template has no entry: it is a
+  // string, and takes what a plain text field takes.
+  plural: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
+  text: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength', 'pattern']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
   boolean: new Set([...ANNOTATIONS, 'type']),
   array: new Set([...ANNOTATIONS, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems']),
@@ -172,6 +182,13 @@ const ROOT_EXTENSION: ReadonlySet<string> = new Set([
   'page',
 ])
 
+/**
+ * The keys a template or a plural field may carry: a property's, and the
+ * `placeholders` the two widgets read. Anywhere else the key is a rule nothing
+ * would honour, and the API refuses it there (`PLACEHOLDERS_NEED_WIDGET`).
+ */
+const PLACEHOLDER_EXTENSION: ReadonlySet<string> = new Set([...PROPERTY_EXTENSION, 'placeholders'])
+
 /** The reserved property no author may declare (§4.2). */
 const RESERVED = COMPONENT_KEY
 
@@ -184,7 +201,7 @@ const RESERVED = COMPONENT_KEY
  */
 type WithoutName<T> = T extends unknown ? Omit<T, keyof Named> : never
 type LeafBody = WithoutName<
-  Extract<LeafSpec, { kind: 'string' | 'number' | 'boolean' | 'richtext' | 'code' }>
+  Extract<LeafSpec, { kind: 'string' | 'number' | 'boolean' | 'richtext' | 'code' | 'template' }>
 >
 
 /** The deepest a component may be embedded, counted along `$ref` edges (§4.3). */
@@ -388,7 +405,7 @@ function readBlocks(
   })
 }
 
-/** An object property: a reference, a media or link widget, or a group. */
+/** An object property: a reference, a media, link or plural widget, or a group. */
 function readObjectProperty(
   named: Named,
   property: Record<string, unknown>,
@@ -399,10 +416,11 @@ function readObjectProperty(
   const ref = typeof extension.ref === 'string' ? extension.ref : undefined
   const media = mediaWidgetOf(property)
   const isLink = extension.widget === 'link'
-  // A property is one of the three, never two: the API refuses that schema
+  const isPlural = extension.widget === 'plural'
+  // A property is one of the four, never two: the API refuses that schema
   // outright (§8.2), and a form that drew one of them would be picking which
   // half of it to believe.
-  if ([ref !== undefined, media !== undefined, isLink].filter(Boolean).length > 1) {
+  if ([ref !== undefined, media !== undefined, isLink, isPlural].filter(Boolean).length > 1) {
     throw new NotSimple(REASONS.unsupported)
   }
   if (ref !== undefined) {
@@ -425,6 +443,11 @@ function readObjectProperty(
     refuseUnknown(property, 'link')
     refuseExtension(property, PROPERTY_EXTENSION)
     return { ...named, kind: 'link' }
+  }
+  if (isPlural) {
+    refuseUnknown(property, 'plural')
+    refuseExtension(property, PLACEHOLDER_EXTENSION)
+    return { ...named, kind: 'plural', placeholders: stringList(extension.placeholders) ?? [] }
   }
   // A group. One inline level: its own properties must all be leaves, and a
   // group inside a group is what embedding exists for.
@@ -481,7 +504,7 @@ function readItems(items: unknown): PrimitiveSpec {
   if (!isObject(items)) throw new NotSimple(REASONS.unsupported)
   refuseComposition(items)
   if (items.type === 'object' || '$ref' in items) throw new NotSimple(REASONS.arrayOfObjects)
-  const leaf = readLeaf(items)
+  const leaf = readLeaf(items, true)
   // A list of rich text or of code is a shape §3.5 has no chip for: the
   // primitives are what fit in one row of a list.
   if (leaf.kind !== 'string' && leaf.kind !== 'number' && leaf.kind !== 'boolean') {
@@ -491,13 +514,14 @@ function readItems(items: unknown): PrimitiveSpec {
 }
 
 /**
- * A string, a number or a boolean — or the two string widgets that are kinds.
+ * A string, a number or a boolean — or the three string widgets that are kinds.
  *
- * `richtext` and `code` are returned as their own kinds rather than as a
+ * `richtext`, `code` and `template` are returned as their own kinds rather than as a
  * `widget` on a string, which is what keeps a renderer from reading an `enum`
- * off an HTML body (see `field-spec.ts`).
+ * off an HTML body (see `field-spec.ts`). `item` is a list's item, which takes
+ * no `pattern`.
  */
-function readLeaf(schema: Record<string, unknown>): LeafBody {
+function readLeaf(schema: Record<string, unknown>, item = false): LeafBody {
   // A closed list is a select, and only a string field has one here. Dropping
   // it silently would draw a free box for a constraint the schema will refuse,
   // which is the one failure mode the whole rule exists to prevent.
@@ -508,10 +532,24 @@ function readLeaf(schema: Record<string, unknown>): LeafBody {
     // a link one that holds `{ href }`, both of which are objects. The API says
     // the same thing with its reworded REF_NEEDS_OBJECT, and a text box drawn
     // here would accept exactly what the server then refuses on every save.
-    if (mediaWidgetOf(schema) !== undefined || widget === 'link') {
+    if (mediaWidgetOf(schema) !== undefined || widget === 'link' || widget === 'plural') {
       throw new NotSimple(REASONS.unsupported)
     }
-    refuseUnknown(schema, 'string')
+    if (widget === 'template') {
+      refuseUnknown(schema, 'text')
+      refuseExtension(schema, PLACEHOLDER_EXTENSION)
+      return {
+        kind: 'template',
+        placeholders: stringList(extensionOf(schema).placeholders) ?? [],
+        minLength: numberOr(schema.minLength),
+        maxLength: numberOr(schema.maxLength),
+        default: typeof schema.default === 'string' ? schema.default : undefined,
+      }
+    }
+    // A plain text field takes a `pattern`; rich text, code and a list's item
+    // do not, because nothing says a mismatch under them.
+    const plain = !item && widget !== 'richtext' && widget !== 'code'
+    refuseUnknown(schema, plain ? 'text' : 'string')
     refuseExtension(schema, PROPERTY_EXTENSION)
     if (widget === 'richtext') {
       return { kind: 'richtext', maxLength: numberOr(schema.maxLength) }

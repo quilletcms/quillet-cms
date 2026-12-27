@@ -1002,6 +1002,13 @@ export class PublishingService {
         cache,
         alsoPublishing,
       })
+      // A plural falls back as one, so the body measured is the one a reader
+      // of this locale will be served.
+      const whole = await this.schemas.wholePaths(scopeOf(ctx), effectiveSchema, 'published', {
+        session,
+        cache,
+        alsoPublishing,
+      })
       const served: ResolvedBody =
         document.locale === ctx.project.defaultLocale
           ? { body: stored, fallbacks: null }
@@ -1010,6 +1017,7 @@ export class PublishingService {
               batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
               stored,
               shared,
+              whole,
             )
       const body = served.body
 
@@ -1018,6 +1026,23 @@ export class PublishingService {
         cache,
         alsoPublishing,
       })
+      // What a widget says about the served body that ajv cannot, attributed
+      // the way ajv's answers are. Before them, so ajv's sentence wins a path
+      // both have something to say about.
+      if (check.outcome === 'ok' || check.outcome === 'invalid') {
+        const widgets = await this.schemas.checkWidgets(
+          ctx,
+          effectiveSchema,
+          'published',
+          { merged: body, stored, locale: document.locale },
+          { session, cache, alsoPublishing },
+        )
+        for (const [field, text] of Object.entries(
+          attributeFallbacks(widgets, stored, served.fallbacks, ctx.project.defaultLocale),
+        )) {
+          fields[`${entryAt}.${field}`] = text
+        }
+      }
       switch (check.outcome) {
         case 'ok':
           break

@@ -51,6 +51,8 @@ export interface FormContext {
   env: string
   /** The locale a reference's candidates are named in. */
   defaultLocale: string
+  /** The locale being edited, whose forms a plural field draws. */
+  locale: string
   /** The document this body belongs to, which no reference in it may name. */
   documentKey: string
   /** What to say under the control at this dotted path, if anything. */
@@ -138,6 +140,7 @@ export function SchemaForm({
       slug,
       env,
       defaultLocale,
+      locale,
       documentKey,
       errorAt: (path) => placed.byField.get(path),
       sharedPaths,
@@ -151,6 +154,7 @@ export function SchemaForm({
       slug,
       env,
       defaultLocale,
+      locale,
       documentKey,
       placed,
       sharedPaths,
@@ -268,10 +272,12 @@ function FieldNode({ spec, value, at, onChange, context }: FieldNodeProps) {
       slug={context.slug}
       env={context.env}
       defaultLocale={context.defaultLocale}
+      locale={context.locale}
       documentKey={context.documentKey}
       spec={spec}
       value={showingDefault ? fallback : value}
       error={context.errorAt(at)}
+      errorBelow={(below) => context.errorAt(`${at}.${below}`)}
       onChange={onChange}
     />
   )

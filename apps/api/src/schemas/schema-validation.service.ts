@@ -14,7 +14,7 @@ import { boundTo, type BoundDeps, type BoundRow } from '../documents/bound'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { embedGraphOf } from './composition'
 import { brokenSchema, publishSchemaFirst, SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
-import { SchemasService, type SchemaMode } from './schemas.service'
+import { newSchemaBatchCache, SchemasService, type SchemaMode } from './schemas.service'
 import { isPageSchema } from './pages'
 import { isSingletonSchema } from './singletons'
 import { validateBody } from './validate'
@@ -131,8 +131,11 @@ export class SchemaValidationService {
     )
 
     // One read for the whole report: every row in it is bound to `name`, so
-    // the shared paths are the same for all of them (§5).
-    const shared = await this.schemas.sharedPaths(scopeOf(ctx), name, mode)
+    // the shared and whole paths and the widget rules are the same for all of
+    // them (§5), and all are projections of one descent the cache keeps.
+    const cache = newSchemaBatchCache()
+    const shared = await this.schemas.sharedPaths(scopeOf(ctx), name, mode, { cache })
+    const whole = await this.schemas.wholePaths(scopeOf(ctx), name, mode, { cache })
 
     const results: ValidateResult[] = []
     for (const document of bound) {
@@ -153,8 +156,21 @@ export class SchemaValidationService {
               bases.get(document.key)?.content,
               content,
               shared,
+              whole,
             )
-      const fields = validateBody(compiled.validate, served.body)
+      // ajv's answer over the widgets', at a path both speak to, exactly as a
+      // save and a publish merge them.
+      const found = {
+        ...(await this.schemas.checkWidgets(
+          ctx,
+          name,
+          mode,
+          { merged: served.body, stored: content, locale: document.locale },
+          { cache },
+        )),
+        ...validateBody(compiled.validate, served.body),
+      }
+      const fields = Object.keys(found).length > 0 ? found : null
       results.push({
         key: document.key,
         locale: document.locale,

@@ -224,6 +224,155 @@ describe('the kinds a form can edit', () => {
     ])
   })
 
+  it('takes a template with the placeholders it declares', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        default: 'Hi {{ name }}',
+        'x-quillet': { widget: 'template', placeholders: ['name', 'user.city'] },
+      }),
+    ).toEqual({
+      kind: 'template',
+      name: 'it',
+      label: 'it',
+      required: false,
+      translatable: true,
+      placeholders: ['name', 'user.city'],
+      default: 'Hi {{ name }}',
+    })
+    // None declared is a rule too: the text takes no placeholders.
+    expect(fieldOf({ type: 'string', 'x-quillet': { widget: 'template' } })).toMatchObject({
+      kind: 'template',
+      placeholders: [],
+    })
+  })
+
+  it('takes a template with the length bounds a text field takes', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        minLength: 1,
+        maxLength: 160,
+        'x-quillet': { widget: 'template', placeholders: ['name'] },
+      }),
+    ).toEqual({
+      kind: 'template',
+      name: 'it',
+      label: 'it',
+      required: false,
+      translatable: true,
+      placeholders: ['name'],
+      minLength: 1,
+      maxLength: 160,
+    })
+  })
+
+  it('keeps a component holding a bounded template editable as a form', () => {
+    // The API accepts the bounds on a template, so the widget must not cost
+    // the whole component its form.
+    expect(
+      analyseSchema({
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          greeting: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160,
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+      }),
+    ).toMatchObject({ simple: true, fields: [{ kind: 'string' }, { kind: 'template' }] })
+  })
+
+  it('takes a text field with a pattern, and leaves the pattern to the validator', () => {
+    expect(fieldOf({ type: 'string', minLength: 1, pattern: '^[a-z-]+$' }, true)).toEqual({
+      kind: 'string',
+      name: 'it',
+      label: 'it',
+      required: true,
+      translatable: true,
+      minLength: 1,
+    })
+  })
+
+  it('takes a template with a pattern', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        minLength: 1,
+        pattern: '^Hi',
+        'x-quillet': { widget: 'template', placeholders: ['name'] },
+      }),
+    ).toMatchObject({ kind: 'template', placeholders: ['name'], minLength: 1 })
+  })
+
+  it('keeps a component holding a text field with a pattern editable as a form', () => {
+    expect(
+      analyseSchema({
+        type: 'object',
+        properties: {
+          slug: { type: 'string', minLength: 1, pattern: '^[a-z-]+$' },
+          greeting: {
+            type: 'string',
+            pattern: '^Hi',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+      }),
+    ).toMatchObject({ simple: true, fields: [{ kind: 'string' }, { kind: 'template' }] })
+  })
+
+  it('takes a plural with the placeholders each form holds', () => {
+    expect(
+      fieldOf({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }, true),
+    ).toEqual({
+      kind: 'plural',
+      name: 'it',
+      label: 'it',
+      required: true,
+      translatable: true,
+      placeholders: ['count'],
+    })
+  })
+
+  it('takes a template and a plural inside a group', () => {
+    const [group] = fieldsOf(
+      withProperty({
+        type: 'object',
+        properties: {
+          greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+          items: { type: 'object', 'x-quillet': { widget: 'plural' } },
+        },
+      }),
+    )
+    expect(group.kind === 'group' && group.fields).toMatchObject([
+      { kind: 'template', name: 'greeting' },
+      { kind: 'plural', name: 'items', placeholders: [] },
+    ])
+  })
+
+  it('refuses placeholders on a field that is neither, as the API does', () => {
+    expect(reasonFor(withProperty({ type: 'string', 'x-quillet': { placeholders: ['a'] } }))).toBe(
+      REASONS.extension('placeholders'),
+    )
+  })
+
+  it('refuses a plural that describes its own forms, which the API refuses too', () => {
+    expect(
+      reasonFor(
+        withProperty({
+          type: 'object',
+          properties: { one: { type: 'string' } },
+          'x-quillet': { widget: 'plural' },
+        }),
+      ),
+    ).toBe(unsupportedKeyword('properties'))
+  })
+
   it('accepts a root that says nothing about additional properties, and one that closes them', () => {
     expect(reasonFor({ type: 'object', properties: {} })).toBeNull()
     expect(reasonFor({ type: 'object', properties: {}, additionalProperties: false })).toBeNull()
@@ -464,7 +613,15 @@ describe('the keywords that close the rule', () => {
     ['not', { type: 'string', not: { const: 'a' } }],
     ['unevaluatedProperties', { type: 'object', properties: {}, unevaluatedProperties: false }],
     ['propertyNames', { type: 'object', properties: {}, propertyNames: {} }],
-    ['pattern', { type: 'string', pattern: '^a' }],
+    [
+      'pattern on rich text',
+      { type: 'string', pattern: '^a', 'x-quillet': { widget: 'richtext' } },
+    ],
+    [
+      'pattern on code',
+      { type: 'string', pattern: '^a', 'x-quillet': { widget: 'code', language: 'json' } },
+    ],
+    ['pattern on a list item', { type: 'array', items: { type: 'string', pattern: '^a' } }],
     ['minimum on a string', { type: 'string', minimum: 1 }],
     ['minLength on a number', { type: 'number', minLength: 1 }],
     ['contains on an array', { type: 'array', items: { type: 'string' }, contains: {} }],

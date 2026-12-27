@@ -165,7 +165,8 @@ export interface Named {
  * a code field carries a `language` and no `enum`, a rich text field carries
  * neither, and folding all three into one member would let a renderer read
  * `enum` off an HTML body. `textarea` and `markdown` stay widgets, because
- * they really are the same string in a different box.
+ * they really are the same string in a different box. `template` is a kind for
+ * the reason `code` is: it carries a list (`placeholders`) no other string has.
  */
 export type LeafSpec = Named &
   (
@@ -174,6 +175,24 @@ export type LeafSpec = Named &
     | Extract<PrimitiveSpec, { kind: 'boolean' }>
     | { kind: 'richtext'; maxLength?: number }
     | { kind: 'code'; language: CodeLanguage; maxLength?: number }
+    /**
+     * Text a client fills in: `x-quillet.widget: "template"`, holding exactly
+     * the declared `{{ placeholders }}`, in declared order (`[]` for none),
+     * and held to a plain text field's length bounds.
+     */
+    | {
+        kind: 'template'
+        placeholders: string[]
+        minLength?: number
+        maxLength?: number
+        default?: string
+      }
+    /**
+     * One such text per plural form of the row's locale:
+     * `x-quillet.widget: "plural"`. Which forms there are is the locale's, so
+     * the spec carries the placeholders and nothing about the forms.
+     */
+    | { kind: 'plural'; placeholders: string[] }
     | {
         kind: 'array'
         items: PrimitiveSpec

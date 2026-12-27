@@ -208,7 +208,7 @@ export function NewInstanceForm({
     enabled: true,
   })
   const body = schemas[item.name]
-  const seed = body === undefined ? {} : seedFor(body, schemas)
+  const seed = body === undefined ? {} : seedFor(body, schemas, project.defaultLocale)
 
   // Said where the person can see it, because the key they are typing is only
   // half of the address.

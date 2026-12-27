@@ -16,13 +16,15 @@ import { analyseSchema, orderedNames, REASONS } from './schema-form/simple-schem
  * save from either writes the same bytes.
  */
 
-/** The twenty-two types the builder offers, grouped as the select groups them. */
+/** The twenty-four types the builder offers, grouped as the select groups them. */
 export type BuilderType =
   | 'text'
   | 'longtext'
   | 'markdown'
   | 'richtext'
   | 'code'
+  | 'template'
+  | 'plural'
   | 'number'
   | 'integer'
   | 'boolean'
@@ -50,6 +52,8 @@ export const BUILDER_TYPES: readonly { value: BuilderType; label: string; group:
   { value: 'markdown', label: 'Markdown', group: 'Text' },
   { value: 'richtext', label: 'Rich text', group: 'Text' },
   { value: 'code', label: 'Code', group: 'Text' },
+  { value: 'template', label: 'Text with placeholders', group: 'Text' },
+  { value: 'plural', label: 'Plural text', group: 'Text' },
   { value: 'number', label: 'Number', group: 'Values' },
   { value: 'integer', label: 'Integer', group: 'Values' },
   { value: 'boolean', label: 'Boolean', group: 'Values' },
@@ -69,12 +73,19 @@ export const BUILDER_TYPES: readonly { value: BuilderType; label: string; group:
   { value: 'blocks', label: 'Block list', group: 'Structure' },
 ]
 
-/** The types §3.6 offers a default for, and no others. */
+/**
+ * The types §3.6 offers a default for, and no others.
+ *
+ * A template's default is text like any other, held to its placeholders. A
+ * plural takes none: its forms are the locale's of the row it lands in, which
+ * a schema does not know, and the API refuses one (`NO_DEFAULT_HERE`).
+ */
 export const OFFERS_DEFAULT: ReadonlySet<BuilderType> = new Set<BuilderType>([
   'text',
   'longtext',
   'markdown',
   'code',
+  'template',
   'number',
   'integer',
   'boolean',
@@ -137,6 +148,12 @@ export interface BuilderField {
   target: string
   /** Block list: 1–20 allowed components. */
   blocks: string[]
+  /**
+   * Text with placeholders and Plural text: the `{{ names }}` the text, or each
+   * form, must hold, in declared order. Written only when there is one, since
+   * an empty list says nothing a missing one does not.
+   */
+  placeholders: string[]
   /** Image, Video, File: the bounds of file storage §8.2. */
   accept: string[]
   maxBytes?: number
@@ -211,6 +228,7 @@ export function newField(): BuilderField {
     itemKind: 'string',
     target: '',
     blocks: [],
+    placeholders: [],
     accept: [],
     uniqueItems: false,
     fields: [],
@@ -262,6 +280,11 @@ function extensionFor(field: BuilderField): Record<string, unknown> | undefined 
     case 'code':
       x.widget = 'code'
       x.language = field.language
+      break
+    case 'template':
+    case 'plural':
+      x.widget = field.type
+      if (field.placeholders.length > 0) x.placeholders = [...field.placeholders]
       break
     case 'image':
     case 'video':
@@ -330,6 +353,7 @@ export function emitField(field: BuilderField): Record<string, unknown> {
     case 'file':
     case 'link':
     case 'reference':
+    case 'plural':
       property.type = 'object'
       break
     case 'number':
@@ -365,6 +389,9 @@ export function emitField(field: BuilderField): Record<string, unknown> {
     case 'code':
       property.type = 'string'
       break
+    // A template is text with holes in it, bounded as text is: the bounds
+    // count the text as written, `{{ name }}` and all.
+    case 'template':
     default:
       property.type = 'string'
       if (field.minLength !== undefined) property.minLength = field.minLength
@@ -472,10 +499,12 @@ const WIDGETS: ReadonlySet<string> = new Set([
   'markdown',
   'richtext',
   'code',
+  'template',
   'image',
   'video',
   'file',
   'link',
+  'plural',
 ])
 
 /** What to say about a widget the builder cannot draw (§3.8). */
@@ -628,7 +657,7 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
     field.uniqueItems = property.uniqueItems === true
     // The one kind whose `default` this branch used to walk past. §3.6 offers
     // a List a default and `emitField` writes it, so not reading it back made
-    // `emit → parse → emit` lossy for exactly one of the twenty-two — and
+    // `emit → parse → emit` lossy for exactly one of the types — and
     // silently, because the draft's baseline holds the re-emitted body too, so
     // the screen was not dirty and the next save deleted it from the stored
     // schema. The block-list branch above returns before this on purpose: §3.6
@@ -650,6 +679,9 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
       }
     }
     if (x.widget === 'link') return { ...field, type: 'link' }
+    if (x.widget === 'plural') {
+      return { ...field, type: 'plural', placeholders: placeholdersOf(x) }
+    }
     const properties = isObject(property.properties) ? property.properties : {}
     const required = new Set(Array.isArray(property.required) ? property.required.map(String) : [])
     return {
@@ -673,9 +705,13 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
 
   if (property.type === 'boolean') return { ...field, type: 'boolean', default: property.default }
 
-  // A string, in whichever of its nine shapes.
+  // A string, in whichever of its ten shapes.
   field.default = property.default
   field.maxLength = numberOr(property.maxLength)
+  if (x.widget === 'template') {
+    field.minLength = numberOr(property.minLength)
+    return { ...field, type: 'template', placeholders: placeholdersOf(x) }
+  }
   if (x.widget === 'richtext') return { ...field, type: 'richtext' }
   if (x.widget === 'code') {
     const language = CODE_LANGUAGES.includes(x.language as CodeLanguage)
@@ -694,6 +730,11 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
   if (x.widget === 'textarea') return { ...field, type: 'longtext' }
   if (x.widget === 'markdown') return { ...field, type: 'markdown' }
   return { ...field, type: 'text' }
+}
+
+/** The names an `x-quillet` declares, in its order, or none. */
+function placeholdersOf(x: Record<string, unknown>): string[] {
+  return Array.isArray(x.placeholders) ? x.placeholders.map(String) : []
 }
 
 // ── what a field may be called ──────────────────────────────────────────────

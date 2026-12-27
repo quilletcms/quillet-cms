@@ -9,7 +9,7 @@ import { bindLandingSchema } from './seeders'
  * form at all.
  *
  * On a project of its own rather than on the worker's seed, which is shared and
- * read-only: this test writes two schemas, binds two folders to them and then
+ * read-only: this test writes its own schemas, binds folders to them and then
  * saves a body that the API refuses.
  *
  * The screens themselves are photographed and audited in
@@ -44,8 +44,20 @@ const ROWS = {
  *
  * v2 made an array of *components* editable — that is what a block list is —
  * so the sentence above is no longer the only way a schema gets no form, and a
- * constraint the builder has no control for is the one that outlives the
- * change: a box drawn for a `pattern` would accept what every save refuses.
+ * constraint no control here can hold is the one that outlives the change: a
+ * form cannot stop a body leaving out every field, so it would offer to save
+ * what a `minProperties` refuses.
+ */
+const COUNTED = {
+  type: 'object',
+  properties: { code: { type: 'string' } },
+  minProperties: 1,
+}
+
+/**
+ * A text field with a `pattern`, which the form now draws: the validator says
+ * a value that fails it under the box, so the box never takes what the schema
+ * will refuse without saying so.
  */
 const PATTERNED = {
   type: 'object',
@@ -53,7 +65,8 @@ const PATTERNED = {
 }
 
 const NOT_SIMPLE_REASON = 'Arrays of objects are not editable as a form yet.'
-const PATTERN_REASON = 'Schemas using pattern are not editable as a form yet.'
+const MIN_PROPERTIES_REASON = 'Schemas using minProperties are not editable as a form yet.'
+const PATTERN_MISMATCH = 'Does not match the expected format.'
 
 async function aProjectWithBothKinds(request: APIRequestContext): Promise<string> {
   const slug = await createProject(request, { slug: `form-${unique()}`, name: 'Form' })
@@ -82,6 +95,14 @@ async function aProjectWithBothKinds(request: APIRequestContext): Promise<string
     content: { defaultSchema: 'patterned' },
   })
   await putDocument(request, { slug, key: 'codes/one', type: 'json', content: { code: 'abc' } })
+  await putDocument(request, { slug, key: '_schemas/counted', type: 'json', content: COUNTED })
+  await putDocument(request, {
+    slug,
+    key: 'counted/_index',
+    type: 'json',
+    content: { defaultSchema: 'counted' },
+  })
+  await putDocument(request, { slug, key: 'counted/one', type: 'json', content: { code: 'abc' } })
   return slug
 }
 
@@ -178,13 +199,38 @@ test('says in one sentence why a schema gets no form, and shows the JSON', async
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
 
-  // The same refusal for the reason that outlived v2: a keyword the builder
-  // has no control for, named in the sentence rather than described.
+  // The same refusal for the reason that outlived v2: a keyword no control
+  // here can hold, named in the sentence rather than described.
+  await page.goto(`/p/${slug}/content/counted/one`)
+  await expect(page.getByRole('textbox', { name: 'Document content' })).toContainText('"code"')
+  const counted = page.getByRole('tab', { name: 'Form' })
+  await expect(counted).toHaveAttribute('aria-disabled', 'true')
+  await expect(counted).toHaveAttribute('aria-description', MIN_PROPERTIES_REASON)
+  await expect(page.getByText(MIN_PROPERTIES_REASON)).toBeVisible()
+})
+
+test('draws a text field with a pattern, and says a value that fails it under the box', async ({
+  page,
+}) => {
+  const slug = await aProjectWithBothKinds(page.request)
   await page.goto(`/p/${slug}/content/codes/one`)
-  const patterned = page.getByRole('tab', { name: 'Form' })
-  await expect(patterned).toHaveAttribute('aria-disabled', 'true')
-  await expect(patterned).toHaveAttribute('aria-description', PATTERN_REASON)
-  await expect(page.getByText(PATTERN_REASON)).toBeVisible()
+
+  const form = page.getByRole('tab', { name: 'Form' })
+  await expect(form).toHaveAttribute('aria-selected', 'true')
+  await expect(form).not.toHaveAttribute('aria-disabled', 'true')
+  const code = page.getByRole('textbox', { name: 'code', exact: true })
+  await expect(code).toHaveValue('abc')
+  await expect(code).not.toHaveAccessibleDescription(PATTERN_MISMATCH)
+
+  // Upper case is what `^[a-z]+$` refuses, and the box says so in the
+  // validator's words, under the field it is about.
+  await code.fill('ABC')
+  await expect(code).toHaveAttribute('aria-invalid', 'true')
+  await expect(code).toHaveAccessibleDescription(PATTERN_MISMATCH)
+
+  // And put right, the sentence goes.
+  await code.fill('abcd')
+  await expect(code).not.toHaveAccessibleDescription(PATTERN_MISMATCH)
 })
 
 /**

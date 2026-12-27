@@ -2,6 +2,7 @@ import type Ajv2020 from 'ajv/dist/2020'
 import type { FieldErrors } from '../common/errors/field-error'
 import { createAjv } from './ajv'
 import { COMPONENT_KEY } from './composition'
+import { placeholderProblem } from './placeholders'
 import { SCHEMA_NAME_PATTERN } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import {
@@ -14,6 +15,8 @@ import {
   MAX_BYTES_AT_LEAST_ONE,
   MAX_BYTES_IS_WHOLE,
   OBJECT_WIDGETS,
+  PLACEHOLDER_NAME_INVALID,
+  placeholdersAtMost,
   REF_NEEDS_OBJECT,
   ROLE_CHOICES,
   SCHEMA_FORMATS,
@@ -36,6 +39,8 @@ export {
   MAX_ACCEPT_ENTRIES,
   MAX_BYTES_AT_LEAST_ONE,
   MAX_BYTES_IS_WHOLE,
+  PLACEHOLDER_NAME_INVALID,
+  placeholdersAtMost,
   ROLE_CHOICES,
   WIDGET_CHOICES,
 }
@@ -207,6 +212,74 @@ export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
  */
 export const fileSettingNeedsWidget = (key: string): string =>
   `${key} needs widget "image", "video" or "file".`
+
+/**
+ * What a `template` on anything but text is told.
+ *
+ * A template is a sentence with holes in it, so a number or an object has no
+ * text for its placeholders to sit in.
+ */
+export const TEMPLATE_NEEDS_STRING = 'A template field is text: set type to string.'
+
+/**
+ * What `placeholders` without a widget that reads them is told.
+ *
+ * Worded for both widgets that read the key.
+ */
+export const PLACEHOLDERS_NEED_WIDGET = 'Only a template or a plural field declares placeholders.'
+
+/**
+ * What a `plural` that describes its own body is told.
+ *
+ * A plural's keys are its locale's plural forms (`one`, `few`, `other`…), and
+ * which forms there are depends on the row's locale, which a schema does not
+ * know — so the forms are the widget's to define, checked per row, and any
+ * `properties`, `required` or `additionalProperties` written beside it would
+ * be a second, locale-blind answer to the same question. Names the keyword
+ * found, the first of the three when there are several.
+ */
+export const pluralDefinesItsShape = (keyword: string): string =>
+  `A plural field defines its own forms: remove ${keyword}.`
+
+/**
+ * What a `plural` on a component's root is told.
+ *
+ * The root is the component, not a field of it: the merge takes a translation's
+ * body key by key and the forms check walks the fields, so a root plural would
+ * be checked by nothing and fall back form by form — the mix the widget exists
+ * to rule out. Worded like `TRANSLATABLE_IS_FIELD`, the same kind of fact.
+ */
+export const PLURAL_IS_FIELD = 'Only a field can be a plural.'
+
+/**
+ * What a plural marked `translatable: false` is told.
+ *
+ * A shared field is the default locale's value in every locale, and a
+ * plural's forms are the default locale's grammar: `uk-UA` would be served
+ * `one` and `other`, refused its own four forms, and told nothing in
+ * `_meta.fallbacks`. Reported under the flag, which is the thing to remove.
+ */
+export const PLURAL_IS_TRANSLATED = 'A plural field is written in each locale: remove translatable.'
+
+/**
+ * What a plural inside a group marked `translatable: false` is told.
+ *
+ * The flag is inherited by every field below the group (`schema-paths`), so
+ * the plural is shared exactly as if it carried the flag itself. Reported
+ * under the plural's widget, because the flag that causes it is on another
+ * field the author may still want shared. A list in between ends the rule:
+ * a list merges and falls back whole, and nothing in it is shared.
+ */
+export const PLURAL_INSIDE_SHARED =
+  'A plural field cannot sit inside a field that is not translatable.'
+
+/**
+ * The keywords a plural leaves to the widget.
+ *
+ * Every keyword that says which keys an object has: `properties` and
+ * `required` name them, and `additionalProperties` says what else may appear.
+ */
+const PLURAL_SHAPE_KEYWORDS = ['properties', 'required', 'additionalProperties'] as const
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
 export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
@@ -386,6 +459,7 @@ export function validateSchemaDocument(content: unknown): FieldErrors | null {
 
   const fields: FieldErrors = {}
   checkEverySchemaNode(content, fields)
+  checkPluralsOutsideSharedGroups(root, [], false, fields)
   return Object.keys(fields).length > 0 ? fields : null
 }
 
@@ -961,10 +1035,16 @@ function classEnd(body: string): number {
  * typed.
  *
  * Refused outright on the three kinds whose value is a pointer rather than
- * content — a reference, an asset, a link — and on a block list, whose default
- * would be a list of bodies with no component named. Those are the shapes §3.5
- * offers no default control for, and a `$ref` anywhere below is the same case
- * seen from the other side: the property's schema is not compilable on its own.
+ * content — a reference, an asset, a link — on a plural, whose forms are the
+ * row's locale's and so cannot be written once for every locale, and on a
+ * block list, whose default would be a list of bodies with no component
+ * named. Those are the shapes §3.5 offers no default control for, and a
+ * `$ref` anywhere below is the same case seen from the other side: the
+ * property's schema is not compilable on its own.
+ *
+ * A template's default is held to the template's rule as well as the
+ * schema's: a seed holding other placeholders than the declared ones is text
+ * the next save refuses, with the sentence that save would give.
  */
 function checkDefault(object: Record<string, unknown>, path: string[], fields: FieldErrors): void {
   if (!('default' in object)) return
@@ -1000,6 +1080,10 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
   const { default: value, ...rule } = object
   try {
     if (!ajv.validate(rule, value)) at(fields, [...path, 'default'], BAD_DEFAULT)
+    else if (widget === 'template' && typeof value === 'string') {
+      const problem = placeholderProblem(value, declaredPlaceholders(keyword))
+      if (problem !== null) at(fields, [...path, 'default'], problem)
+    }
   } catch {
     // A property the engine will not build is already reported by the compile
     // step on the schema itself; this is not the place to say it twice.
@@ -1015,6 +1099,16 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
     // `removeSchema` on the object undoes both.
     ajv.removeSchema(rule)
   }
+}
+
+/**
+ * The placeholders an `x-quillet` declares, as the walk reads them: the
+ * strings of its list, or none. A list the keyword's own check refuses is
+ * reported there, so this only has to not throw on one.
+ */
+function declaredPlaceholders(keyword: unknown): string[] {
+  const list = isPropertyMap(keyword) ? keyword.placeholders : undefined
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : []
 }
 
 /**
@@ -1067,9 +1161,27 @@ function checkXQuillet(
     if (keyword.widget === 'code' && keyword.language === undefined) {
       at(fields, [...path, 'widget'], CODE_NEEDS_LANGUAGE)
     }
+    if (keyword.widget === 'template' && type !== 'string') {
+      at(fields, path, TEMPLATE_NEEDS_STRING)
+    }
+    const shape =
+      keyword.widget === 'plural'
+        ? PLURAL_SHAPE_KEYWORDS.find((name) => object[name] !== undefined)
+        : undefined
+    if (shape !== undefined) at(fields, path, pluralDefinesItsShape(shape))
+    if (keyword.widget === 'plural' && keyword.translatable === false && !isRoot) {
+      at(fields, [...path, 'translatable'], PLURAL_IS_TRANSLATED)
+    }
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
+  }
+  if (keyword.placeholders !== undefined) {
+    if (keyword.widget !== 'template' && keyword.widget !== 'plural') {
+      at(fields, [...path, 'placeholders'], PLACEHOLDERS_NEED_WIDGET)
+    } else {
+      checkPlaceholdersOnce(keyword.placeholders, [...path, 'placeholders'], fields)
+    }
   }
   // The root included, and a group: neither is a field that holds a file.
   const holdsAFile = keyword.widget !== undefined && isFileWidget(keyword.widget)
@@ -1088,6 +1200,9 @@ function checkXQuillet(
   if (keyword.translatable !== undefined && isRoot) {
     at(fields, path, TRANSLATABLE_IS_FIELD)
   }
+  if (keyword.widget === 'plural' && isRoot) {
+    at(fields, path, PLURAL_IS_FIELD)
+  }
   if (keyword.singleton !== undefined && !isRoot) {
     at(fields, [...path, 'singleton'], SINGLETON_IS_ROOT)
   }
@@ -1103,6 +1218,49 @@ function checkXQuillet(
     else checkRole(keyword.role, object, keyword, [...path, 'role'], fields)
   }
   if (keyword.order !== undefined) checkOrder(keyword.order, object.properties, path, fields)
+}
+
+/**
+ * No plural below a group that shares its fields (`PLURAL_INSIDE_SHARED`).
+ *
+ * Follows `properties` only, as the locale merge does: a group's flag reaches
+ * every field below it (`schema-paths`'s descent inherits it), and an array —
+ * `items` or `prefixItems` — is where it stops mattering, because an array
+ * merges whole. A plural's own flag is `checkXQuillet`'s to report.
+ */
+function checkPluralsOutsideSharedGroups(
+  node: Record<string, unknown>,
+  path: string[],
+  shared: boolean,
+  fields: FieldErrors,
+): void {
+  if (!isPropertyMap(node.properties)) return
+  for (const [name, value] of Object.entries(node.properties)) {
+    if (!isPropertyMap(value)) continue
+    const here = [...path, 'properties', name]
+    const keyword = isPropertyMap(value['x-quillet']) ? value['x-quillet'] : {}
+    if (shared && keyword.widget === 'plural') {
+      at(fields, [...here, 'x-quillet', 'widget'], PLURAL_INSIDE_SHARED)
+    }
+    checkPluralsOutsideSharedGroups(value, here, shared || keyword.translatable === false, fields)
+  }
+}
+
+/**
+ * Each placeholder is declared once.
+ *
+ * Reported under the entry that repeats it, as `order` is: the list is one the
+ * author edits entry by entry, and the second copy is the one to remove.
+ */
+function checkPlaceholdersOnce(names: string[], path: string[], fields: FieldErrors): void {
+  const seen = new Set<string>()
+  for (const [index, name] of names.entries()) {
+    if (seen.has(name)) {
+      at(fields, [...path, String(index)], listedTwice(name))
+      return
+    }
+    seen.add(name)
+  }
 }
 
 /** The preview names a root property, and that property holds text. */

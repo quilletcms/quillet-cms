@@ -10,6 +10,11 @@ interface Options {
   env: string
   /** The project's default locale: a schema and a folder's settings live there. */
   locale: string
+  /**
+   * The locale the document is created in. A plural is seeded with this
+   * locale's forms, because the API measures it against the row's own locale.
+   */
+  documentLocale: string
   /** The key as typed so far; its folder decides which schema is in force. */
   key: string
   /** Only a structured document has a body a schema describes. */
@@ -33,7 +38,7 @@ interface Options {
  * to stop. A schema that could not be read does not hold the button — the API
  * is the authority on the body, and its refusal is the honest answer then.
  */
-export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
+export function useDocumentSeed({ slug, env, locale, documentLocale, key, enabled }: Options): {
   content: object
   ready: boolean
   /**
@@ -65,8 +70,8 @@ export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
   const schemaSettled = name === null || schema !== undefined || failed.includes(name)
 
   const content = useMemo(
-    () => (schema === undefined ? {} : seedFor(schema, schemas)),
-    [schema, schemas],
+    () => (schema === undefined ? {} : seedFor(schema, schemas, documentLocale)),
+    [schema, schemas, documentLocale],
   )
 
   return {

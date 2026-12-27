@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { z, type ZodType } from 'zod'
+import { accessGroupViewSchema, accessViewSchema } from '../src/access/views.schema'
 import { assetPageSchema, assetViewSchema } from '../src/assets/views.schema'
 import { authOptionsViewSchema, meViewSchema } from '../src/auth/views.schema'
 import {
@@ -225,6 +226,43 @@ describe('the documented response shapes', () => {
       .set('Cookie', owner.cookie)
     expect(list.status).toBe(200)
     expectMatches(z.array(keyViewSchema), list.body)
+  })
+
+  it('answers access routes as `AccessView` and `AccessGroupView` describe', async () => {
+    const group = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/access/groups`)
+      .set('Cookie', owner.cookie)
+      .send({ name: 'site' })
+    expect(group.status).toBe(201)
+    expectMatches(accessGroupViewSchema, group.body)
+
+    const renamed = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${project.slug}/access/groups/site`)
+      .set('Cookie', owner.cookie)
+      .send({ name: 'site' })
+    expect(renamed.status).toBe(200)
+    expectMatches(accessGroupViewSchema, renamed.body)
+
+    const limited = await request(app.getHttpServer())
+      .put(`/api/v1/projects/${project.slug}/access/limits`)
+      .set('Cookie', owner.cookie)
+      .send({ kind: 'folder', path: 'private/', access: 'limited', groups: ['site'] })
+    expect(limited.status).toBe(200)
+    expectMatches(accessViewSchema, limited.body)
+
+    const read = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/access`)
+      .set('Cookie', owner.cookie)
+    expect(read.status).toBe(200)
+    expectMatches(accessViewSchema, read.body)
+
+    // The key route that takes a group answers the key's own view.
+    const moved = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${project.slug}/keys/${deliveryKey.keyId}`)
+      .set('Cookie', owner.cookie)
+      .send({ group: 'site' })
+    expect(moved.status).toBe(200)
+    expectMatches(keyViewSchema, moved.body)
   })
 
   it('answers document routes as `DocumentView`, its page and its history describe', async () => {

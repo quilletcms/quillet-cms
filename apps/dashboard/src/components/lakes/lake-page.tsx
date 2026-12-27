@@ -3,9 +3,12 @@ import { matchQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { MoreHorizontal } from 'lucide-react'
 import { isApiError } from '@/api/errors'
+import { useAccess } from '@/api/hooks/access'
 import { useLakeFields, type LakeField } from '@/api/hooks/lakes'
+import { useMyRole } from '@/api/hooks/members'
 import { qk } from '@/api/keys'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
+import { AccessDialog } from '@/components/access/access-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConflictRecovery } from '@/components/editor/conflict-recovery'
 import { DocumentStatus } from '@/components/editor/document-status'
@@ -14,6 +17,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageBarMeta, TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -89,6 +93,12 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
   const [deleting, setDeleting] = useState(false)
   const [titling, setTitling] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [limiting, setLimiting] = useState(false)
+  // Who reads this lake is the project's, not the environment's; everybody may
+  // see it, and only an owner is offered the change.
+  const { role } = useMyRole(project.slug)
+  const access = useAccess(project.slug)
+  const limit = access.data?.limits.find((one) => one.kind === 'lake' && one.path === name)
   const localeId = useId()
   const saveHintId = useId()
   const fullHintId = useId()
@@ -333,6 +343,11 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
                 {copy.lakes.editTitleBlocked}
               </div>
             ) : null}
+            {role === 'owner' ? (
+              <DropdownMenuItem onSelect={() => setLimiting(true)}>
+                {copy.access.menuItem}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
               {copy.lakes.deleteLake}
             </DropdownMenuItem>
@@ -403,6 +418,15 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         returnFocus={actionsTrigger}
       />
 
+      <AccessDialog
+        slug={project.slug}
+        kind="lake"
+        path={name}
+        open={limiting}
+        onOpenChange={setLimiting}
+        returnFocus={actionsTrigger}
+      />
+
       <AddCopiesDialog
         slug={project.slug}
         env={env.key}
@@ -413,7 +437,22 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         onAdd={draft.add}
       />
 
-      <PageHeader title={name} description={doc.title ?? undefined} />
+      <PageHeader
+        title={name}
+        description={doc.title ?? undefined}
+        badge={
+          // A failed read says so: no badge would read as a public lake.
+          access.isError && access.data === undefined ? (
+            <Badge variant="outline">{copy.access.lakeAccessFailed}</Badge>
+          ) : limit === undefined ? undefined : (
+            <Badge variant="secondary">
+              {limit.groups.length === 0
+                ? copy.access.lakeLimitedToNone
+                : copy.access.lakeLimitedTo(limit.groups)}
+            </Badge>
+          )
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

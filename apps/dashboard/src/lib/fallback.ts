@@ -1,4 +1,10 @@
-import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
+import {
+  deepMergeWithFallbacks,
+  NO_SHARED_PATHS,
+  NO_WHOLE_PATHS,
+  type SharedPaths,
+  type WholePaths,
+} from './merge'
 
 /**
  * Which fields a locale is only borrowing from the project's default.
@@ -22,12 +28,18 @@ import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './mer
  * "start the translation" button beside one would be an invitation to write in
  * a locale the API refuses to store it in (§5). The merge already leaves those
  * out of `fallbacks`; all this has to do is tell it which they are.
+ *
+ * And the whole paths, for the same reason: a plural the translation has not
+ * supplied is one field to translate, not one per form the default locale
+ * happens to have, and one it has supplied is translated whichever forms the
+ * default locale holds beside it.
  */
 
 export function fallbackPaths(
   base: unknown,
   override: unknown,
   shared: SharedPaths = NO_SHARED_PATHS,
+  whole: WholePaths = NO_WHOLE_PATHS,
 ): string[] {
-  return deepMergeWithFallbacks(base, override, '', shared).fallbacks
+  return deepMergeWithFallbacks(base, override, '', shared, whole).fallbacks
 }

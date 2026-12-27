@@ -93,6 +93,12 @@ export const PATH_PARAMETERS = {
       'store and to name in a URL, not the database `id`.',
     schema: { type: 'string', pattern: '^qk_', example: 'qk_9f2cA1b3D4e5F6g7' },
   },
+  group: {
+    name: 'group',
+    required: true,
+    description: 'An access group’s name, as `GET …/access` reports it.',
+    schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$', example: 'backend' },
+  },
   /**
    * A personal access token's database id, as `GET /auth/tokens` reports it —
    * not its public `tokenId`.

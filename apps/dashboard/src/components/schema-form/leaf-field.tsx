@@ -15,8 +15,10 @@ import { CodeField } from './code-field'
 import { DateField } from './date-field'
 import { LinkField } from './link-field'
 import { MarkdownField } from './markdown-field'
+import { PluralField } from './plural-field'
 import { RefField } from './ref-field'
 import { RichTextField } from './richtext-field'
+import { TemplateField } from './template-field'
 import type { FieldWiring } from '@/components/form/field'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
 
@@ -50,12 +52,19 @@ interface LeafFieldProps {
   slug: string
   env: string
   defaultLocale: string
+  /** The locale being edited: a plural draws that locale's forms. */
+  locale: string
   documentKey: string
   spec: LeafSpec
   value: unknown
   /** The property's new value, or `undefined` to take it off the body. */
   onChange: (next: unknown) => void
   error?: string
+  /**
+   * What to say about a part of the value, by its path below this field — a
+   * plural's forms, each of which the API refuses at `<field>.<form>`.
+   */
+  errorBelow?: (path: string) => string | undefined
 }
 
 /**
@@ -71,11 +80,13 @@ export function LeafField({
   slug,
   env,
   defaultLocale,
+  locale,
   documentKey,
   spec,
   value,
   onChange,
   error,
+  errorBelow,
 }: LeafFieldProps) {
   if (spec.kind === 'ref') {
     return (
@@ -96,6 +107,21 @@ export function LeafField({
   }
   if (spec.kind === 'array') {
     return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />
+  }
+  if (spec.kind === 'template') {
+    return <TemplateField spec={spec} value={value} onChange={onChange} error={error} />
+  }
+  if (spec.kind === 'plural') {
+    return (
+      <PluralField
+        spec={spec}
+        locale={locale}
+        value={value}
+        onChange={onChange}
+        error={error}
+        errorAt={errorBelow}
+      />
+    )
   }
   if (spec.kind === 'link') {
     return (

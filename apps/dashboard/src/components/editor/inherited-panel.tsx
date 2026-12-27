@@ -16,6 +16,12 @@ interface InheritedPanelProps {
    * inherited: they are edited in the default locale and nowhere else.
    */
   sharedPaths: ReadonlySet<string>
+  /**
+   * The paths whose value falls back as one (every plural field): one that
+   * this translation has not supplied is one row, and adding it copies the
+   * default locale's forms whole.
+   */
+  wholePaths: ReadonlySet<string>
   /** The draft as a shape: the last text that parsed, from the draft itself. */
   content: unknown
   /** Whether the draft parses *now*; `content` is a keystroke stale when it does not. */
@@ -46,13 +52,14 @@ export function InheritedPanel({
   defaultLocale,
   defaultContent,
   sharedPaths,
+  wholePaths,
   content,
   valid,
   onApply,
 }: InheritedPanelProps) {
   const paths = useMemo(
-    () => fallbackPaths(defaultContent, content, sharedPaths),
-    [defaultContent, content, sharedPaths],
+    () => fallbackPaths(defaultContent, content, sharedPaths, wholePaths),
+    [defaultContent, content, sharedPaths, wholePaths],
   )
 
   const heading =

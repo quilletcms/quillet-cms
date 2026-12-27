@@ -12,7 +12,12 @@ import {
   type ContentScope,
 } from '../documents/context'
 import { ABOVE_EVERY_KEY } from '../documents/key.util'
-import { NO_SHARED_PATHS, type SharedPaths } from '../documents/merge'
+import {
+  NO_SHARED_PATHS,
+  NO_WHOLE_PATHS,
+  type SharedPaths,
+  type WholePaths,
+} from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -36,6 +41,7 @@ import {
   descendSchema,
   pathsWithWidget,
   sharedPathsOf,
+  wholePathsOf,
   type QualifiedPattern,
   type SchemaDescent,
 } from './schema-paths'
@@ -44,6 +50,7 @@ import { isSingletonSchema } from './singletons'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
 import { validateBody } from './validate'
+import { validatePlurals, validateTemplates } from './widget-rules'
 
 /**
  * Which version of a schema a check reads.
@@ -501,6 +508,37 @@ export class SchemasService {
   }
 
   /**
+   * The rules a widget states about a body that ajv cannot, as field errors.
+   *
+   * Two of them today. A template's text holds exactly the placeholders the
+   * field declares, checked on `merged` — the body a reader is served, a
+   * translation over its default locale — because that is the text a client
+   * fills in. A plural holds exactly its locale's forms, checked on `stored`
+   * (the row as written) in `locale` (the row's): which forms there are is a
+   * fact about one language, and a row that leaves the field out inherits the
+   * default locale's plural whole.
+   *
+   * Off the same descent as every other question about the schema, in the
+   * same mode and through the same batch cache, so a save and a publish ask it
+   * of the version they are already measuring against. Empty when the body
+   * breaks none of them, which keeps the callers' merge a spread.
+   */
+  async checkWidgets(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    input: { merged: unknown; stored: unknown; locale: string },
+    options: SchemaReadOptions = {},
+  ): Promise<FieldErrors> {
+    const { paths } = await this.describe(scopeOf(ctx), name, mode, options)
+    // One map for every widget rule, so `MAX_FIELDS` bounds them together.
+    const fields: FieldErrors = {}
+    validateTemplates(input.merged, paths, fields)
+    validatePlurals(input.stored, paths, input.locale, fields)
+    return fields
+  }
+
+  /**
    * The paths the schema in force marks shared, as a set (§5).
    *
    * A scope rather than a `ContentContext`, because delivery is one of the four
@@ -518,6 +556,25 @@ export class SchemasService {
   ): Promise<SharedPaths> {
     const paths = sharedPathsOf((await this.describe(scope, name, mode, options)).paths)
     return paths.length === 0 ? NO_SHARED_PATHS : new Set(paths)
+  }
+
+  /**
+   * The paths the schema in force falls back whole at: every plural field
+   * outside an array (`wholePathsOf`).
+   *
+   * Asked beside `sharedPaths` by every surface that merges a translation,
+   * off the same descent and in the same mode, so a save, a publish, the
+   * validate report, the translations view and delivery all serve the same
+   * merge.
+   */
+  async wholePaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<WholePaths> {
+    const paths = wholePathsOf((await this.describe(scope, name, mode, options)).paths)
+    return paths.size === 0 ? NO_WHOLE_PATHS : paths
   }
 
   /** Every inline object of a schema, which is where `_component` is nobody's. */

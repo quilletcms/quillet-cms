@@ -31,6 +31,19 @@ describe('placeholderBody', () => {
     expect((body.blurb as string).length).toBeGreaterThan(40)
   })
 
+  it('writes a template with its placeholders in it, and a plural’s other form', () => {
+    const body = placeholderBody([
+      field({ kind: 'template', name: 'greeting', label: 'greeting', placeholders: ['name'] }),
+      field({ kind: 'template', name: 'seeded', placeholders: [], default: 'Welcome' }),
+      field({ kind: 'plural', name: 'items', label: 'items left', placeholders: ['count'] }),
+    ])
+    expect(body).toEqual({
+      greeting: 'Greeting {{ name }}',
+      seeded: 'Welcome',
+      items: { other: 'Items Left {{ count }}' },
+    })
+  })
+
   it('writes each format as something of that format', () => {
     const body = placeholderBody([
       field({ kind: 'string', name: 'when', format: 'date' }),

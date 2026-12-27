@@ -104,6 +104,14 @@ const PAGE = {
     tags: { type: 'array', items: { type: 'string' } },
     featured: { type: 'boolean' },
     hero: { type: 'object', 'x-quillet': { ref: 'hero', label: 'Hero' } },
+    greeting: {
+      type: 'string',
+      'x-quillet': { widget: 'template', label: 'Greeting', placeholders: ['name'] },
+    },
+    items: {
+      type: 'object',
+      'x-quillet': { widget: 'plural', label: 'Items', placeholders: ['count'] },
+    },
   },
   required: ['title'],
 }
@@ -168,6 +176,8 @@ async function aProjectWithEverything(request: APIRequestContext): Promise<strin
       tags: ['spring', 'sale'],
       featured: true,
       hero: { $ref: 'heroes/spring' },
+      greeting: 'Welcome back, {{ name }}',
+      items: { one: '{{ count }} item in your cart', other: '{{ count }} items in your cart' },
     },
     title: 'Home',
   })
@@ -301,6 +311,17 @@ test.describe('the editor', () => {
     // was wrong with it was only ever its size.
     const box = await page.getByRole('checkbox', { name: 'featured' }).boundingBox()
     expect(box?.width ?? 0, 'the checkbox is drawn as a bar').toBeLessThanOrEqual(24)
+
+    // A template with its placeholder at hand, and a plural form by form.
+    await expect(page.getByRole('textbox', { name: 'Greeting' })).toHaveValue(
+      'Welcome back, {{ name }}',
+    )
+    await expect(page.getByRole('button', { name: '{{ name }}' })).toBeVisible()
+    const items = page.getByRole('group', { name: 'Items' })
+    await expect(items.getByRole('textbox', { name: 'one · 1' })).toHaveValue(
+      '{{ count }} item in your cart',
+    )
+    await expect(items.getByRole('textbox', { name: 'other · 2' })).toBeVisible()
 
     await expectFitsWhenNarrow(page)
     await shot(page, 'editor-form-view')

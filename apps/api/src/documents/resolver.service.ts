@@ -18,7 +18,7 @@ import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
 import { folderDefaultsApplyTo, FoldersService } from './folders.service'
 import { parseKey, type ParsedKey } from './key.util'
-import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
+import { deepMergeWithFallbacks, NO_MERGE_PATHS, type MergePaths } from './merge'
 import { PublishingService } from './publishing.service'
 import {
   MAX_INLINED_ASSETS,
@@ -119,8 +119,8 @@ type InlineSession = {
    * these never leaves one request, which is one environment.
    */
   cache: SchemaBatchCache
-  /** The shared paths already worked out for a key, by key. */
-  shared: Map<string, Promise<SharedPaths>>
+  /** The shared and whole paths already worked out for a key, by key. */
+  mergePaths: Map<string, Promise<MergePaths>>
   /**
    * The component a folder binds its documents to, by folder.
    *
@@ -215,7 +215,7 @@ export class ResolverService {
       memo: new Map(),
       budget: { left: MAX_INLINED_REFS, truncated: false },
       cache: newSchemaBatchCache(),
-      shared: new Map(),
+      mergePaths: new Map(),
       folders: new Map(),
     }
     const resolved = await this.resolveIn(session, key, depth)
@@ -245,7 +245,7 @@ export class ResolverService {
    * Each answer is what `resolve(ctx, key, locale, null, 0, 'published')` gives
    * for a body with no `{ "$asset" }` in it, and is built from the same pieces:
    * `candidateOf` and `decide` pick the locale and merge it, `effectiveSchemaOf`
-   * and the published `sharedPaths` decide what of the default shows through
+   * and the published `sharedPaths` and `wholePaths` decide what of the default shows through
    * regardless, and `documentOf` dresses it. What differs is only how the rows
    * are fetched — a key at a time costs two lookups per locale plus a row read,
    * which a data lake of ten thousand fields cannot pay:
@@ -253,8 +253,8 @@ export class ResolverService {
    * 1. one `documents.find` for every key in both locales;
    * 2. one `versions.find` for the versions those rows point at;
    * 3. at most one folder read, for the json keys merged across two locales
-   *    whose rows name no schema — the case `readShared` asks the folder about;
-   * 4. one `sharedPaths` per distinct component those merges are bound by,
+   *    whose rows name no schema — the case `readMergePaths` asks the folder about;
+   * 4. one `sharedPaths` and `wholePaths` per distinct component those merges are bound by,
    *    through one schema cache.
    *
    * Assets are left for the caller: a body that holds pointers keeps them as
@@ -313,7 +313,7 @@ export class ResolverService {
       return { key, requested, fallback }
     })
 
-    // The keys `read` would ask `sharedFor` about, under the same condition.
+    // The keys `read` would ask `mergePathsFor` about, under the same condition.
     const merging = pairs.flatMap(({ key, requested, fallback }) =>
       requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
         ? [{ key, row: requested, keyBinding: keyBindingOf(fallback) }]
@@ -331,7 +331,7 @@ export class ResolverService {
             askingFolder.map(({ key }) => key),
             ctx.defaultLocale,
           )
-    // The component each merged key is bound by, as `readShared` works it out
+    // The component each merged key is bound by, as `readMergePaths` works it out
     // — the folder's answer standing in for `folderDefaultFor`'s.
     const componentOf = new Map<string, string>()
     for (const { key, row, keyBinding } of merging) {
@@ -345,19 +345,18 @@ export class ResolverService {
     // of reads in flight, so two components sharing a sub-schema would read it
     // twice if they were asked together.
     const cache = newSchemaBatchCache()
-    const sharedOf = new Map<string, SharedPaths>()
+    const pathsOf = new Map<string, MergePaths>()
     for (const component of new Set(componentOf.values())) {
-      sharedOf.set(
-        component,
-        await this.schemas.sharedPaths(ctx, component, 'published', { cache }),
-      )
+      pathsOf.set(component, {
+        shared: await this.schemas.sharedPaths(ctx, component, 'published', { cache }),
+        whole: await this.schemas.wholePaths(ctx, component, 'published', { cache }),
+      })
     }
 
     for (const { key, requested, fallback } of pairs) {
       const component = componentOf.get(key)
-      const shared =
-        (component === undefined ? undefined : sharedOf.get(component)) ?? NO_SHARED_PATHS
-      const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
+      const paths = (component === undefined ? undefined : pathsOf.get(component)) ?? NO_MERGE_PATHS
+      const resolution = this.decide(ctx, key, locale, requested, fallback, paths)
       if (!resolution) continue
       answers.set(
         key,
@@ -582,11 +581,11 @@ export class ResolverService {
     const fallback = candidateOf(fallbackVersion, rowOf)
     // Only a merge can be affected, so only a merge pays for the question —
     // which is every document in the default locale, and so most of them.
-    const shared =
+    const paths =
       requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
-        ? await this.sharedFor(session, key, requested, keyBindingOf(fallback))
-        : NO_SHARED_PATHS
-    const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
+        ? await this.mergePathsFor(session, key, requested, keyBindingOf(fallback))
+        : NO_MERGE_PATHS
+    const resolution = this.decide(ctx, key, locale, requested, fallback, paths)
     if (!resolution) return null
 
     const { content, refs } = await this.inline(session, key, resolution.content, depth)
@@ -758,7 +757,7 @@ export class ResolverService {
     locale: string,
     requested: Candidate | null,
     fallback: Candidate | null,
-    shared: SharedPaths,
+    paths: MergePaths,
   ): Resolution | null {
     if (!requested) {
       if (!fallback) return null
@@ -801,14 +800,15 @@ export class ResolverService {
       fallback.content,
       requested.content,
       '',
-      shared,
+      paths.shared,
+      paths.whole,
     )
     return { source: requested, resolvedLocale: locale, content: merged, fallbacks }
   }
 
   /**
-   * The shared paths in force for one key, or nothing — once per key per
-   * request.
+   * The shared and whole paths in force for one key, or neither — once per
+   * key per request.
    *
    * The *binding* comes from the rows, as it does on every surface (design
    * §3.1, api R11) — it is what the last save was measured against, and a
@@ -819,7 +819,7 @@ export class ResolverService {
    * it; a save of an `_index` retires the environment's listings, so the answer
    * does not sit in the cache behind the change.
    *
-   * An empty set where nothing binds the document: the merge is then v1's,
+   * Empty sets where nothing binds the document: the merge is then v1's,
    * unchanged.
    *
    * The schema read goes through the session's cache, so a page and everything
@@ -827,27 +827,27 @@ export class ResolverService {
    * document. The folder read is still per folder-bound key: it is a question
    * about a key's ancestors, and the resolver meets its keys one at a time.
    */
-  private sharedFor(
+  private mergePathsFor(
     session: InlineSession,
     key: string,
     row: RowFacts,
     keyBinding: KeyBinding,
-  ): Promise<SharedPaths> {
-    const memoised = session.shared.get(key)
+  ): Promise<MergePaths> {
+    const memoised = session.mergePaths.get(key)
     if (memoised) return memoised
 
-    const pending = this.readShared(session, key, row, keyBinding)
-    session.shared.set(key, pending)
+    const pending = this.readMergePaths(session, key, row, keyBinding)
+    session.mergePaths.set(key, pending)
     return pending
   }
 
   /** The same answer, with nothing memoised in front. */
-  private async readShared(
+  private async readMergePaths(
     session: InlineSession,
     key: string,
     row: RowFacts,
     keyBinding: KeyBinding,
-  ): Promise<SharedPaths> {
+  ): Promise<MergePaths> {
     const { ctx } = session
     // The folder is still read wherever neither row *names* one: it outranks
     // both stamps, so a key bound only by a stamp has to ask it before either
@@ -856,8 +856,12 @@ export class ResolverService {
       ? await this.folderDefaultFor(session, key)
       : null
     const { effectiveSchema } = effectiveSchemaOf({ ...row, key }, folderDefault, keyBinding)
-    if (effectiveSchema === null) return NO_SHARED_PATHS
-    return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
+    if (effectiveSchema === null) return NO_MERGE_PATHS
+    const options = { cache: session.cache }
+    return {
+      shared: await this.schemas.sharedPaths(ctx, effectiveSchema, 'published', options),
+      whole: await this.schemas.wholePaths(ctx, effectiveSchema, 'published', options),
+    }
   }
 
   /**

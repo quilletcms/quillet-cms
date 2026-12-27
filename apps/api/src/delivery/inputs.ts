@@ -92,6 +92,8 @@ export type ListQuery = {
   at: Date | null
   /** The preview token as it was given, unverified — or `null` for a published listing. */
   preview: string | null
+  /** The limited folders the asking key may not read, whose documents are left out. */
+  denied: readonly string[]
 }
 
 /** What the search endpoint accepts, once every parameter is settled. */
@@ -105,6 +107,8 @@ export type SearchQuery = {
   tags: string[]
   limit: number
   offset: number
+  /** The limited folders the asking key may not read, whose pages are left out. */
+  denied: readonly string[]
 }
 
 /**
@@ -272,8 +276,11 @@ export function parseContentQuery(project: ProjectDocument, raw: unknown): Conte
   }
 }
 
-/** `?prefix=&depth=&locale=&tags=&at=`, checked against the project. */
-export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuery {
+/**
+ * `?prefix=&depth=&locale=&tags=&at=`, checked against the project. The denied
+ * folders are the key's rather than the query's, so the handler adds them.
+ */
+export function parseListQuery(project: ProjectDocument, raw: unknown): Omit<ListQuery, 'denied'> {
   const parsed = listQuerySchema.safeParse(raw)
   if (!parsed.success) {
     throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_LIST)
@@ -291,8 +298,14 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
   }
 }
 
-/** `?q=&locale=&prefix=&tags=&limit=&offset=`, checked against the project. */
-export function parseSearchQuery(project: ProjectDocument, raw: unknown): SearchQuery {
+/**
+ * `?q=&locale=&prefix=&tags=&limit=&offset=`, checked against the project. The
+ * denied folders are the key's, added by the handler as a listing's are.
+ */
+export function parseSearchQuery(
+  project: ProjectDocument,
+  raw: unknown,
+): Omit<SearchQuery, 'denied'> {
   // Before anything else the query says — and before it is even parsed, so a
   // request that is wrong in two ways is told this first. A token that opens
   // one document's draft is not a licence to search every draft in the

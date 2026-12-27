@@ -31,6 +31,14 @@ export type KeyView = {
   lastUsedAt: Date | null
   createdAt: Date
   revokedAt: Date | null
+  /**
+   * The access group a delivery key belongs to, by name, or `null` for none —
+   * a key that reads public content only. Also `null` for a revoked key whose
+   * group has since been deleted.
+   */
+  group: string | null
+  /** When the key last moved between groups after minting; `null` if it never has. */
+  groupChangedAt: Date | null
 }
 
 /** The creation response: the view, plus the one and only sight of the secret. */
@@ -44,9 +52,18 @@ export type MintedKeyView = KeyView & { secret: string }
  * A map built from the *live* environments, which is what makes the missing
  * entry meaningful: a key holding an id no entry names is a key whose
  * environment has been deleted, and that is the whole of `envDeleted`.
+ *
+ * `groupNames` maps access group id to name, from the project row, for the
+ * same reason: a key stores the id, and only the project can name it.
  */
-export function toKeyView(key: ApiKeyDocument, envKeys: Map<string, string>): KeyView {
+export function toKeyView(
+  key: ApiKeyDocument,
+  envKeys: Map<string, string>,
+  groupNames: Map<string, string>,
+): KeyView {
   const env = key.envId ? (envKeys.get(key.envId.toString()) ?? null) : null
+  // `??` because a row written before access groups existed has neither field.
+  const groupId = key.groupId ?? null
   return {
     id: key._id.toString(),
     keyId: key.keyId,
@@ -59,5 +76,7 @@ export function toKeyView(key: ApiKeyDocument, envKeys: Map<string, string>): Ke
     lastUsedAt: key.lastUsedAt,
     createdAt: key.createdAt,
     revokedAt: key.revokedAt,
+    group: groupId ? (groupNames.get(groupId.toString()) ?? null) : null,
+    groupChangedAt: key.groupChangedAt ?? null,
   }
 }

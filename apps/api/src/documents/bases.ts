@@ -1,6 +1,12 @@
 import { Types, type ClientSession, type Model } from 'mongoose'
 import type { ContentContext, ContentScope } from './context'
-import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
+import {
+  deepMergeWithFallbacks,
+  NO_SHARED_PATHS,
+  NO_WHOLE_PATHS,
+  type SharedPaths,
+  type WholePaths,
+} from './merge'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import type { DocumentDocument } from './schemas/document.schema'
 import type { KeyBinding } from './views'
@@ -301,8 +307,9 @@ export function mergedBody(
   base: unknown,
   content: unknown,
   shared: SharedPaths = NO_SHARED_PATHS,
+  whole: WholePaths = NO_WHOLE_PATHS,
 ): ResolvedBody {
   if (!hasBase) return { body: content, fallbacks: null }
-  const merged = deepMergeWithFallbacks(base, content, '', shared)
+  const merged = deepMergeWithFallbacks(base, content, '', shared, whole)
   return { body: merged.merged, fallbacks: merged.fallbacks }
 }

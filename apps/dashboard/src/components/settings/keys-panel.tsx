@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { TableCard, TableHead, WIDE_CELL } from '@/components/table-card'
 import { copy } from '@/lib/copy'
 import { relativeTime } from '@/lib/relative-time'
+import { KeyGroupDialog } from './key-group-dialog'
 import { NewKeyDialog } from './new-key-dialog'
 import type { components } from '@/api/schema'
 
@@ -142,6 +143,9 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
                   Environment
                 </th>
                 <th scope="col" className="px-4 py-2.5 font-medium">
+                  {copy.access.keyGroupLabel}
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
                   Last used
                 </th>
                 <th scope="col" className="px-4 py-2.5 font-medium">
@@ -182,6 +186,15 @@ function scopeOf(apiKey: KeyView, environments: EnvironmentView[]): string {
   if (apiKey.envDeleted) return 'Environment deleted'
   if (apiKey.env === null) return 'Every environment'
   return environments.find((environment) => environment.key === apiKey.env)?.name ?? apiKey.env
+}
+
+/**
+ * What this key reads beyond public content: its access group, for a delivery
+ * key. A CLI key reads through the management API, which groups do not limit.
+ */
+function groupOf(apiKey: KeyView): string {
+  if (apiKey.kind !== 'delivery') return copy.access.notForCli
+  return apiKey.group ?? copy.access.publicOnly
 }
 
 /**
@@ -240,6 +253,7 @@ function KeyRow({
             apiKey.kind,
             apiKey.scopes.join(', '),
             scopeOf(apiKey, environments),
+            ...(apiKey.kind === 'delivery' ? [groupOf(apiKey)] : []),
             apiKey.lastUsedAt ? `used ${relativeTime(apiKey.lastUsedAt)}` : 'never used',
           ].join(' · ')}
         </p>
@@ -249,6 +263,16 @@ function KeyRow({
       </td>
       <td className={cn(WIDE, 'font-mono text-xs')}>{apiKey.scopes.join(', ')}</td>
       <td className={WIDE}>{scopeOf(apiKey, environments)}</td>
+      <td
+        className={cn(
+          WIDE,
+          apiKey.kind === 'delivery' && apiKey.group !== null
+            ? 'font-mono text-xs'
+            : 'text-muted-foreground',
+        )}
+      >
+        {groupOf(apiKey)}
+      </td>
       <td className={cn(WIDE, 'whitespace-nowrap')}>{lastUsed}</td>
       <td className={cn(WIDE, 'whitespace-nowrap')}>
         <time dateTime={apiKey.createdAt} title={apiKey.createdAt}>
@@ -286,28 +310,34 @@ function KeyRow({
             />
           </span>
         ) : (
-          <ConfirmDialog
-            trigger={
-              // Ghost in the destructive text colour (dashboard redesign
-              // §5.7): it says what it does without competing with New key,
-              // and the confirmation's own button is the filled one.
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                aria-label={`Revoke ${apiKey.name}`}
-              >
-                Revoke
-              </Button>
-            }
-            title="Revoke this API key?"
-            target={`${apiKey.name} · ${apiKey.keyId}`}
-            description="Anything still authenticating with it starts getting 401s immediately. This cannot be undone — mint a new key instead."
-            confirmLabel="Revoke key"
-            error={failure}
-            onConfirm={() => attempt(() => revoke.mutateAsync(apiKey.keyId))}
-            destructive
-          />
+          <span className="inline-flex items-center gap-1">
+            {/* A live delivery key moves between groups without being minted
+              again; a revoked one authenticates nothing, and the API refuses
+              to move it. */}
+            {apiKey.kind === 'delivery' ? <KeyGroupDialog slug={slug} apiKey={apiKey} /> : null}
+            <ConfirmDialog
+              trigger={
+                // Ghost in the destructive text colour (dashboard redesign
+                // §5.7): it says what it does without competing with New key,
+                // and the confirmation's own button is the filled one.
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Revoke ${apiKey.name}`}
+                >
+                  Revoke
+                </Button>
+              }
+              title="Revoke this API key?"
+              target={`${apiKey.name} · ${apiKey.keyId}`}
+              description="Anything still authenticating with it starts getting 401s immediately. This cannot be undone — mint a new key instead."
+              confirmLabel="Revoke key"
+              error={failure}
+              onConfirm={() => attempt(() => revoke.mutateAsync(apiKey.keyId))}
+              destructive
+            />
+          </span>
         )}
       </td>
     </tr>

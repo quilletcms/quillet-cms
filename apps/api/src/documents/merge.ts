@@ -22,6 +22,24 @@ export type SharedPaths = ReadonlySet<string>
 /** No schema in force, or nothing shared: the same answer, allocated once. */
 export const NO_SHARED_PATHS: SharedPaths = new Set()
 
+/**
+ * The paths whose value falls back as one, dotted and root-relative.
+ *
+ * A plural field today: its forms are one value in one locale's grammar, so a
+ * translation either holds its own plural or inherits the default locale's,
+ * never some forms of each.
+ */
+export type WholePaths = ReadonlySet<string>
+
+/** Nothing that falls back as one: the same answer, allocated once. */
+export const NO_WHOLE_PATHS: WholePaths = new Set()
+
+/** Both sets a merge is given, for a caller that works them out together. */
+export type MergePaths = { shared: SharedPaths; whole: WholePaths }
+
+/** No schema in force: a merge with neither rule, allocated once. */
+export const NO_MERGE_PATHS: MergePaths = { shared: NO_SHARED_PATHS, whole: NO_WHOLE_PATHS }
+
 /** What a translation that holds a shared field is told (§5). */
 export const sharedField = (defaultLocale: string): string =>
   `This field is shared across locales; edit it in \`${defaultLocale}\`.`
@@ -88,6 +106,18 @@ export function deepMergeWithFallbacks(
    * reach it.
    */
   shared: SharedPaths = NO_SHARED_PATHS,
+  /**
+   * The paths whose value is taken from one side only.
+   *
+   * A plural's forms belong to the grammar of the locale that wrote them:
+   * `en-US` writes `one` and `other`, `uk-UA` writes `one`, `few`, `many` and
+   * `other`, and merging the two form by form would serve a Ukrainian reader
+   * an English `other` beside Ukrainian forms. So a translation that holds the
+   * field gets its own object as written, and one that leaves it out gets the
+   * base's whole and reports the field once. Never inside an array, which
+   * merges whole already (`wholePathsOf` drops every wildcard).
+   */
+  whole: WholePaths = NO_WHOLE_PATHS,
 ): MergeResult {
   // At a shared path the base is the answer and there is nothing to report.
   // Checked before the two-objects test, because a shared path's value is not
@@ -97,6 +127,14 @@ export function deepMergeWithFallbacks(
   // group is not this case — the descent names its leaves rather than the
   // object, so each of them is decided on its own.)
   if (path !== '' && shared.has(path)) return { merged: base, fallbacks: [] }
+
+  // At a whole path one side is the answer: the override's when it holds the
+  // field at all, and otherwise the base's, as one fallback.
+  if (path !== '' && whole.has(path)) {
+    return override === undefined
+      ? { merged: base, fallbacks: [path] }
+      : { merged: override, fallbacks: [] }
+  }
 
   // Two things that are not both objects have nothing to merge: the override
   // wins outright, which is also how a `json` field whose shape changed between
@@ -126,6 +164,7 @@ export function deepMergeWithFallbacks(
       Object.hasOwn(override, key) ? override[key] : undefined,
       childPath,
       shared,
+      whole,
     )
     // A shared key the base does not hold is absent rather than `undefined`:
     // the base is the whole answer there, and an `undefined` value would

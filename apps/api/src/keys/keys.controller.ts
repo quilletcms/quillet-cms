@@ -6,14 +6,19 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
 import type { Request } from 'express'
 import type { Types } from 'mongoose'
 import { z } from 'zod'
+import { keyGroupSchema, noSuchGroup } from '../access/inputs'
+import { actorRef } from '../auth/actor'
 import { ActorGuard } from '../auth/guards/actor.guard'
+import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
@@ -22,12 +27,14 @@ import { view, viewArray } from '../openapi/components'
 import { SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
+import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { KeysService } from './keys.service'
 import { NotRevokedException } from './not-revoked'
 import { KEY_KINDS, SCOPES } from './scopes'
 import { toKeyView, type KeyView, type MintedKeyView } from './views'
 
 const COULD_NOT_CREATE = 'Could not create the API key.'
+const COULD_NOT_MOVE = 'Could not change the key’s access group.'
 
 const createKeySchema = z.object({
   name: z
@@ -54,12 +61,15 @@ const createKeySchema = z.object({
     )
     .refine((value) => Date.parse(value) > Date.now(), 'Choose a date in the future.')
     .optional(),
+  // The access group by name, as every route names a group. Delivery keys only.
+  group: z.string('Enter a group name.').optional(),
 })
 
 /**
- * Minting, listing and revoking a project's API keys.
+ * Minting, listing, moving and revoking a project's API keys.
  *
- * Owners only, all three. Minting hands out access, and so does listing: the
+ * Owners only, every one. Minting hands out access, and so does moving a key
+ * into an access group, and so does listing: the
  * names and last-used times of a project's keys are a map of its automation,
  * which is exactly what somebody deciding where to attack it would ask for.
  */
@@ -94,7 +104,8 @@ export class KeysController {
       this.environments.list(projectId),
     ])
     const envKeys = keyByEnvironmentId(environments)
-    return keys.map((key) => toKeyView(key, envKeys))
+    const groupNames = groupNameById(projectOf(req))
+    return keys.map((key) => toKeyView(key, envKeys, groupNames))
   }
 
   /** The only response that ever carries the secret. */
@@ -107,7 +118,8 @@ export class KeysController {
       'Owners only, and the only response that ever carries the secret. A ' +
       '`delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key ' +
       'works against the management API — across every environment, or bound ' +
-      'to the one named in `env`.',
+      'to the one named in `env`. A `delivery` key may name an access `group`, whose ' +
+      'limited content it then reads; with none it reads public content only.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: createKeySchema,
@@ -122,9 +134,11 @@ export class KeysController {
       throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_CREATE)
     }
 
-    const projectId = projectOf(req)._id.toString()
+    const project = projectOf(req)
+    const projectId = project._id.toString()
     const environments = await this.environments.list(projectId)
     const envId = this.resolveEnvironment(environments, parsed.data.env)
+    const groupId = resolveGroup(project, parsed.data.group ?? null, COULD_NOT_CREATE)
 
     const { key, secret } = await this.keys.mint(projectId, {
       name: parsed.data.name,
@@ -132,8 +146,50 @@ export class KeysController {
       scopes: parsed.data.scopes,
       envId,
       expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null,
+      groupId,
     })
-    return { ...toKeyView(key, keyByEnvironmentId(environments)), secret }
+    return {
+      ...toKeyView(key, keyByEnvironmentId(environments), groupNameById(project)),
+      secret,
+    }
+  }
+
+  /** Moving a delivery key between access groups. The credential itself never changes. */
+  @Patch(':keyId')
+  @RequireRole('owner')
+  @ApiRoute({
+    id: 'keys.update',
+    summary: 'Move a delivery key to another access group',
+    description:
+      'Owners only. `group` names one of the project’s access groups, or is `null` for ' +
+      'none, which reads public content only. The `keyId` and the secret stay the same, so ' +
+      'the site holding the key keeps working. A revoked key cannot change group, and only ' +
+      'a `delivery` key belongs to one.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'keyId'],
+    body: keyGroupSchema,
+    status: 200,
+    response: view('KeyView'),
+    responseDescription: 'The key, in its new group, without its secret.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async update(
+    @Req() req: Request,
+    @Param('keyId') keyId: string,
+    @Body() body: unknown,
+  ): Promise<KeyView> {
+    const parsed = keyGroupSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_MOVE)
+    }
+    if (!req.actor) throw new UnauthorizedException(NOT_SIGNED_IN)
+    const project = projectOf(req)
+    const projectId = project._id.toString()
+    const groupId = resolveGroup(project, parsed.data.group, COULD_NOT_MOVE)
+    const key = await this.keys.setGroup(projectId, keyId, groupId, actorRef(req.actor))
+    if (!key) throw new NotFoundException('No such API key.')
+    const environments = await this.environments.list(projectId)
+    return toKeyView(key, keyByEnvironmentId(environments), groupNameById(project))
   }
 
   @Delete(':keyId')
@@ -202,6 +258,26 @@ export class KeysController {
     }
     return found._id
   }
+}
+
+/**
+ * The id of the access group `name` names, or `null` for none. A 422 on
+ * `group` for a name the project has no group by, for the reason
+ * `resolveEnvironment` gives.
+ */
+function resolveGroup(
+  project: ProjectDocument,
+  name: string | null,
+  message: string,
+): Types.ObjectId | null {
+  if (name === null) return null
+  const group = (project.accessGroups ?? []).find((one) => one.name === name)
+  if (!group) throw new FieldValidationException({ group: noSuchGroup(name) }, message)
+  return group._id
+}
+
+function groupNameById(project: ProjectDocument): Map<string, string> {
+  return new Map((project.accessGroups ?? []).map((group) => [group._id.toString(), group.name]))
 }
 
 function keyByEnvironmentId(environments: EnvironmentDocument[]): Map<string, string> {

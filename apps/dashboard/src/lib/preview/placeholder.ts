@@ -4,6 +4,7 @@ import {
   type PrimitiveSpec,
   type Role,
 } from '../schema-form/field-spec'
+import { placeholderToken } from '../placeholders'
 import { rolesIn } from './roles'
 
 /**
@@ -24,6 +25,15 @@ function titleCase(label: string): string {
     .filter((word) => word.length > 0)
     .map((word) => word[0].toUpperCase() + word.slice(1))
     .join(' ')
+}
+
+/**
+ * A text holding every declared placeholder, as a translator would write one:
+ * the filler first, the names after it — so the preview shows where a client
+ * will fill something in, and the text is one the field itself would accept.
+ */
+function withPlaceholders(text: string, placeholders: readonly string[]): string {
+  return [text, ...placeholders.map(placeholderToken)].join(' ')
 }
 
 /** Today, as a `date` field stores it. */
@@ -64,6 +74,12 @@ function valueFor(field: FieldSpec, role: Role | null): unknown {
       if (role === 'body') return BODY_TEXT
       return titleCase(field.label)
     }
+    case 'template':
+      return field.default ?? withPlaceholders(titleCase(field.label), field.placeholders)
+    // Only `other` is drawn (`render.tsx`), and it is the one form every
+    // locale has.
+    case 'plural':
+      return { other: withPlaceholders(titleCase(field.label), field.placeholders) }
     case 'richtext':
       return `<p>${BODY_TEXT}</p>`
     case 'code':
