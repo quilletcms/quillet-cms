@@ -105,7 +105,7 @@ function KeyGroupForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={pending}>
-            Cancel
+            {copy.access.cancel}
           </Button>
         </DialogClose>
         <Button type="submit" disabled={pending}>

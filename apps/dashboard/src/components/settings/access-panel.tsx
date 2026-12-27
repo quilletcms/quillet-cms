@@ -11,6 +11,7 @@ import { keysQuery } from '@/api/hooks/keys'
 import { AccessDialog } from '@/components/access/access-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageHeader } from '@/components/page-header'
+import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -28,8 +29,8 @@ interface AccessPanelProps {
   canManage: boolean
 }
 
-/** Which limit the dialog is open on: a kind and a path, or a new folder limit. */
-type Editing = { kind: AccessLimitView['kind']; path: string | null }
+/** Which limit the dialog is on: a kind and a path, or a new folder limit. */
+type Target = { kind: AccessLimitView['kind']; path: string | null }
 
 const HEAD_CELL = 'px-4 py-2.5 font-medium'
 
@@ -48,10 +49,16 @@ const HEAD_CELL = 'px-4 py-2.5 font-medium'
 export function AccessPanel({ slug, canManage }: AccessPanelProps) {
   const access = useAccess(slug)
   const keys = useQuery({ ...keysQuery(slug), enabled: canManage })
-  const [editing, setEditing] = useState<Editing | null>(null)
+  // The target outlives `open`, so the dialog keeps its title and description
+  // while it closes rather than flipping to the new-folder ones.
+  const [target, setTarget] = useState<Target>({ kind: 'folder', path: null })
+  const [open, setOpen] = useState(false)
   // Where focus goes when a group has just been deleted: its row and its
   // Delete button leave together, and New group is always there for an owner.
   const newGroup = useRef<HTMLButtonElement>(null)
+  // And where it goes when a limit made public takes its row, and its Change
+  // button, with it.
+  const limitFolder = useRef<HTMLButtonElement>(null)
 
   if (access.isPending) {
     return (
@@ -71,6 +78,13 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
   }
 
   const { groups, limits } = access.data
+  const edit = (next: Target) => {
+    setTarget(next)
+    setOpen(true)
+  }
+  const targetGone =
+    target.path !== null &&
+    !limits.some((limit) => limit.kind === target.kind && limit.path === target.path)
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,7 +92,11 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
         actions={
           canManage ? (
             <>
-              <Button variant="outline" onClick={() => setEditing({ kind: 'folder', path: null })}>
+              <Button
+                ref={limitFolder}
+                variant="outline"
+                onClick={() => edit({ kind: 'folder', path: null })}
+              >
                 {copy.access.limitFolder}
               </Button>
               <GroupDialog slug={slug} triggerRef={newGroup} />
@@ -92,6 +110,18 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
         <h2 id="access-groups" className="font-heading text-lg font-medium">
           {copy.access.groupsHeading}
         </h2>
+        {canManage && groups.length > 0 && keys.isError && !keys.isFetching ? (
+          <Banner
+            tone="error"
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={() => void keys.refetch()}>
+                {copy.tryAgain}
+              </Button>
+            }
+          >
+            {`${copy.access.keysFailed} ${errorMessage(keys.error)}`}
+          </Banner>
+        ) : null}
         {groups.length === 0 ? (
           <EmptyState
             title={copy.access.noGroupsTitle}
@@ -113,7 +143,7 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
                   ) : null}
                   {canManage ? (
                     <th scope="col" className="px-4 py-2.5">
-                      <span className="sr-only">Actions</span>
+                      <span className="sr-only">{copy.access.columns.actions}</span>
                     </th>
                   ) : null}
                 </tr>
@@ -161,7 +191,7 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
                   </th>
                   {canManage ? (
                     <th scope="col" className="px-4 py-2.5">
-                      <span className="sr-only">Actions</span>
+                      <span className="sr-only">{copy.access.columns.actions}</span>
                     </th>
                   ) : null}
                 </tr>
@@ -190,7 +220,7 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
                           variant="ghost"
                           size="sm"
                           aria-label={copy.access.changeLabel(limit.path)}
-                          onClick={() => setEditing({ kind: limit.kind, path: limit.path })}
+                          onClick={() => edit({ kind: limit.kind, path: limit.path })}
                         >
                           {copy.access.change}
                         </Button>
@@ -207,12 +237,11 @@ export function AccessPanel({ slug, canManage }: AccessPanelProps) {
       {canManage ? (
         <AccessDialog
           slug={slug}
-          kind={editing?.kind ?? 'folder'}
-          path={editing?.path ?? null}
-          open={editing !== null}
-          onOpenChange={(open) => {
-            if (!open) setEditing(null)
-          }}
+          kind={target.kind}
+          path={target.path}
+          open={open}
+          onOpenChange={setOpen}
+          returnFocus={targetGone ? limitFolder : undefined}
         />
       ) : null}
     </div>

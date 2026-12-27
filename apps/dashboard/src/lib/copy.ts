@@ -658,15 +658,26 @@ export const copy = {
     limitsHeading: 'Limited content',
     noLimitsTitle: 'Nothing is limited',
     noLimitsDescription: 'Every delivery key of an environment reads every folder and data lake.',
-    columns: { name: 'Name', keys: 'Keys', kind: 'Kind', path: 'Path', groups: 'Groups' },
+    columns: {
+      name: 'Name',
+      keys: 'Keys',
+      kind: 'Kind',
+      path: 'Path',
+      groups: 'Groups',
+      /** The heading over each row's buttons, for screen readers only. */
+      actions: 'Actions',
+    },
     kind: { folder: 'Folder', lake: 'Data lake' },
     /** The groups cell of a limit that names none. */
     noGroupsOnLimit: 'None: no key can read it',
     /** An owner's keys cell for a group no live key is in. */
     noKeysInGroup: 'No keys',
+    /** Over the groups table when the keys listing failed; the API's sentence follows. */
+    keysFailed: 'Could not list the keys in each group.',
     newGroup: 'New group',
     newGroupDescription: 'A delivery key in this group reads the content limited to it.',
     groupNameHelp: 'Lowercase letters, numbers and dashes — web, backend.',
+    enterName: 'Enter a name.',
     createGroup: 'Create group',
     rename: 'Rename',
     renameLabel: (group: string) => `Rename ${group}`,
@@ -676,8 +687,7 @@ export const copy = {
     delete: 'Delete',
     deleteLabel: (group: string) => `Delete ${group}`,
     deleteTitle: 'Delete this access group?',
-    deleteDescription:
-      'A group that a live key or a limit still uses cannot be deleted: move those first.',
+    deleteDescription: 'It is removed from the project, and its name is free to use again.',
     deleteGroup: 'Delete group',
     limitFolder: 'Limit a folder',
     change: 'Change',
@@ -687,6 +697,8 @@ export const copy = {
     folderLabel: 'Folder',
     folderHelp: 'A folder path, such as email/. Everything under it is limited with it.',
     enterFolder: 'Enter a folder path.',
+    /** A new folder limit on a folder that has one: that limit is changed from its row. */
+    alreadyLimited: 'This folder is already limited: change it from its row in the table.',
     whoReads: 'Who can read it',
     publicLabel: 'Public',
     publicHelp: 'Every delivery key of an environment can read it.',
@@ -701,11 +713,14 @@ export const copy = {
     folderNote:
       'A record in this folder is still served inside a readable document or data lake that points at it.',
     save: 'Save',
+    cancel: 'Cancel',
     /** The lake page's menu item. */
     menuItem: 'Access',
     /** Beside a limited lake's title. */
     lakeLimitedTo: (groups: readonly string[]) => `Limited to ${groups.join(', ')}`,
     lakeLimitedToNone: 'Limited: no key can read it',
+    /** Beside the title when the project's access could not be read. */
+    lakeAccessFailed: 'Access could not be read',
     /** The new-key form and the key-group dialog. */
     keyGroupLabel: 'Access group',
     noGroup: 'No group: public content only',
@@ -718,6 +733,6 @@ export const copy = {
     changeGroupLabel: (key: string) => `Change group for ${key}`,
     changeGroupTitle: 'Change access group',
     changeGroupDescription:
-      'The key stays the same and keeps working; what it can read changes at once.',
+      'The key stays the same and keeps working. What it can read changes from its next request to Quillet; a cache in front of Quillet may serve it the old answer for a few minutes.',
   },
 } as const

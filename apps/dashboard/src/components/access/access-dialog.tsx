@@ -1,7 +1,8 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, useState, type RefObject } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Controller } from 'react-hook-form'
 import { z } from 'zod'
-import { useAccess, useSetLimit, type AccessView, type SetLimitBody } from '@/api/hooks/access'
+import { accessQuery, useSetLimit, type AccessView, type SetLimitBody } from '@/api/hooks/access'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -31,19 +32,40 @@ interface AccessDialogProps {
   path: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  /**
+   * Where focus goes as the dialog closes, when what opened it may be gone: a
+   * menu item goes with its menu, and a row goes when its limit is made
+   * public. Without one, focus goes back to what opened the dialog.
+   */
+  returnFocus?: RefObject<HTMLElement | null>
 }
 
 /**
  * Who reads one folder or one data lake: every delivery key, or the keys of
  * the groups ticked.
  *
- * The content is unmounted with the dialog, so it opens on what the project
- * holds now rather than on a choice abandoned last time.
+ * The content is unmounted with the dialog, and each opening reads the
+ * project's access again and waits for the answer before drawing the form: it
+ * opens on what the project holds now, whoever changed it last, rather than on
+ * the page's earlier read or a choice abandoned last time.
  */
-export function AccessDialog({ slug, kind, path, open, onOpenChange }: AccessDialogProps) {
+export function AccessDialog({
+  slug,
+  kind,
+  path,
+  open,
+  onOpenChange,
+  returnFocus,
+}: AccessDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          if (!returnFocus) return
+          event.preventDefault()
+          returnFocus.current?.focus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {path === null ? copy.access.limitFolder : copy.access.dialogTitle(path)}
@@ -72,14 +94,25 @@ interface BodyProps {
   onDone: () => void
 }
 
-/** The form once the project's groups are known: they are what it offers to tick. */
+/**
+ * The form once a read taken as the dialog opened has answered: the groups it
+ * offers to tick and the state it starts from are the project's now, not the
+ * cached copy the page drew from. The answer is held once it lands, so a later
+ * refetch never rebuilds a form somebody is filling in.
+ */
 function AccessDialogBody({ slug, kind, path, onDone }: BodyProps) {
-  const access = useAccess(slug)
-  if (access.isPending) return <LoadingState label={copy.access.loading} rows={2} />
-  if (access.isError) {
+  // `always`: cached access is never fresh enough to decide from.
+  const access = useQuery({ ...accessQuery(slug), refetchOnMount: 'always' })
+  const [held, setHeld] = useState<AccessView | null>(null)
+  if (held === null && access.isSuccess && !access.isFetching) setHeld(access.data)
+
+  if (held !== null) {
+    return <AccessForm slug={slug} kind={kind} path={path} access={held} onDone={onDone} />
+  }
+  if (access.isError && !access.isFetching) {
     return <ErrorState error={access.error} onRetry={() => void access.refetch()} />
   }
-  return <AccessForm slug={slug} kind={kind} path={path} access={access.data} onDone={onDone} />
+  return <LoadingState label={copy.access.loading} rows={2} />
 }
 
 /** A typed folder as the API spells one: trimmed, and ending in a slash. */
@@ -93,8 +126,12 @@ function asFolder(typed: string): string {
  * the dialog asks for a folder; otherwise it is the one the dialog was opened
  * on, and a refusal about it is the banner's. `groups` is sent only for
  * `limited`: the API refuses a public limit that names any.
+ *
+ * A new folder limit on a folder that already has one is refused here and
+ * never sent: saving it would replace that limit's groups, or make the folder
+ * public, from a form that showed neither.
  */
-function limitSchema(kind: Kind, fixedPath: string | null) {
+function limitSchema(kind: Kind, fixedPath: string | null, limited: ReadonlySet<string>) {
   return z
     .object({
       path: z.string().optional(),
@@ -102,8 +139,12 @@ function limitSchema(kind: Kind, fixedPath: string | null) {
       groups: z.array(z.string()),
     })
     .superRefine((values, ctx) => {
-      if (fixedPath === null && asFolder(values.path ?? '') === '') {
+      if (fixedPath !== null) return
+      const folder = asFolder(values.path ?? '')
+      if (folder === '') {
         ctx.addIssue({ code: 'custom', path: ['path'], message: copy.access.enterFolder })
+      } else if (limited.has(folder)) {
+        ctx.addIssue({ code: 'custom', path: ['path'], message: copy.access.alreadyLimited })
       }
     })
     .transform((values): SetLimitBody => {
@@ -122,7 +163,12 @@ function AccessForm({ slug, kind, path, access, onDone }: AccessFormProps) {
   const setLimit = useSetLimit(slug)
   const radioId = useId()
   const groupsErrorId = useId()
-  const schema = useMemo(() => limitSchema(kind, path), [kind, path])
+  const schema = useMemo(() => {
+    const limited = new Set(
+      access.limits.filter((limit) => limit.kind === 'folder').map((limit) => limit.path),
+    )
+    return limitSchema(kind, path, limited)
+  }, [kind, path, access])
   const current =
     path === null
       ? undefined
@@ -133,7 +179,11 @@ function AccessForm({ slug, kind, path, access, onDone }: AccessFormProps) {
     schema,
     defaultValues: {
       ...(path === null ? { path: '' } : {}),
-      access: current ? 'limited' : 'public',
+      // A new folder limit opens on Limited, with nothing ticked and the notice
+      // saying what that means: the dialog is called "Limit a folder", and a
+      // Save nobody changed must never send public. An existing folder or a
+      // lake opens on what the project holds.
+      access: path === null || current ? 'limited' : 'public',
       groups: current?.groups ?? [],
     },
     mutate: (body) => setLimit.mutateAsync(body),
@@ -253,7 +303,7 @@ function AccessForm({ slug, kind, path, access, onDone }: AccessFormProps) {
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={pending}>
-            Cancel
+            {copy.access.cancel}
           </Button>
         </DialogClose>
         <Button type="submit" disabled={pending}>

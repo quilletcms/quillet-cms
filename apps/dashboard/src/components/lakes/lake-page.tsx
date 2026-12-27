@@ -424,6 +424,7 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         path={name}
         open={limiting}
         onOpenChange={setLimiting}
+        returnFocus={actionsTrigger}
       />
 
       <AddCopiesDialog
@@ -440,7 +441,10 @@ export function LakePage({ project, env, urlEnv, name, locale, doc, refetch }: L
         title={name}
         description={doc.title ?? undefined}
         badge={
-          limit === undefined ? undefined : (
+          // A failed read says so: no badge would read as a public lake.
+          access.isError && access.data === undefined ? (
+            <Badge variant="outline">{copy.access.lakeAccessFailed}</Badge>
+          ) : limit === undefined ? undefined : (
             <Badge variant="secondary">
               {limit.groups.length === 0
                 ? copy.access.lakeLimitedToNone

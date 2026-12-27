@@ -101,6 +101,11 @@ const COULD_NOT_MOVE_KEY = 'Could not change the key’s access group.'
 const LIST_THE_GROUPS = 'List the groups that may read it, or none for no key at all.'
 const PUBLIC_TAKES_NO_GROUPS = 'Public content is not limited to groups.'
 const BAD_LAKE_LIMIT = 'Use a data lake’s name, such as checkout-errors.'
+const LIMIT_A_LAKE_BY_NAME = 'Limit a data lake by its name, with kind "lake".'
+const SCHEMAS_ARE_NOT_CONTENT = 'Components are not content, and are not limited.'
+const MAX_LIMITS = 200
+const MAX_LIMIT_GROUPS = 20
+const TOO_MANY_LIMITS = `A project has at most ${MAX_LIMITS} limits.`
 const limitsCannotNest = (other: string) =>
   `"${other}" is already limited. Limits cannot be nested; change that one instead.`
 const NO_SUCH_TOKEN = 'No such token.'
@@ -378,6 +383,20 @@ function groupNameProblem(name: string): string | null {
   if (name.length > 64) return 'Use at most 64 characters.'
   if (!GROUP_NAME.test(name)) return GROUP_NAME_INVALID
   if (state.access.groups.some((group) => group.name === name)) return GROUP_NAME_TAKEN
+  return null
+}
+
+/**
+ * Why `path` cannot be limited as `kind`, or `null` — `access/inputs.ts`'s
+ * `pathProblem`. A folder is slash-terminated and not the root, nor under
+ * `_schemas/` or `_lakes/`; a lake is its name. Neither has to exist.
+ */
+function limitPathProblem(kind: AccessLimitView['kind'], path: string): string | null {
+  if (kind === 'lake') return isValidLakeName(path) ? null : BAD_LAKE_LIMIT
+  const reserved = path === SCHEMAS_PREFIX || path === SINGLETONS_PREFIX || path === '_lakes/'
+  if (path === '' || !(reserved || isValidPrefix(path))) return BAD_PREFIX
+  if (path.startsWith(SCHEMAS_PREFIX)) return SCHEMAS_ARE_NOT_CONTENT
+  if (path.startsWith('_lakes/')) return LIMIT_A_LAKE_BY_NAME
   return null
 }
 
@@ -2723,6 +2742,9 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  // In `AccessService.setLimit`'s order: the body's shape, the path, then
+  // public (which removes the limit, nested or not, existing or not) or
+  // limited (the groups, then nesting, then the cap).
   http.put('/api/v1/projects/:project/access/limits', async ({ params, request }) => {
     const denied = refuse(String(params.project), 'owner')
     if (denied) return denied
@@ -2732,20 +2754,24 @@ export const handlers: RequestHandler[] = [
       access: 'public' | 'limited'
       groups?: string[]
     }
-    const pathProblem =
-      body.kind === 'lake'
-        ? isValidLakeName(body.path)
-          ? null
-          : BAD_LAKE_LIMIT
-        : body.path !== '' && body.path.endsWith('/') && isValidPrefix(body.path)
-          ? nestedIn(body.path)
-          : BAD_PREFIX
+    if (body.groups !== undefined) {
+      if (body.groups.length > MAX_LIMIT_GROUPS) {
+        return invalid({ groups: `Name at most ${MAX_LIMIT_GROUPS} groups.` }, COULD_NOT_SET_LIMIT)
+      }
+      if (new Set(body.groups).size !== body.groups.length) {
+        return invalid({ groups: 'List each group only once.' }, COULD_NOT_SET_LIMIT)
+      }
+    }
+    const pathProblem = limitPathProblem(body.kind, body.path)
     if (pathProblem) return invalid({ path: pathProblem }, COULD_NOT_SET_LIMIT)
+    const exists = state.access.limits.some(
+      (limit) => limit.kind === body.kind && limit.path === body.path,
+    )
     const others = state.access.limits.filter(
       (limit) => !(limit.kind === body.kind && limit.path === body.path),
     )
     if (body.access === 'public') {
-      if (body.groups !== undefined) {
+      if (body.groups !== undefined && body.groups.length > 0) {
         return invalid({ groups: PUBLIC_TAKES_NO_GROUPS }, COULD_NOT_SET_LIMIT)
       }
       state.access.limits = others
@@ -2753,10 +2779,18 @@ export const handlers: RequestHandler[] = [
     }
     if (body.groups === undefined) return invalid({ groups: LIST_THE_GROUPS }, COULD_NOT_SET_LIMIT)
     const unknown = body.groups.find((name) => !state.access.groups.some((g) => g.name === name))
-    if (unknown !== undefined) return envelope(404, 'not_found', noSuchGroup(unknown))
+    if (unknown !== undefined) return invalid({ groups: noSuchGroup(unknown) }, COULD_NOT_SET_LIMIT)
+    if (body.kind === 'folder') {
+      const nested = nestedIn(body.path)
+      if (nested) return invalid({ path: nested }, COULD_NOT_SET_LIMIT)
+    }
+    if (!exists && state.access.limits.length >= MAX_LIMITS) {
+      return invalid({ _form: TOO_MANY_LIMITS }, COULD_NOT_SET_LIMIT)
+    }
+    // The groups in the order sent, as the API stores them.
     state.access.limits = [
       ...others,
-      fx.accessLimit({ kind: body.kind, path: body.path, groups: [...body.groups].sort() }),
+      fx.accessLimit({ kind: body.kind, path: body.path, groups: [...body.groups] }),
     ].sort((a, b) => byCodeUnit(a.kind, b.kind) || byCodeUnit(a.path, b.path))
     return HttpResponse.json(state.access satisfies AccessView)
   }),

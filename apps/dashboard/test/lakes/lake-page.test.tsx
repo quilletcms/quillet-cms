@@ -6,6 +6,7 @@ import type { LakeField } from '@/api/hooks/lakes'
 import { FieldTable } from '@/components/lakes/field-table'
 import { copy } from '@/lib/copy'
 import { fx, hash } from '../msw/fixtures'
+import { recordLimitBodies } from '../msw/limit-bodies'
 import { server } from '../msw/server'
 import { documentId, seedLakeWorld, state, type Role } from '../msw/state'
 import { renderRoute, renderWithRouter } from '../render'
@@ -513,22 +514,6 @@ describe('a data lake’s page', () => {
 })
 
 describe('a data lake’s access', () => {
-  /** Every body sent to `PUT …/access/limits`, in order, read off the wire. */
-  function recordLimitBodies(): unknown[] {
-    const bodies: unknown[] = []
-    const record = ({ request }: { request: Request }) => {
-      if (request.method === 'PUT' && new URL(request.url).pathname.endsWith('/access/limits')) {
-        void request
-          .clone()
-          .json()
-          .then((body) => bodies.push(body))
-      }
-    }
-    server.events.on('request:start', record)
-    onTestFinished(() => server.events.removeListener('request:start', record))
-    return bodies
-  }
-
   async function openLake(
     name: string,
     { role, groups = [], limited }: { role: Role; groups?: string[]; limited?: string[] },
@@ -554,7 +539,7 @@ describe('a data lake’s access', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: copy.access.menuItem }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent(copy.access.lakeNote)
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Limited to groups' }))
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Limited to groups' }))
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'web' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
@@ -568,6 +553,34 @@ describe('a data lake’s access', () => {
     )
     // And the title says so, once the dialog has gone.
     expect(await screen.findByText('Limited to web')).toBeInTheDocument()
+  })
+
+  it('gives focus back to the actions menu when its Access dialog closes', async () => {
+    await openLake('checkout-errors', { role: 'owner', groups: ['web'] })
+    const actions = screen.getByRole('button', { name: copy.lakes.lakeActions })
+    await userEvent.click(actions)
+    await userEvent.click(await screen.findByRole('menuitem', { name: copy.access.menuItem }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Limited to groups' }))
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'web' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(actions).toHaveFocus())
+  })
+
+  it('says that its access could not be read, where a limit would be', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project/access', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'Access could not be read.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await openLake('checkout-errors', { role: 'viewer', limited: ['web'] })
+    expect(await screen.findByText(copy.access.lakeAccessFailed)).toBeInTheDocument()
+    expect(screen.queryByText(/^Limited/)).toBeNull()
   })
 
   it('says which groups a limited lake is for', async () => {

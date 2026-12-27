@@ -23,7 +23,7 @@ import { copy } from '@/lib/copy'
  * Only that a name was typed: the grammar and uniqueness are the API's to
  * decide, and its sentence lands under the field.
  */
-const schema = z.object({ name: z.string().trim().min(1, 'Enter a name.') })
+const schema = z.object({ name: z.string().trim().min(1, copy.access.enterName) })
 
 interface GroupDialogProps {
   slug: string
@@ -88,13 +88,18 @@ function GroupForm({
 
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
-      <Field control={form.control} name="name" label="Name" help={copy.access.groupNameHelp}>
+      <Field
+        control={form.control}
+        name="name"
+        label={copy.access.columns.name}
+        help={copy.access.groupNameHelp}
+      >
         {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
       </Field>
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={pending}>
-            Cancel
+            {copy.access.cancel}
           </Button>
         </DialogClose>
         <Button type="submit" disabled={pending}>
