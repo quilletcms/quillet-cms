@@ -30,6 +30,13 @@ export const keyViewSchema = z
     lastUsedAt: nullableIsoDateTime,
     createdAt: isoDateTime,
     revokedAt: nullableIsoDateTime,
+    /**
+     * The access group a delivery key belongs to, by name, or `null` for none:
+     * such a key reads public content only.
+     */
+    group: z.string().nullable(),
+    /** When the key last moved between groups; `null` if it never has. */
+    groupChangedAt: nullableIsoDateTime,
   })
   .meta({ description: 'An API key, without its secret.' })
 

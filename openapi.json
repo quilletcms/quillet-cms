@@ -2318,6 +2318,572 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/access": {
+      "get": {
+        "description": "Viewers and above. Content no limit names is public: every delivery key of the environment reads it. A limit names the groups whose delivery keys read it, and a limit with no groups is read by none.",
+        "operationId": "access.get",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The groups by name, and the limits by kind and path.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Read a project’s access groups and limits",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/access/groups": {
+      "post": {
+        "description": "Owners only. A name is lowercase letters, digits and dashes, starting with a letter or a digit, at most 64 characters, and unique in the project; a project holds at most 50 groups. A delivery key joins a group when it is minted or moved.",
+        "operationId": "access.createGroup",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGroupView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another writer changed the same document first. Read again and retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Create an access group",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/access/groups/{group}": {
+      "patch": {
+        "description": "Owners only. Keys and limits follow the group to its new name: they hold it by id. The new name follows the same rules as a new group’s.",
+        "operationId": "access.renameGroup",
+        "parameters": [
+          {
+            "name": "group",
+            "required": true,
+            "in": "path",
+            "description": "An access group’s name, as `GET …/access` reports it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+              "example": "backend"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The group, under its new name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGroupView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another writer changed the same document first. Read again and retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Rename an access group",
+        "tags": [
+          "access"
+        ]
+      },
+      "delete": {
+        "description": "Owners only. Refused with `group_in_use` while a key that is not revoked belongs to the group or a limit names it: move those keys and limits first. A revoked key may keep naming a group that is gone; it authenticates nothing.",
+        "operationId": "access.deleteGroup",
+        "parameters": [
+          {
+            "name": "group",
+            "required": true,
+            "in": "path",
+            "description": "An access group’s name, as `GET …/access` reports it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+              "example": "backend"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The group is gone."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A key that is not revoked belongs to the group, or a limit names it (`group_in_use`); nothing was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInUse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete an access group",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/access/limits": {
+      "put": {
+        "description": "Owners only. A folder `path` ends in a slash, is not the root, and is not under `_schemas/` or `_lakes/`; a lake `path` is the lake’s name. Neither has to exist yet. `public` removes the limit and takes no `groups`. `limited` takes 0 to 20 of the project’s groups, each once; with none, no delivery key reads it — a limit never becomes public by losing its groups. A folder inside or above a limited folder cannot be limited. A project holds at most 200 limits. The delivery API serves a lake whole to a key that may read it.",
+        "operationId": "access.setLimit",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "folder",
+                      "lake"
+                    ]
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "limited"
+                    ]
+                  },
+                  "groups": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "path",
+                  "access"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The project’s access after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another writer changed the same document first. Read again and retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Make a folder or a data lake public, or limit it to groups",
+        "tags": [
+          "access"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/assets": {
       "post": {
         "description": "One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder — unless the upload named the other `visibility`, which is a 409 `visibility_mismatch` carrying that asset. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.",
@@ -8719,7 +9285,7 @@
         ]
       },
       "post": {
-        "description": "Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key works against the management API — across every environment, or bound to the one named in `env`.",
+        "description": "Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key works against the management API — across every environment, or bound to the one named in `env`. A `delivery` key may name an access `group`, whose limited content it then reads; with none it reads public content only.",
         "operationId": "keys.create",
         "parameters": [
           {
@@ -8770,6 +9336,9 @@
                     "type": "string"
                   },
                   "expiresAt": {
+                    "type": "string"
+                  },
+                  "group": {
                     "type": "string"
                   }
                 },
@@ -8856,6 +9425,124 @@
       }
     },
     "/api/v1/projects/{project}/keys/{keyId}": {
+      "patch": {
+        "description": "Owners only. `group` names one of the project’s access groups, or is `null` for none, which reads public content only. The `keyId` and the secret stay the same, so the site holding the key keeps working. A revoked key cannot change group, and only a `delivery` key belongs to one.",
+        "operationId": "keys.update",
+        "parameters": [
+          {
+            "name": "keyId",
+            "required": true,
+            "in": "path",
+            "description": "The API key’s public `keyId` — the half of the credential that is safe to store and to name in a URL, not the database `id`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^qk_",
+              "example": "qk_9f2cA1b3D4e5F6g7"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "group": {
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "group"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key, in its new group, without its secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move a delivery key to another access group",
+        "tags": [
+          "keys"
+        ]
+      },
       "delete": {
         "description": "Owners only, and idempotent: revoking an already-revoked key succeeds. The row stays, so the key remains in the list with a `revokedAt`.",
         "operationId": "keys.revoke",
@@ -11824,6 +12511,10 @@
       "description": "Minting, listing and revoking a project’s API keys."
     },
     {
+      "name": "access",
+      "description": "Access groups, and the folders and data lakes only the delivery keys in some of them read."
+    },
+    {
       "name": "documents",
       "description": "Reading and writing content, and its version history."
     },
@@ -11909,6 +12600,92 @@
         ],
         "additionalProperties": false,
         "description": "Which build of Quillet this is: the package version a release tags the image with, and the commit it was built from when the build recorded one."
+      },
+      "AccessGroupView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "An access group: the delivery keys in it read the content limited to it."
+      },
+      "AccessLimitView": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "folder",
+              "lake"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "updatedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "groups",
+          "updatedAt",
+          "updatedBy"
+        ],
+        "additionalProperties": false,
+        "description": "A folder or data lake only some delivery keys read. A limit with no groups is read by no key; it becomes public only when it is set public."
+      },
+      "AccessView": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessGroupView"
+            }
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessLimitView"
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "limits"
+        ],
+        "additionalProperties": false,
+        "description": "A project’s access groups and limits. Content no limit names is public: every delivery key of the environment reads it."
       },
       "ApiError": {
         "type": "object",
@@ -13514,6 +14291,26 @@
         "additionalProperties": false,
         "description": "A batch refused entry by entry, keyed by document key. Answered by the CLI push route, so one call tells a working copy about every folder it may not write. Its code is `batch_forbidden` rather than `forbidden`, because a guard turning the actor away outright shares the same status and is a different answer."
       },
+      "GroupInUse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "group_in_use"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "An access group a key that is not revoked belongs to, or a limit names, cannot be deleted: it would change what those keys read without anybody choosing it. Move the keys and the limits to another group first."
+      },
       "ImportCommitView": {
         "type": "object",
         "properties": {
@@ -13993,6 +14790,17 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "example": "2026-01-31T12:00:00.000Z"
+          },
+          "group": {
+            "nullable": true,
+            "type": "string"
+          },
+          "groupChangedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
           }
         },
         "required": [
@@ -14006,7 +14814,9 @@
           "expiresAt",
           "lastUsedAt",
           "createdAt",
-          "revokedAt"
+          "revokedAt",
+          "group",
+          "groupChangedAt"
         ],
         "additionalProperties": false,
         "description": "An API key, without its secret."
@@ -14343,6 +15153,17 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "example": "2026-01-31T12:00:00.000Z"
           },
+          "group": {
+            "nullable": true,
+            "type": "string"
+          },
+          "groupChangedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
           "secret": {
             "type": "string"
           }
@@ -14359,6 +15180,8 @@
           "lastUsedAt",
           "createdAt",
           "revokedAt",
+          "group",
+          "groupChangedAt",
           "secret"
         ],
         "additionalProperties": false,

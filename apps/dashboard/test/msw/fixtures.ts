@@ -589,6 +589,8 @@ export const fx = {
     lastUsedAt: null,
     createdAt: NOW,
     revokedAt: null,
+    group: null,
+    groupChangedAt: null,
   } satisfies KeyView,
 
   /**
@@ -608,6 +610,8 @@ export const fx = {
     lastUsedAt: null,
     createdAt: NOW,
     revokedAt: null,
+    group: null,
+    groupChangedAt: null,
     secret: 'qs_once',
   } satisfies MintedKeyView,
 

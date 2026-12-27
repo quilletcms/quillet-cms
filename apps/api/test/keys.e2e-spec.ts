@@ -591,6 +591,8 @@ describe('api key authorisation', () => {
         'env',
         'envDeleted',
         'expiresAt',
+        'group',
+        'groupChangedAt',
         'id',
         'keyId',
         'kind',
@@ -738,5 +740,182 @@ describe('api key authorisation', () => {
         .set('Authorization', asKey(key))
         .expect(401)
     })
+  })
+})
+
+describe('a delivery key’s access group', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+  const keyPath = (keyId: string) => `/api/v1/projects/grouped/keys/${keyId}`
+
+  let cookie: string[]
+  let editorCookie: string[]
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+    const owner = await registerAndLogin(ctx.app)
+    cookie = owner.cookie
+    await createProject(ctx.app, cookie, { slug: 'grouped', name: 'Grouped' })
+    const editor = await registerAndLogin(ctx.app)
+    editorCookie = editor.cookie
+    await http()
+      .post('/api/v1/projects/grouped/members')
+      .set('Cookie', cookie)
+      .send({ email: editor.user.email, role: 'editor' })
+      .expect(201)
+    for (const name of ['web', 'backend']) {
+      await http()
+        .post('/api/v1/projects/grouped/access/groups')
+        .set('Cookie', cookie)
+        .send({ name })
+        .expect(201)
+    }
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  const mint = (body: Record<string, unknown>) =>
+    http()
+      .post('/api/v1/projects/grouped/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'Site', kind: 'delivery', env: 'prod', scopes: ['content:read'], ...body })
+
+  /** Whether the delivery API takes this secret: 401 is the only refusal of a credential. */
+  const authenticates = async (keyId: string, secret: string) =>
+    (await http().get('/d/v1/grouped/prod/list').set('Authorization', basicAuth(keyId, secret)))
+      .status !== 401
+
+  it('mints a delivery key in a group', async () => {
+    const minted = await mint({ group: 'web' }).expect(201)
+    expect(minted.body).toMatchObject({
+      group: 'web',
+      groupChangedAt: null,
+      secret: expect.stringMatching(/^qs_/),
+    })
+    const listed = await http().get('/api/v1/projects/grouped/keys').set('Cookie', cookie)
+    expect(listed.body).toEqual([
+      expect.objectContaining({ keyId: minted.body.keyId, group: 'web' }),
+    ])
+  })
+
+  it('mints a key with no group when none is named', async () => {
+    const minted = await mint({}).expect(201)
+    expect(minted.body).toMatchObject({ group: null, groupChangedAt: null })
+  })
+
+  it('refuses a group on a cli key, and a group the project does not have', async () => {
+    const cli = await http()
+      .post('/api/v1/projects/grouped/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'CI', kind: 'cli', scopes: ['content:read'], group: 'web' })
+      .expect(422)
+    expect(cli.body.fields).toEqual({ group: 'Only a delivery key belongs to an access group.' })
+
+    const nope = await mint({ group: 'nope' }).expect(422)
+    expect(nope.body.fields).toEqual({ group: 'No such access group: nope.' })
+  })
+
+  it('moves a key between groups, keeping its id and its secret', async () => {
+    const minted = await mint({ group: 'web' }).expect(201)
+    const { keyId, secret } = minted.body as { keyId: string; secret: string }
+    expect(await authenticates(keyId, secret)).toBe(true)
+
+    const moved = await http()
+      .patch(keyPath(keyId))
+      .set('Cookie', cookie)
+      .send({ group: 'backend' })
+      .expect(200)
+    expect(moved.body).toMatchObject({
+      keyId,
+      group: 'backend',
+      groupChangedAt: expect.any(String),
+    })
+    expect(moved.body.secret).toBeUndefined()
+    expect(await authenticates(keyId, secret)).toBe(true)
+
+    const cleared = await http()
+      .patch(keyPath(keyId))
+      .set('Cookie', cookie)
+      .send({ group: null })
+      .expect(200)
+    expect(cleared.body).toMatchObject({ keyId, group: null, groupChangedAt: expect.any(String) })
+    expect(await authenticates(keyId, secret)).toBe(true)
+
+    const listed = await http().get('/api/v1/projects/grouped/keys').set('Cookie', cookie)
+    expect((listed.body as { keyId: string }[]).filter((key) => key.keyId === keyId)).toEqual([
+      expect.objectContaining({ keyId, group: null }),
+    ])
+
+    const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+    const row = await keys.findOne({ keyId }).exec()
+    expect(row?.groupChangedBy).toMatch(/^user:/)
+  })
+
+  it('lets only an owner move a key, and never a revoked one', async () => {
+    const minted = await mint({ group: 'web' }).expect(201)
+    const keyId = (minted.body as { keyId: string }).keyId
+    await http()
+      .patch(keyPath(keyId))
+      .set('Cookie', editorCookie)
+      .send({ group: 'backend' })
+      .expect(403)
+
+    await http().delete(keyPath(keyId)).set('Cookie', cookie).expect(204)
+    const revoked = await http()
+      .patch(keyPath(keyId))
+      .set('Cookie', cookie)
+      .send({ group: 'backend' })
+      .expect(422)
+    expect(revoked.body.fields).toEqual({ group: 'A revoked key cannot change group.' })
+  })
+
+  it('refuses a group on a cli key, an unknown group and an unknown key when moving', async () => {
+    const cli = await createKey(ctx.app, cookie, 'grouped', { name: 'CI' })
+    const onCli = await http()
+      .patch(keyPath(cli.keyId))
+      .set('Cookie', cookie)
+      .send({ group: 'web' })
+      .expect(422)
+    expect(onCli.body.fields).toEqual({ group: 'Only a delivery key belongs to an access group.' })
+
+    const minted = await mint({}).expect(201)
+    const nope = await http()
+      .patch(keyPath((minted.body as { keyId: string }).keyId))
+      .set('Cookie', cookie)
+      .send({ group: 'nope' })
+      .expect(422)
+    expect(nope.body.fields).toEqual({ group: 'No such access group: nope.' })
+
+    await http()
+      .patch(keyPath('qk_nothing'))
+      .set('Cookie', cookie)
+      .send({ group: 'web' })
+      .expect(404)
+    const missing = await http()
+      .patch(keyPath(cli.keyId))
+      .set('Cookie', cookie)
+      .send({})
+      .expect(422)
+    expect(Object.keys(missing.body.fields)).toEqual(['group'])
+  })
+
+  it('answers group: null for a key row written before access groups', async () => {
+    const minted = await mint({}).expect(201)
+    const keyId = (minted.body as { keyId: string }).keyId
+    const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+    await keys.collection.updateOne(
+      { keyId },
+      { $unset: { groupId: '', groupChangedAt: '', groupChangedBy: '' } },
+    )
+    const raw = await keys.collection.findOne({ keyId })
+    expect(raw).not.toHaveProperty('groupId')
+
+    const listed = await http().get('/api/v1/projects/grouped/keys').set('Cookie', cookie)
+    expect((listed.body as { keyId: string }[]).find((key) => key.keyId === keyId)).toMatchObject({
+      group: null,
+      groupChangedAt: null,
+    })
+    expect(await authenticates(keyId, (minted.body as { secret: string }).secret)).toBe(true)
   })
 })

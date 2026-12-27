@@ -96,6 +96,7 @@ describe('scoped tokens', () => {
       folderId,
       userId: viewerId,
       keyId: 'x',
+      group: 'x',
       importId: 'x',
       deliveryId: 'x',
       slug: 'x',

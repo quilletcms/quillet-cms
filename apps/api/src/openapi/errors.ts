@@ -63,6 +63,12 @@ export const ERROR_SCHEMAS = {
       'token is evidence of what can reach the project until somebody has decided it ' +
       'should not.',
   }),
+  GroupInUse: z.object({ error: z.literal('group_in_use'), message: z.string() }).meta({
+    description:
+      'An access group a key that is not revoked belongs to, or a limit names, cannot be ' +
+      'deleted: it would change what those keys read without anybody choosing it. Move the ' +
+      'keys and the limits to another group first.',
+  }),
   BaseMismatch: z
     .object({
       error: z.literal('base_mismatch'),
@@ -342,6 +348,13 @@ export const ERROR_RESPONSES = {
     status: 409,
     description: 'The credential has not been revoked. Revoke it first, then remove it.',
     schema: errorRef('NotRevoked'),
+  },
+  groupInUse: {
+    status: 409,
+    description:
+      'A key that is not revoked belongs to the group, or a limit names it (`group_in_use`); ' +
+      'nothing was deleted.',
+    schema: errorRef('GroupInUse'),
   },
   inUse: {
     status: 409,

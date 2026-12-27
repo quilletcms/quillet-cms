@@ -62,6 +62,25 @@ export class ApiKey {
   @Prop({ type: Date, default: null })
   revokedAt!: Date | null
 
+  /**
+   * The project access group a delivery key belongs to, or `null` for none —
+   * which reads public content only. By id, so renaming the group moves
+   * nothing here. Absent on a row written before access groups existed, which
+   * Mongoose reads as this default.
+   *
+   * Changing it changes nothing else about the key: the `keyId` and the
+   * secret stay, so a site keeps its credential when its reach is changed.
+   */
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
+  groupId!: Types.ObjectId | null
+
+  /** When `groupId` last changed after minting, and who changed it (`actorRef`). */
+  @Prop({ type: Date, default: null })
+  groupChangedAt!: Date | null
+
+  @Prop({ type: String, default: null })
+  groupChangedBy!: string | null
+
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date
 }

@@ -2,6 +2,11 @@ import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import type { ZodType } from 'zod'
 import { aboutViewSchema } from '../about/views.schema'
 import {
+  accessGroupViewSchema,
+  accessLimitViewSchema,
+  accessViewSchema,
+} from '../access/views.schema'
+import {
   assetPageSchema,
   assetReferencesViewSchema,
   assetReferenceUseSchema,
@@ -131,6 +136,9 @@ import { namedComponents } from './zod-to-openapi'
  */
 export const RESPONSE_VIEWS = {
   AboutView: aboutViewSchema,
+  AccessGroupView: accessGroupViewSchema,
+  AccessLimitView: accessLimitViewSchema,
+  AccessView: accessViewSchema,
   AssetPage: assetPageSchema,
   AssetReferenceUse: assetReferenceUseSchema,
   AssetReferencesView: assetReferencesViewSchema,

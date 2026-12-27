@@ -44,6 +44,25 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   told so under its own box. A translation that has not supplied a plural lists it once among its
   inherited fields, and one that holds its own is not listed whatever forms the default locale
   has. The preview draws a template as written and a plural by its `other` form.
+- **Access groups, and limits on folders and data lakes.** A project's owner creates access
+  groups (`POST /api/v1/projects/{project}/access/groups`): up to 50, each named in lowercase
+  letters, digits and dashes, at most 64 characters. `PUT …/access/limits` makes a folder or a
+  data lake `public` or `limited` to 0 to 20 groups. A folder is slash-terminated, not the root,
+  and not under `_schemas/` or `_lakes/`; a lake is its name; neither has to exist yet. A limit
+  set to no group is read by no delivery key, and becomes public only when it is set public. A
+  folder inside or above a limited folder cannot be limited, and a project holds at most 200
+  limits. `GET …/access` answers the groups and limits to anyone on the project, with who
+  changed each limit last. Renaming a group (`PATCH …/access/groups/{group}`) carries its keys
+  and limits with it, and deleting one (`DELETE …/access/groups/{group}`) is refused with
+  `409 group_in_use` while a key that is not revoked belongs to it or a limit names it. Groups and
+  limits belong to the project, not to an environment, and only an owner changes them. The
+  delivery API does not apply limits yet.
+- **A delivery key's access group.** Minting a delivery key takes an optional `group`, and
+  `PATCH /api/v1/projects/{project}/keys/{keyId}` moves a key to another group or to none
+  (`group: null`). The key keeps its `keyId` and its secret, so a site holding it keeps working;
+  a revoked key cannot change group, and only a delivery key belongs to one. `KeyView` and
+  `MintedKeyView` gain `group` (a name, or `null`) and `groupChangedAt`. A project and its keys
+  from an earlier release have no groups and no limits, and read as before: nothing to migrate.
 
 ## [1.6.3] - 2026-12-23
 

@@ -2,6 +2,7 @@ import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from 
 import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { AboutController } from './about/about.controller'
+import { AccessModule } from './access/access.module'
 import { ShutdownService } from './app/lifecycle'
 import { RoleGateMiddleware } from './app/role-gate.middleware'
 import { AssetsModule } from './assets/assets.module'
@@ -53,6 +54,8 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     McpModule,
     LocalesModule,
     ProjectsModule,
+    // Access groups and limits. After `ProjectsModule`, whose model and guard it uses.
+    AccessModule,
     DocumentsModule,
     AssetsModule,
     DeliveryModule,

@@ -2,12 +2,14 @@ import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { randomBytes } from 'node:crypto'
+import { GROUP_ONLY_FOR_DELIVERY, KEY_IS_REVOKED } from '../access/inputs'
 import { FieldValidationException } from '../common/errors/field-error'
 import { SecretHasher, newSecret } from '../common/secret-hasher'
 import { ApiKey, type ApiKeyDocument } from './schemas/api-key.schema'
 import { DELIVERY_SCOPES, type KeyKind, type Scope } from './scopes'
 
 const COULD_NOT_CREATE = 'Could not create the API key.'
+const COULD_NOT_MOVE = 'Could not change the key’s access group.'
 
 /**
  * The `qk_` prefix is for people and for secret scanners: a string in a log or
@@ -40,6 +42,8 @@ export type MintInput = {
   /** Resolved from the request's environment key; `null` when none was given. */
   envId: Types.ObjectId | null
   expiresAt: Date | null
+  /** The access group, resolved from its name; `null` for none. Delivery keys only. */
+  groupId: Types.ObjectId | null
 }
 
 @Injectable()
@@ -79,6 +83,9 @@ export class KeysService {
         )
       }
     }
+    if (input.kind !== 'delivery' && input.groupId) {
+      throw new FieldValidationException({ group: GROUP_ONLY_FOR_DELIVERY }, COULD_NOT_CREATE)
+    }
     // A CLI key may be bound to one environment — a CI job that deploys `main`
     // has no business writing to `staging` — or to none, which is every
     // environment in the project. Either is a real permission model; the
@@ -93,6 +100,7 @@ export class KeysService {
       kind: input.kind,
       scopes: input.scopes,
       expiresAt: input.expiresAt,
+      groupId: input.groupId,
       keyId,
       secretHash: await this.secrets.hash(secret),
     })
@@ -196,5 +204,41 @@ export class KeysService {
         .exec()
     }
     return true
+  }
+
+  /**
+   * Moves a delivery key into `groupId`, or out of every group with `null`.
+   * `null` as the answer means the project has no such key.
+   *
+   * Only the group and its stamp change: the `keyId` and the secret stay, so
+   * a site keeps authenticating with the credential it already holds. A
+   * revoked key is refused — it reads nothing, and its group is part of the
+   * record of what it could read — and the write is conditioned on it still
+   * not being revoked. A cli key is refused a group; moving one to `null`
+   * changes nothing it did not already have.
+   */
+  async setGroup(
+    projectId: string,
+    keyId: string,
+    groupId: Types.ObjectId | null,
+    actor: string,
+  ): Promise<ApiKeyDocument | null> {
+    const key = await this.keys.findOne({ projectId: new Types.ObjectId(projectId), keyId }).exec()
+    if (!key) return null
+    if (key.revokedAt) {
+      throw new FieldValidationException({ group: KEY_IS_REVOKED }, COULD_NOT_MOVE)
+    }
+    if (key.kind !== 'delivery' && groupId) {
+      throw new FieldValidationException({ group: GROUP_ONLY_FOR_DELIVERY }, COULD_NOT_MOVE)
+    }
+    const updated = await this.keys
+      .findOneAndUpdate(
+        { _id: key._id, revokedAt: null },
+        { $set: { groupId, groupChangedAt: new Date(), groupChangedBy: actor } },
+        { new: true },
+      )
+      .exec()
+    if (!updated) throw new FieldValidationException({ group: KEY_IS_REVOKED }, COULD_NOT_MOVE)
+    return updated
   }
 }
