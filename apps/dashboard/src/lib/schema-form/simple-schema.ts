@@ -45,8 +45,8 @@ export type {
  *
  * Closed means closed on *keywords*, not only on types: every keyword a node
  * carries has to be on that kind's list (`ALLOWED` below), and anything else —
- * `not`, `dependentSchemas`, `propertyNames`, a `pattern` no control here
- * honours, a keyword a future draft adds — refuses. An allow-list is the only
+ * `not`, `dependentSchemas`, `propertyNames`, a `pattern` on rich text, a
+ * keyword a future draft adds — refuses. An allow-list is the only
  * shape of this check that stays true as JSON Schema grows: a deny-list is
  * wrong the day somebody writes a keyword nobody thought to list, and wrong
  * silently, by drawing a form that cannot express the constraint.
@@ -128,9 +128,13 @@ const ANNOTATIONS = [
  *
  * `additionalProperties` is on the object list as a *name*; that it may only be
  * `false` is `refuseOpenProperties`'s business, which has the better sentence
- * for the other case. `pattern` is on no list: the form draws a plain box for a
- * string, and a box that accepts what the schema will refuse is the failure this
- * whole module exists to prevent.
+ * for the other case. `pattern` is on the `text` list only — a plain text field
+ * and a template, not rich text, code or a list's item — because the editor's
+ * validator words a value that fails it under that field's box
+ * (`Does not match the expected format.`), so the box never takes what the
+ * schema will refuse without saying so. Nothing else here holds the pattern:
+ * the form edits values, not the schema, and the builder refuses a schema
+ * that carries one, so no save writes it back without it.
  */
 const ALLOWED: Record<string, ReadonlySet<string>> = {
   object: new Set([...ANNOTATIONS, 'type', 'properties', 'required', 'additionalProperties']),
@@ -140,10 +144,11 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   link: new Set([...ANNOTATIONS, 'type']),
   // A plural's forms are its locale's: `properties` on one is a second,
   // locale-blind answer to the question the widget answers, and the API
-  // refuses it (`PLURAL_DEFINES_ITS_SHAPE`). A template has no entry: it is a
-  // string, and takes what a string takes, as rich text and code do.
+  // refuses it (`pluralDefinesItsShape`). A template has no entry: it is a
+  // string, and takes what a plain text field takes.
   plural: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
+  text: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength', 'pattern']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
   boolean: new Set([...ANNOTATIONS, 'type']),
   array: new Set([...ANNOTATIONS, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems']),
@@ -499,7 +504,7 @@ function readItems(items: unknown): PrimitiveSpec {
   if (!isObject(items)) throw new NotSimple(REASONS.unsupported)
   refuseComposition(items)
   if (items.type === 'object' || '$ref' in items) throw new NotSimple(REASONS.arrayOfObjects)
-  const leaf = readLeaf(items)
+  const leaf = readLeaf(items, true)
   // A list of rich text or of code is a shape §3.5 has no chip for: the
   // primitives are what fit in one row of a list.
   if (leaf.kind !== 'string' && leaf.kind !== 'number' && leaf.kind !== 'boolean') {
@@ -513,9 +518,10 @@ function readItems(items: unknown): PrimitiveSpec {
  *
  * `richtext`, `code` and `template` are returned as their own kinds rather than as a
  * `widget` on a string, which is what keeps a renderer from reading an `enum`
- * off an HTML body (see `field-spec.ts`).
+ * off an HTML body (see `field-spec.ts`). `item` is a list's item, which takes
+ * no `pattern`.
  */
-function readLeaf(schema: Record<string, unknown>): LeafBody {
+function readLeaf(schema: Record<string, unknown>, item = false): LeafBody {
   // A closed list is a select, and only a string field has one here. Dropping
   // it silently would draw a free box for a constraint the schema will refuse,
   // which is the one failure mode the whole rule exists to prevent.
@@ -530,7 +536,7 @@ function readLeaf(schema: Record<string, unknown>): LeafBody {
       throw new NotSimple(REASONS.unsupported)
     }
     if (widget === 'template') {
-      refuseUnknown(schema, 'string')
+      refuseUnknown(schema, 'text')
       refuseExtension(schema, PLACEHOLDER_EXTENSION)
       return {
         kind: 'template',
@@ -540,7 +546,10 @@ function readLeaf(schema: Record<string, unknown>): LeafBody {
         default: typeof schema.default === 'string' ? schema.default : undefined,
       }
     }
-    refuseUnknown(schema, 'string')
+    // A plain text field takes a `pattern`; rich text, code and a list's item
+    // do not, because nothing says a mismatch under them.
+    const plain = !item && widget !== 'richtext' && widget !== 'code'
+    refuseUnknown(schema, plain ? 'text' : 'string')
     refuseExtension(schema, PROPERTY_EXTENSION)
     if (widget === 'richtext') {
       return { kind: 'richtext', maxLength: numberOr(schema.maxLength) }

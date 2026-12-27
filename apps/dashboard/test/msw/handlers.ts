@@ -2656,23 +2656,30 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  // `KeysController.update` and `KeysService.setGroup`, branch for branch and
+  // in their order: the body, the group by name, the key, revoked, then kind —
+  // so a CLI key moved to no group is answered as it is.
   http.patch('/api/v1/projects/:project/keys/:keyId', async ({ params, request }) => {
     const denied = refuse(String(params.project), 'owner')
     if (denied) return denied
+    const body = (await request.json()) as { group?: unknown }
+    const group = body.group
+    if (group !== null && typeof group !== 'string') {
+      return invalid({ group: 'Enter a group name, or null for none.' }, COULD_NOT_MOVE_KEY)
+    }
+    if (group !== null && !state.access.groups.some((one) => one.name === group)) {
+      return invalid({ group: noSuchGroup(group) }, COULD_NOT_MOVE_KEY)
+    }
     const key = state.keys.find((row) => row.keyId === String(params.keyId))
     if (!key) return envelope(404, 'not_found', NO_SUCH_KEY)
-    const { group = null } = (await request.json()) as { group?: string | null }
-    if (key.kind !== 'delivery') {
+    if (key.revokedAt !== null) {
+      return invalid({ group: 'A revoked key cannot change group.' }, COULD_NOT_MOVE_KEY)
+    }
+    if (key.kind !== 'delivery' && group !== null) {
       return invalid(
         { group: 'Only a delivery key belongs to an access group.' },
         COULD_NOT_MOVE_KEY,
       )
-    }
-    if (key.revokedAt !== null) {
-      return invalid({ group: 'A revoked key cannot change group.' }, COULD_NOT_MOVE_KEY)
-    }
-    if (group !== null && !state.access.groups.some((one) => one.name === group)) {
-      return invalid({ group: noSuchGroup(group) }, COULD_NOT_MOVE_KEY)
     }
     // A patch that keeps the group changes nothing, its moment included.
     if (key.group !== group) {

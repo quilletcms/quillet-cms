@@ -143,4 +143,69 @@ describe('seedFor', () => {
       }),
     ).toEqual({ sections: [] })
   })
+
+  describe('the two widgets', () => {
+    const template = (placeholders?: string[]) => ({
+      type: 'string',
+      'x-quillet': { widget: 'template', ...(placeholders ? { placeholders } : {}) },
+    })
+    const plural = (placeholders?: string[]) => ({
+      type: 'object',
+      'x-quillet': { widget: 'plural', ...(placeholders ? { placeholders } : {}) },
+    })
+    const requiring = (properties: Record<string, unknown>) => ({
+      type: 'object',
+      properties,
+      required: Object.keys(properties),
+    })
+
+    it('seeds a required template with its placeholders, each written once and spaced', () => {
+      expect(
+        seedFor(requiring({ greeting: template(['name', 'user.city']) }), {}, 'en-US'),
+      ).toEqual({ greeting: '{{ name }} {{ user.city }}' })
+    })
+
+    it('keeps the empty seed for a template with no placeholders', () => {
+      expect(seedFor(requiring({ a: template([]), b: template() }), {}, 'en-US')).toEqual({
+        a: '',
+        b: '',
+      })
+    })
+
+    it('seeds a required plural with the default locale’s forms, each holding its placeholders', () => {
+      const schema = requiring({ items: plural(['count']) })
+      expect(seedFor(schema, {}, 'en-US')).toEqual({
+        items: { one: '{{ count }}', other: '{{ count }}' },
+      })
+      expect(seedFor(schema, {}, 'uk-UA')).toEqual({
+        items: {
+          one: '{{ count }}',
+          few: '{{ count }}',
+          many: '{{ count }}',
+          other: '{{ count }}',
+        },
+      })
+    })
+
+    it('leaves out a required plural with no placeholders, as a reference slot is', () => {
+      expect(seedFor(requiring({ a: plural([]), b: plural() }), {}, 'en-US')).toEqual({})
+    })
+
+    it('leaves out a required plural when it is not told the locale', () => {
+      expect(seedFor(requiring({ items: plural(['count']) }))).toEqual({})
+    })
+
+    it('seeds neither widget where it is optional', () => {
+      expect(
+        seedFor(
+          {
+            type: 'object',
+            properties: { greeting: template(['name']), items: plural(['count']) },
+          },
+          {},
+          'en-US',
+        ),
+      ).toEqual({})
+    })
+  })
 })

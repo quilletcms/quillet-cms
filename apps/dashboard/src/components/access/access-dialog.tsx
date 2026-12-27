@@ -193,8 +193,14 @@ function AccessForm({ slug, kind, path, access, onDone }: AccessFormProps) {
   const chosen = form.watch('access')
   const ticked = form.watch('groups')
 
+  // A new folder limit offers Limited alone: saving Public for a folder nested
+  // with an existing limit changes nothing and would close as a success, so a
+  // folder is made public from its own row's Change. The radio stays, one of
+  // one, so this dialog reads like the others.
   const options = [
-    { value: 'public', label: copy.access.publicLabel, help: copy.access.publicHelp },
+    ...(path === null
+      ? []
+      : [{ value: 'public', label: copy.access.publicLabel, help: copy.access.publicHelp }]),
     { value: 'limited', label: copy.access.limitedLabel, help: copy.access.limitedHelp },
   ] as const
 

@@ -65,8 +65,8 @@ export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
   const schemaSettled = name === null || schema !== undefined || failed.includes(name)
 
   const content = useMemo(
-    () => (schema === undefined ? {} : seedFor(schema, schemas)),
-    [schema, schemas],
+    () => (schema === undefined ? {} : seedFor(schema, schemas, locale)),
+    [schema, schemas, locale],
   )
 
   return {

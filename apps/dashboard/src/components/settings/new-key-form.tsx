@@ -1,11 +1,13 @@
 import { useId } from 'react'
 import { Controller } from 'react-hook-form'
 import { z } from 'zod'
+import { errorMessage } from '@/api/errors'
 import { useAccess } from '@/api/hooks/access'
 import { CLI_SCOPES, SCOPES, useCreateKey } from '@/api/hooks/keys'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
+import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
 import { FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -126,7 +128,9 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
   const create = useCreateKey(slug)
   // Owner-only screen, and an owner may read access: the groups a delivery key
   // can join. Until they arrive — or if they never do — the select offers no
-  // group, which is what a key is unless somebody chooses otherwise.
+  // group, which is what a key is unless somebody chooses otherwise. A read
+  // that failed says so above the select, as the access panel says a failed
+  // keys listing, and the form stays usable.
   const access = useAccess(slug)
   const groups = access.data?.groups.map((group) => group.name) ?? []
   const kindId = useId()
@@ -256,6 +260,19 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
           </NativeSelect>
         )}
       </Field>
+
+      {kind === 'delivery' && access.isError && !access.isFetching ? (
+        <Banner
+          tone="error"
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={() => void access.refetch()}>
+              {copy.tryAgain}
+            </Button>
+          }
+        >
+          {`${copy.access.groupsFailed} ${errorMessage(access.error)}`}
+        </Banner>
+      ) : null}
 
       {kind === 'delivery' ? (
         <Field

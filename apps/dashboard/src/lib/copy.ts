@@ -723,6 +723,8 @@ export const copy = {
     lakeAccessFailed: 'Access could not be read',
     /** The new-key form and the key-group dialog. */
     keyGroupLabel: 'Access group',
+    /** Over the new-key form's group select when access could not be read; the API's sentence follows. */
+    groupsFailed: 'Could not list the access groups.',
     noGroup: 'No group: public content only',
     keyGroupHelp: 'A key in a group reads public content and the content limited to its group.',
     /** The keys table, for a delivery key in no group. */

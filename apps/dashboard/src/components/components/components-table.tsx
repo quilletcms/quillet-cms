@@ -435,7 +435,7 @@ function RowActions({
           // the API refuses one here — "A singleton is bound to its component."
           body: {
             type: 'json',
-            content: seedFor(schemas[item.name], schemas),
+            content: seedFor(schemas[item.name], schemas, project.defaultLocale),
             message: 'Created',
           },
         })

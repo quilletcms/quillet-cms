@@ -1,4 +1,5 @@
 import { isObject } from './json-schema-problems'
+import { pluralCategories } from './plural-categories'
 
 /**
  * The smallest body a schema accepts: every required property, holding the
@@ -19,21 +20,40 @@ import { isObject } from './json-schema-problems'
  * give a value to — no type, a `$ref` outside the closure — is left out too,
  * and the API's refusal names it in the dialog.
  *
+ * The two widgets the API holds to their placeholders are seeded with them,
+ * because their emptiest values are refused: a required template holds each of
+ * its placeholders written `{{ name }}`, separated by a space, and a required
+ * plural holds `locale`'s forms, each holding that same text. A plural that
+ * declares no placeholders has no text an honest seed could give it, and is
+ * left out as a reference slot is — and so is any plural when `locale` is not
+ * given, since its forms are the locale's.
+ *
  * `refs` is the closure the bound schema was fetched with (`useDocumentSchema`),
  * so a required property that is itself a named schema gets that schema's own
  * required properties, recursively and without following a cycle twice.
+ * `locale` is the one the document is created in: the project's default.
  */
-export function seedFor(schema: unknown, refs: Record<string, unknown> = {}): object {
-  const seeded = seed(schema, refs, new Set())
+export function seedFor(
+  schema: unknown,
+  refs: Record<string, unknown> = {},
+  locale?: string,
+): object {
+  const seeded = seed(schema, refs, locale, new Set())
   return isObject(seeded) ? seeded : {}
 }
 
 /** The value for one schema, or `undefined` for one nothing honest fits. */
-function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>): unknown {
+function seed(
+  schema: unknown,
+  refs: Record<string, unknown>,
+  locale: string | undefined,
+  seen: Set<unknown>,
+): unknown {
   if (!isObject(schema)) return undefined
   if (seen.has(schema)) return undefined
 
-  if (isObject(schema['x-quillet']) && schema['x-quillet'].ref !== undefined) return undefined
+  const x = isObject(schema['x-quillet']) ? schema['x-quillet'] : {}
+  if (x.ref !== undefined) return undefined
 
   const ref = schema.$ref
   if (typeof ref === 'string') {
@@ -41,7 +61,7 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
     if (target === undefined) return undefined
     seen.add(schema)
     try {
-      return seed(target, refs, seen)
+      return seed(target, refs, locale, seen)
     } finally {
       seen.delete(schema)
     }
@@ -53,6 +73,13 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
   if ('default' in schema) return structuredClone(schema.default)
   if ('const' in schema) return schema.const
   if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0]
+
+  if (x.widget === 'template' || x.widget === 'plural') {
+    const text = placeholdersText(x.placeholders)
+    if (x.widget === 'template') return text
+    if (text === '' || locale === undefined) return undefined
+    return Object.fromEntries(pluralCategories(locale).map((form) => [form, text]))
+  }
 
   switch (typeOf(schema)) {
     case 'string':
@@ -73,7 +100,7 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
         const body: Record<string, unknown> = {}
         for (const name of Array.isArray(schema.required) ? schema.required : []) {
           if (typeof name !== 'string') continue
-          const value = seed(properties[name], refs, seen)
+          const value = seed(properties[name], refs, locale, seen)
           if (value !== undefined) body[name] = value
         }
         // Every optional property that declares a default, too (§3.6). A
@@ -92,6 +119,15 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
     default:
       return undefined
   }
+}
+
+/** `["name", "count"]` → `{{ name }} {{ count }}`; `''` for none. */
+function placeholdersText(placeholders: unknown): string {
+  if (!Array.isArray(placeholders)) return ''
+  return placeholders
+    .filter((name): name is string => typeof name === 'string')
+    .map((name) => `{{ ${name} }}`)
+    .join(' ')
 }
 
 /**

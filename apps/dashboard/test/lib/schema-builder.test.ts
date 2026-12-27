@@ -644,6 +644,33 @@ describe('reading a schema back', () => {
     expect(parsed.reason).toContain('`deprecated` on `address.city`')
   })
 
+  it('refuses a text field with a pattern, which it has no control for, rather than drop it', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', minLength: 1, pattern: '^[a-z-]+$' },
+        greeting: {
+          type: 'string',
+          pattern: '^Hi',
+          'x-quillet': { widget: 'template', placeholders: ['name'] },
+        },
+      },
+    }
+    // The form edits it, so the refusal is the builder's own.
+    expect(analyseSchema(schema)).toMatchObject({ simple: true })
+    expect(parseSchema(schema)).toEqual({
+      buildable: false,
+      reason:
+        'This component uses `pattern` on `slug`, which the builder has no control for. Edit it as JSON.',
+    })
+    const template = { type: 'object', properties: { greeting: schema.properties.greeting } }
+    expect(parseSchema(template)).toEqual({
+      buildable: false,
+      reason:
+        'This component uses `pattern` on `greeting`, which the builder has no control for. Edit it as JSON.',
+    })
+  })
+
   it('hands a form-uneditable schema the §3.7 sentence, because the shape is the reason', () => {
     const schema = { type: 'object', properties: { a: { pattern: '^x' } } }
     const analysis = analyseSchema(schema)

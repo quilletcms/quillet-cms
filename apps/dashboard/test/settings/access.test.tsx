@@ -112,6 +112,26 @@ describe('/settings/access', () => {
     )
   })
 
+  it('offers only Limited to groups when limiting a new folder, and both when changing one', async () => {
+    await renderAccess({
+      role: 'owner',
+      groups: ['web'],
+      limits: [{ kind: 'folder', path: 'email/', groups: ['web'] }],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Limit a folder' }))
+    const fresh = screen.getByRole('dialog', { name: 'Limit a folder' })
+    expect(await within(fresh).findByRole('radio', { name: 'Limited to groups' })).toBeChecked()
+    expect(within(fresh).queryByRole('radio', { name: 'Public' })).toBeNull()
+    expect(within(fresh).getAllByRole('radio')).toHaveLength(1)
+    await userEvent.click(within(fresh).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change email/' }))
+    const change = screen.getByRole('dialog')
+    expect(await within(change).findByRole('radio', { name: 'Limited to groups' })).toBeChecked()
+    expect(within(change).getByRole('radio', { name: 'Public' })).not.toBeChecked()
+  })
+
   it('refuses a folder that is already limited, and sends nothing', async () => {
     const { bodies } = await renderAccess({
       role: 'owner',

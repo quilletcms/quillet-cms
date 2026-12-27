@@ -287,6 +287,45 @@ describe('the kinds a form can edit', () => {
     ).toMatchObject({ simple: true, fields: [{ kind: 'string' }, { kind: 'template' }] })
   })
 
+  it('takes a text field with a pattern, and leaves the pattern to the validator', () => {
+    expect(fieldOf({ type: 'string', minLength: 1, pattern: '^[a-z-]+$' }, true)).toEqual({
+      kind: 'string',
+      name: 'it',
+      label: 'it',
+      required: true,
+      translatable: true,
+      minLength: 1,
+    })
+  })
+
+  it('takes a template with a pattern', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        minLength: 1,
+        pattern: '^Hi',
+        'x-quillet': { widget: 'template', placeholders: ['name'] },
+      }),
+    ).toMatchObject({ kind: 'template', placeholders: ['name'], minLength: 1 })
+  })
+
+  it('keeps a component holding a text field with a pattern editable as a form', () => {
+    expect(
+      analyseSchema({
+        type: 'object',
+        properties: {
+          slug: { type: 'string', minLength: 1, pattern: '^[a-z-]+$' },
+          greeting: {
+            type: 'string',
+            pattern: '^Hi',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+      }),
+    ).toMatchObject({ simple: true, fields: [{ kind: 'string' }, { kind: 'template' }] })
+  })
+
   it('takes a plural with the placeholders each form holds', () => {
     expect(
       fieldOf({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }, true),
@@ -574,7 +613,15 @@ describe('the keywords that close the rule', () => {
     ['not', { type: 'string', not: { const: 'a' } }],
     ['unevaluatedProperties', { type: 'object', properties: {}, unevaluatedProperties: false }],
     ['propertyNames', { type: 'object', properties: {}, propertyNames: {} }],
-    ['pattern', { type: 'string', pattern: '^a' }],
+    [
+      'pattern on rich text',
+      { type: 'string', pattern: '^a', 'x-quillet': { widget: 'richtext' } },
+    ],
+    [
+      'pattern on code',
+      { type: 'string', pattern: '^a', 'x-quillet': { widget: 'code', language: 'json' } },
+    ],
+    ['pattern on a list item', { type: 'array', items: { type: 'string', pattern: '^a' } }],
     ['minimum on a string', { type: 'string', minimum: 1 }],
     ['minLength on a number', { type: 'number', minLength: 1 }],
     ['contains on an array', { type: 'array', items: { type: 'string' }, contains: {} }],

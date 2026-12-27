@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { fx, NOW, type KeyView } from '../msw/fixtures'
 import { server } from '../msw/server'
@@ -468,6 +469,55 @@ describe('a key’s access group', () => {
     await screen.findByDisplayValue('qs_once')
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect(bodies[0]).not.toHaveProperty('group')
+  })
+
+  /** The project's access read fails once, with the API's own sentence. */
+  function failAccessOnce() {
+    server.use(
+      http.get(
+        '/api/v1/projects/:project/access',
+        () =>
+          HttpResponse.json(
+            { error: 'internal', message: 'Access could not be read.' },
+            { status: 500 },
+          ),
+        { once: true },
+      ),
+    )
+  }
+
+  it('says the groups could not be read, and still mints a key in no group', async () => {
+    failAccessOnce()
+    const bodies = recordKeyBodies('POST')
+    await renderKeys([key({ name: 'CI' })], { groups: ['web'] })
+    const dialog = await startDeliveryKey('Website')
+
+    const failure = await within(dialog).findByRole('alert')
+    expect(failure).toHaveTextContent(copy.access.groupsFailed)
+    expect(failure).toHaveTextContent('Access could not be read.')
+    const select = within(dialog).getByLabelText(copy.access.keyGroupLabel)
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([copy.access.noGroup])
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).not.toHaveProperty('group')
+  })
+
+  it('reads the groups again when Try again is pressed', async () => {
+    failAccessOnce()
+    await renderKeys([key({ name: 'CI' })], { groups: ['web'] })
+    const dialog = await startDeliveryKey('Website')
+
+    await within(dialog).findByRole('alert')
+    await userEvent.click(within(dialog).getByRole('button', { name: copy.tryAgain }))
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull())
+    const select = within(dialog).getByLabelText(copy.access.keyGroupLabel)
+    expect(within(select).getByRole('option', { name: 'web' })).toBeInTheDocument()
   })
 
   it('does not offer a group for a CLI key', async () => {

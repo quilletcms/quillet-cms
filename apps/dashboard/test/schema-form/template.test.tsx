@@ -143,6 +143,41 @@ describe('a template field in the editor', () => {
     state.documents.set(id, fx.documentView({ ...row, content, contentHash: hash(content) }))
   }
 
+  it('edits a text field and a template with a pattern in the form, and says a mismatch under each', async () => {
+    const schema = documentId('_schemas/page', 'en-US')
+    state.documents.set(schema, {
+      ...state.documents.get(schema)!,
+      content: {
+        type: 'object',
+        title: 'Page',
+        properties: {
+          title: { type: 'string', minLength: 1, pattern: '^[A-Z]' },
+          greeting: {
+            type: 'string',
+            pattern: '^Hi',
+            'x-quillet': { widget: 'template', placeholders: ['name'] },
+          },
+        },
+        additionalProperties: false,
+        'x-quillet': { order: ['title', 'greeting'] },
+      },
+    })
+    const content = { title: 'spring sale', greeting: 'Welcome back, {{ name }}' }
+    const id = documentId('landing/spring', 'en-US')
+    const row = state.documents.get(id)!
+    state.documents.set(id, fx.documentView({ ...row, content, contentHash: hash(content) }))
+
+    await renderRoute(SPRING)
+    const title = await screen.findByRole('textbox', { name: 'title' })
+    const greeting = screen.getByRole('textbox', { name: 'greeting' })
+    expect(title).toHaveAccessibleDescription('Does not match the expected format.')
+    expect(greeting).toHaveAccessibleDescription('Does not match the expected format.')
+
+    await user.clear(title)
+    await user.type(title, 'Spring sale')
+    expect(title).not.toHaveAccessibleDescription('Does not match the expected format.')
+  })
+
   it('says a length bound under the box, as a text field does', async () => {
     pageHasGreeting({ title: 'Spring sale', greeting: 'Welcome back, {{ name }}' })
     await renderRoute(SPRING)

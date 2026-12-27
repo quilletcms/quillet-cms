@@ -539,7 +539,9 @@ describe('a data lake’s access', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: copy.access.menuItem }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent(copy.access.lakeNote)
-    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Limited to groups' }))
+    // Both choices, opened on what the lake holds: public.
+    expect(await within(dialog).findByRole('radio', { name: 'Public' })).toBeChecked()
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Limited to groups' }))
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'web' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 

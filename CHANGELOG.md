@@ -104,6 +104,12 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   menu offers an owner **Access**, and a limited lake says which groups read it beside its
   title.
 
+### Changed
+
+- **A text field with a `pattern` is now edited in the form**, a template included, where the
+  whole component used to open as JSON only; a value that does not match is told so under its
+  box.
+
 ## [1.6.3] - 2026-12-23
 
 A Mongo address that names every member of a replica set with its port is accepted; it was
