@@ -77,7 +77,10 @@ const CACHE_HEADERS = {
       'a folder is limited to the key’s group. An answer to a key outside every limit it ' +
       'touches carries the header a project with no limits sends. A change to an access ' +
       'limit or to a key’s group applies here on the next request, except to a copy a ' +
-      'browser or client cache already holds.',
+      'cache already holds: a browser or client cache may keep one for up to 60 seconds, ' +
+      'and a shared cache that stored an answer while the content was still public may go ' +
+      'on serving it to the same key for up to 300 seconds, and 60 more while it ' +
+      'revalidates, after the folder or lake is limited.',
     schema: { type: 'string' },
   },
   Vary: {
@@ -85,7 +88,9 @@ const CACHE_HEADERS = {
       '`Authorization`, always: two projects’ keys address the same URL shape, and a ' +
       'shared cache that ignored the credential would hand one project’s content to ' +
       'another’s reader. An answer that holds content an access limit protects does not ' +
-      'rely on it: it is never kept by a shared cache.',
+      'rely on it: it is not kept by a shared cache, with two exceptions that are kept by ' +
+      'one and do rely on it: a public document that inlines a record from a limited ' +
+      'folder, and a public lake that holds copies from one.',
     schema: { type: 'string' },
   },
 }

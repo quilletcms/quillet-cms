@@ -12,13 +12,20 @@ import { seedFor } from './schema-seed'
  * A body that has not arrived yields the marker alone rather than nothing: the
  * component is what the person chose, and the fields are what the seed would
  * have added.
+ *
+ * `locale` is the edited document's: a required plural in the block is seeded
+ * with that locale's forms, which is what the API measures it against.
  */
 export function blockFor(
   name: string,
   body: unknown,
   schemas: Record<string, unknown>,
+  locale?: string,
 ): Record<string, unknown> {
-  return { [COMPONENT_KEY]: name, ...(body === undefined ? {} : seedFor(body, schemas)) }
+  return {
+    [COMPONENT_KEY]: name,
+    ...(body === undefined ? {} : seedFor(body, schemas, locale)),
+  }
 }
 
 /**
@@ -34,8 +41,9 @@ export function blockText(
   body: unknown,
   schemas: Record<string, unknown>,
   column: number,
+  locale?: string,
 ): string {
-  const json = JSON.stringify(blockFor(name, body, schemas), null, 2)
+  const json = JSON.stringify(blockFor(name, body, schemas, locale), null, 2)
   if (column === 0) return json
   const pad = ' '.repeat(column)
   return json.split('\n').join(`\n${pad}`)

@@ -620,6 +620,7 @@ function NewDocumentForm({
     slug: project.slug,
     env,
     locale: project.defaultLocale,
+    documentLocale: useWatch({ control: form.control, name: 'locale' }),
     key: useWatch({ control: form.control, name: 'key' }),
     enabled: useWatch({ control: form.control, name: 'type' }) === 'json',
   })

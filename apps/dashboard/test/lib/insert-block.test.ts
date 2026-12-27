@@ -36,6 +36,25 @@ describe('blockFor', () => {
     expect(block).toEqual({ _component: 'card', heading: '', cta: { label: '' } })
   })
 
+  it('seeds a required plural with the forms of the locale it is inserted in', () => {
+    const COUNTER = {
+      type: 'object',
+      properties: {
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+      required: ['items'],
+    }
+    expect(blockFor('counter', COUNTER, { counter: COUNTER }, 'uk-UA')).toEqual({
+      _component: 'counter',
+      items: {
+        one: '{{ count }}',
+        few: '{{ count }}',
+        many: '{{ count }}',
+        other: '{{ count }}',
+      },
+    })
+  })
+
   it('is the marker alone for a component whose body has not arrived', () => {
     expect(blockFor('button', undefined, {})).toEqual({ _component: 'button' })
   })
@@ -45,6 +64,21 @@ describe('blockText', () => {
   it('indents every line after the first to the cursor column', () => {
     const text = blockText('button', BUTTON, { button: BUTTON }, 4)
     expect(text).toBe('{\n      "_component": "button",\n      "label": ""\n    }')
+  })
+
+  it('seeds the block for the locale it is given', () => {
+    const COUNTER = {
+      type: 'object',
+      properties: {
+        items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+      },
+      required: ['items'],
+    }
+    const text = blockText('counter', COUNTER, { counter: COUNTER }, 0, 'en-US')
+    expect(JSON.parse(text)).toEqual({
+      _component: 'counter',
+      items: { one: '{{ count }}', other: '{{ count }}' },
+    })
   })
 
   it('writes flat JSON at column zero', () => {

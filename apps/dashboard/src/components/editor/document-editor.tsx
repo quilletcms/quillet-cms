@@ -300,7 +300,9 @@ export function DocumentEditor({
               onInsertBlock={(name, schemas) => {
                 const api = editor.current
                 if (!api) return
-                api.insertText(blockText(name, schemas[name], schemas, api.columnAtCursor()))
+                api.insertText(
+                  blockText(name, schemas[name], schemas, api.columnAtCursor(), doc.locale),
+                )
               }}
             />
           </>

@@ -31,7 +31,9 @@ import { pluralCategories } from './plural-categories'
  * `refs` is the closure the bound schema was fetched with (`useDocumentSchema`),
  * so a required property that is itself a named schema gets that schema's own
  * required properties, recursively and without following a cycle twice.
- * `locale` is the one the document is created in: the project's default.
+ * `locale` is the one the body is written in, which the API measures a plural
+ * against: the locale chosen in the New document dialog, the edited document's
+ * own for a block inserted into it, the project's default for a new instance.
  */
 export function seedFor(
   schema: unknown,
