@@ -7,6 +7,21 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+Two new schema widgets and access groups. A `template` field holds text a client fills in, with
+exactly the `{{ name }}` placeholders it declares, and a `plural` field holds one such text for
+each plural form of the row's locale; the component builder and the editor offer both. Access
+groups limit a folder or a data lake to chosen delivery keys: the delivery API answers every
+other key as it answers for content that does not exist, and an owner manages groups and limits
+under **Settings → Access**. Before upgrading, read Added and Changed: a field takes at most 20
+placeholder names of at most 64 characters each, `plural` is reserved as a schema name (an
+environment that already has a component of that name keeps it, and the built-in type is then
+generated as `Plural2`), and a text field with a `pattern` is now edited in the form. A release
+before 1.7.0 ignores limits, so rolling back, or an old replica during a rolling update, serves
+limited content to every delivery key. Nothing in the database changes; run the `migrate` step
+when upgrading, as for every release.
+
 ### Added
 
 - **A `template` field.** `x-quillet.widget: "template"` on a string field marks text a client

@@ -38,7 +38,7 @@ Then the values — this is the whole minimal file:
 # values.yaml
 image:
   repository: registry.digitalocean.com/acme/quillet
-  tag: '1.6.3'
+  tag: '1.7.0'
 ingress:
   enabled: true
   host: cms.example.com
@@ -69,7 +69,7 @@ so a host that disagrees with `config.baseUrl` shows up as a refused callback.
 ## Upgrade
 
 ```bash
-helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.6.3 --wait
+helm upgrade quillet ./charts/quillet -f values.yaml --set image.tag=1.7.0 --wait
 ```
 
 Upgrade with `-f values.yaml`, as above, or with `--reset-then-reuse-values`,
@@ -317,7 +317,7 @@ faces the internet with the delivery and management APIs only, and scales:
 
 ```yaml
 # public.yaml — helm install quillet-public ./charts/quillet -f public.yaml
-image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.6.3' }
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.7.0' }
 replicaCount: 6
 assets:
   backend: s3
@@ -336,7 +336,7 @@ internal ingress, and is where people sign in and approve assistants:
 
 ```yaml
 # internal.yaml — helm install quillet-internal ./charts/quillet -f internal.yaml
-image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.6.3' }
+image: { repository: registry.digitalocean.com/acme/quillet, tag: '1.7.0' }
 assets:
   backend: s3
   s3: { endpoint: https://fra1.digitaloceanspaces.com, bucket: acme-quillet }
