@@ -332,6 +332,8 @@ describe('the delivery search route under access limits', () => {
   })
 
   const keysOf = (body: { hits: { key: string }[] }) => body.hits.map((hit) => hit.key).sort()
+  /** What every live answer carries when no limit the asking key may read shapes it. */
+  const SHARED = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 
   it('leaves a limited folder out of the hits and the total, for a key outside it', async () => {
     // The key inside asks first, so a shared cache entry would be there to serve.
@@ -372,6 +374,17 @@ describe('the delivery search route under access limits', () => {
       expect(denied.body).toMatchObject({ hits: [], total: 0 })
       expect(denied.body).toEqual(empty.body)
       expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+      // The header a project with no limits sends, so it confirms no guess.
+      expect(denied.headers['cache-control']).toBe(empty.headers['cache-control'])
+      expect(denied.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('answers a key outside every limit a search with no prefix as a shared cache may keep it', async () => {
+    for (const reader of ['W', 'N'] as const) {
+      const res = await fx.d[reader].search({ q: 'unicorn' }).expect(200)
+      expect(keysOf(res.body)).toEqual(['site/home'])
+      expect(res.headers['cache-control']).toBe(SHARED)
     }
   })
 

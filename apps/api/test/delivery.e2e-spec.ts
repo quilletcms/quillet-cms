@@ -1304,8 +1304,43 @@ describe('the delivery api under access limits', () => {
       expect(denied.body).toMatchObject({ folder: null, folders: [], items: [] })
       expect({ ...denied.body, prefix: '-' }).toEqual({ ...empty.body, prefix: '-' })
       expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+      // The header a project with no limits sends, so it confirms no guess.
+      expect(denied.headers['cache-control']).toBe(empty.headers['cache-control'])
+      expect(denied.headers['cache-control']).toBe(SHARED)
     }
   })
+
+  it('answers a key outside every limit a listing with no prefix as a shared cache may keep it', async () => {
+    for (const reader of ['W', 'N'] as const) {
+      const res = await fx.d[reader].list(everything).expect(200)
+      expect(keysOf(res.body)).toEqual(['site/card', 'site/home'])
+      expect(res.headers['cache-control']).toBe(SHARED)
+    }
+  })
+
+  it('marks private only the listings that reach a folder the asking key may read', async () => {
+    // A project of its own: `site/` limited to `web` beside `email/` limited to `mail`.
+    const two = await seedAccessProject(harness.app, owner)
+    await two.setLimit('folder', 'site/', 'limited', ['web'])
+    const answers = [
+      [two.d.W.list(everything), LIMITED, ['site/card', 'site/home']],
+      [two.d.W.list({ prefix: 'site/' }), LIMITED, ['site/card', 'site/home']],
+      [two.d.W.list({ prefix: 'email/' }), SHARED, []],
+      [two.d.W.list({ prefix: 'nothing/' }), SHARED, []],
+    ] as const
+    for (const [answer, cacheControl, keys] of answers) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, cacheControl])
+      expect(keysOf(res.body)).toEqual(keys)
+    }
+    const search = async (prefix?: string) =>
+      two.d.W.search({ q: 'unicorn', ...(prefix ? { prefix } : {}) }).expect(200)
+    expect((await search()).headers['cache-control']).toBe(LIMITED)
+    expect((await search('site/')).headers['cache-control']).toBe(LIMITED)
+    const denied = await search('email/')
+    expect(denied.body).toMatchObject({ hits: [], total: 0 })
+    expect(denied.headers['cache-control']).toBe(SHARED)
+  }, 60_000)
 
   it('answers a key outside a limit its own listing for the ETag of the listing inside', async () => {
     const inside = await fx.d.M.list(everything).expect(200)

@@ -13,12 +13,14 @@ import { ifNoneMatches } from '../common/http/if-none-match'
  * edge, because the edge is the copy an invalidation can reach and a
  * browser's is not; and `stale-while-revalidate` so a reader whose copy has
  * just expired gets the old page instantly while the fetch happens behind
- * them. An answer an access limit shapes is not this one: see `LIMITED`.
+ * them. An answer that holds content an access limit protects is not this one:
+ * see `LIMITED`.
  */
 const LIVE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 
 /**
- * An answer about what is live now that an access limit shapes.
+ * An answer about what is live now that holds content an access limit protects:
+ * one the asking key may read because its group is named by that limit.
  *
  * `private`, so no shared cache keeps it: which keys may read it is decided on
  * every request, and a limit must not depend on a cache in front honouring
@@ -38,7 +40,8 @@ const PINNED = 'no-store'
 
 /**
  * Which of the four answers is being written. `live` and `limited` are both
- * about what is live now; `limited` is the one an access limit shapes.
+ * about what is live now; `limited` is the one that holds content an access
+ * limit protects.
  *
  * A preview read is never cached and never revalidated: `no-store` as a pinned
  * read answers, and — unlike a pinned read — **no `ETag`**. What was live at an

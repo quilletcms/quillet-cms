@@ -69,21 +69,23 @@ const CACHE_HEADERS = {
       '`public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser ' +
       'and longer at the edge, because the edge is the copy a publish can invalidate. ' +
       '`no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries ' +
-      'no `ETag`. An answer shaped by an access limit is `private, max-age=60` instead, and ' +
-      'is not kept by a shared cache; a browser or client cache may keep it for up to 60 ' +
-      'seconds. That is a document in a limited folder, a limited lake, and a listing or a ' +
-      'search whose `prefix` lies in a limited folder or above one — with no `prefix`, ' +
-      'whenever the project limits a folder. A change to an access limit or to a key’s ' +
-      'group applies here on the next request, except to a copy a browser or client cache ' +
-      'already holds.',
+      'no `ETag`. An answer that holds content an access limit protects is ' +
+      '`private, max-age=60` instead, and is not kept by a shared cache; a browser or client ' +
+      'cache may keep it for up to 60 seconds. That is, for a key in a group a limit names: ' +
+      'a document in a folder limited to that group, a lake limited to it, and a listing or a ' +
+      'search whose `prefix` lies in such a folder or above one — with no `prefix`, whenever ' +
+      'a folder is limited to the key’s group. An answer to a key outside every limit it ' +
+      'touches carries the header a project with no limits sends. A change to an access ' +
+      'limit or to a key’s group applies here on the next request, except to a copy a ' +
+      'browser or client cache already holds.',
     schema: { type: 'string' },
   },
   Vary: {
     description:
       '`Authorization`, always: two projects’ keys address the same URL shape, and a ' +
       'shared cache that ignored the credential would hand one project’s content to ' +
-      'another’s reader. An answer shaped by an access limit does not rely on it: it is ' +
-      'never kept by a shared cache.',
+      'another’s reader. An answer that holds content an access limit protects does not ' +
+      'rely on it: it is never kept by a shared cache.',
     schema: { type: 'string' },
   },
 }
@@ -228,7 +230,7 @@ export class DeliveryController {
     // After the token, so a limited document and a missing one answer alike
     // with or without one; before the cache and before `If-None-Match`, so no
     // answer a key inside the limit was given ever reaches a key outside it.
-    const { limits, denied } = accessOf(req)
+    const { limits, groupId, denied } = accessOf(req)
     if (underAny(key, denied)) throw new NotFoundException(NOT_FOUND)
 
     const produce = async (): Promise<ResolvedDocument | null> => {
@@ -278,7 +280,13 @@ export class DeliveryController {
       req,
       res,
       document._meta.contentHash,
-      preview ? 'preview' : at ? 'pinned' : limitShapesDocument(limits, key) ? 'limited' : 'live',
+      preview
+        ? 'preview'
+        : at
+          ? 'pinned'
+          : limitShapesDocument(limits, key, groupId)
+            ? 'limited'
+            : 'live',
     )
     return notModified ? undefined : document
   }
@@ -378,7 +386,7 @@ export class DeliveryController {
       req,
       res,
       lake._meta.contentHash,
-      limitShapesLake(limits, name) ? 'limited' : 'live',
+      limitShapesLake(limits, name, groupId) ? 'limited' : 'live',
     )
     return notModified ? undefined : lake
   }
@@ -479,7 +487,7 @@ export class DeliveryController {
         ? 'preview'
         : parsed.at
           ? 'pinned'
-          : limitShapesListing(access.limits, parsed.prefix)
+          : limitShapesListing(access.limits, parsed.prefix, access.groupId)
             ? 'limited'
             : 'live',
     )
@@ -584,7 +592,7 @@ export class DeliveryController {
       req,
       res,
       contentHash(result),
-      limitShapesListing(access.limits, parsed.prefix) ? 'limited' : 'live',
+      limitShapesListing(access.limits, parsed.prefix, access.groupId) ? 'limited' : 'live',
     )
     return notModified ? undefined : result
   }

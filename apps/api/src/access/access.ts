@@ -88,31 +88,62 @@ export function lakeReadable(
   return !limit || opens(limit, groupId)
 }
 
+/*
+ * Whether an answer is shaped by a limit: it can hold content a limit protects,
+ * so a shared cache may not keep it. Only a limit a key in `groupId` may read
+ * counts. An answer to a key outside a limit holds nothing that limit protects,
+ * and carries exactly the header a project with no limits sends, so its header
+ * cannot tell a limited folder from an empty one. A key with no group, and a
+ * limit that names no group, therefore never shape an answer.
+ */
+
 /**
  * Whether the answer for the document `key` is shaped by a limit: the key lies
- * in a limited folder, whoever is asking.
+ * in a limited folder a key in `groupId` may read.
  *
- * Such an answer is not one a shared cache may keep. A public document that
- * inlines a limited one is not shaped: whoever may read it reads it whole.
+ * A public document that inlines a limited one is not shaped: whoever may read
+ * it reads it whole.
  */
-export function limitShapesDocument(limits: readonly AccessLimit[], key: string): boolean {
-  return limits.some((limit) => limit.kind === 'folder' && key.startsWith(limit.path))
+export function limitShapesDocument(
+  limits: readonly AccessLimit[],
+  key: string,
+  groupId: string | null,
+): boolean {
+  return limits.some(
+    (limit) => limit.kind === 'folder' && key.startsWith(limit.path) && opens(limit, groupId),
+  )
 }
 
-/** Whether the answer for the lake `name` is shaped by a limit: the lake has one of its own. */
-export function limitShapesLake(limits: readonly AccessLimit[], name: string): boolean {
-  return limits.some((limit) => limit.kind === 'lake' && limit.path === name)
+/**
+ * Whether the answer for the lake `name` is shaped by a limit: the lake has one
+ * of its own, which a key in `groupId` may read.
+ */
+export function limitShapesLake(
+  limits: readonly AccessLimit[],
+  name: string,
+  groupId: string | null,
+): boolean {
+  return limits.some(
+    (limit) => limit.kind === 'lake' && limit.path === name && opens(limit, groupId),
+  )
 }
 
 /**
  * Whether a listing or a search under `prefix` is shaped by a limit: the
- * prefix lies in a limited folder or above one. `''` lies above every folder,
- * so with no prefix that is whenever the project limits any folder.
+ * prefix lies in or above a limited folder a key in `groupId` may read. `''`
+ * lies above every folder, so with no prefix that is whenever a folder limit
+ * names the key's group.
  */
-export function limitShapesListing(limits: readonly AccessLimit[], prefix: string): boolean {
+export function limitShapesListing(
+  limits: readonly AccessLimit[],
+  prefix: string,
+  groupId: string | null,
+): boolean {
   return limits.some(
     (limit) =>
-      limit.kind === 'folder' && (prefix.startsWith(limit.path) || limit.path.startsWith(prefix)),
+      limit.kind === 'folder' &&
+      (prefix.startsWith(limit.path) || limit.path.startsWith(prefix)) &&
+      opens(limit, groupId),
   )
 }
 

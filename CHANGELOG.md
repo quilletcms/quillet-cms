@@ -80,12 +80,13 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   a limited folder from an empty one; their answers are cached per set of folders denied, so a
   key never gets an answer cached for a key allowed more. A limit left with no group shuts
   every key out, and a key whose group no longer exists reads public content only. A change to a
-  limit or a key's group applies at the API on the key's next request. An answer shaped by a
-  limit (a document in a limited folder, a limited lake, a listing or a search whose `prefix`
-  lies in a limited folder or above one) is marked `Cache-Control: private, max-age=60` and is
-  not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. Every
-  other answer, a public document that inlines a limited one and a public lake that holds
-  limited copies included, carries the same `Cache-Control` as before. A limit binds the
+  limit or a key's group applies at the API on the key's next request. An answer that holds
+  content a limit protects (for a key in a group the limit names: a document in its folder, its
+  lake, a listing or a search whose `prefix` lies in that folder or above it) is marked
+  `Cache-Control: private, max-age=60` and is not kept by a shared cache; a browser or client
+  cache may keep it for up to 60 seconds. Every other answer, an answer to a key outside the
+  limit, a public document that inlines a limited one and a public lake that holds limited
+  copies included, carries the same `Cache-Control` as before. A limit binds the
   delivery API only: members, `cli` keys, personal tokens and connected apps still read limited
   content through the management API. A release before 1.7.0 ignores limits, so rolling back, or
   an old replica during a rolling update, serves limited content to every delivery key. A limit

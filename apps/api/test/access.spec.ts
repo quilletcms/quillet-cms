@@ -102,33 +102,63 @@ describe('access rules', () => {
     expect(nestingProblem(mixed, 'email/')).toBeNull()
   })
 
-  it('says a document is shaped by a limit when its key lies in any limited folder', () => {
-    expect(limitShapesDocument(limits, 'email/welcome')).toBe(true)
-    expect(limitShapesDocument(limits, 'vault/deep/key')).toBe(true)
-    expect(limitShapesDocument(limits, 'emails/welcome')).toBe(false)
-    expect(limitShapesDocument(limits, 'docs/intro')).toBe(false)
+  it('says a document is shaped by a limit when its key lies in a limited folder the key may read', () => {
+    expect(limitShapesDocument(limits, 'email/welcome', 'b')).toBe(true)
+    expect(limitShapesDocument(limits, 'site/home', 'm')).toBe(true)
+    expect(limitShapesDocument(limits, 'emails/welcome', 'b')).toBe(false)
+    expect(limitShapesDocument(limits, 'docs/intro', 'b')).toBe(false)
     // A lake limit names a lake, not a folder of its name.
-    expect(limitShapesDocument(limits, 'backend/notes')).toBe(false)
-    expect(limitShapesDocument([], 'email/welcome')).toBe(false)
+    expect(limitShapesDocument(limits, 'backend/notes', 'b')).toBe(false)
+    expect(limitShapesDocument([], 'email/welcome', 'b')).toBe(false)
+    // Only a limit naming the key's group counts; a limit with no group names none.
+    expect(limitShapesDocument(limits, 'email/welcome', 'w')).toBe(false)
+    expect(limitShapesDocument(limits, 'email/welcome', null)).toBe(false)
+    expect(limitShapesDocument(limits, 'vault/deep/key', 'b')).toBe(false)
+    expect(limitShapesDocument(limits, 'vault/deep/key', null)).toBe(false)
   })
 
-  it('says a lake is shaped by a limit only when it has one of its own', () => {
-    expect(limitShapesLake(limits, 'backend')).toBe(true)
-    expect(limitShapesLake(limits, 'web')).toBe(false)
-    expect(limitShapesLake([{ kind: 'folder', path: 'web/', groupIds: [] }], 'web')).toBe(false)
-    expect(limitShapesLake([], 'backend')).toBe(false)
+  it('says a lake is shaped by a limit only when it has one of its own the key may read', () => {
+    expect(limitShapesLake(limits, 'backend', 'b')).toBe(true)
+    expect(limitShapesLake(limits, 'backend', 'w')).toBe(false)
+    expect(limitShapesLake(limits, 'backend', null)).toBe(false)
+    expect(limitShapesLake([{ kind: 'lake', path: 'web', groupIds: [] }], 'web', 'w')).toBe(false)
+    expect(limitShapesLake(limits, 'web', 'b')).toBe(false)
+    expect(limitShapesLake([{ kind: 'folder', path: 'web/', groupIds: ['w'] }], 'web', 'w')).toBe(
+      false,
+    )
+    expect(limitShapesLake([], 'backend', 'b')).toBe(false)
   })
 
-  it('says a listing is shaped by a limit when its prefix lies in a limited folder or above one', () => {
-    expect(limitShapesListing(limits, 'email/')).toBe(true)
-    expect(limitShapesListing(limits, 'email/receipts/')).toBe(true)
-    expect(limitShapesListing([{ kind: 'folder', path: 'a/b/', groupIds: [] }], 'a/')).toBe(true)
+  it('says a listing is shaped by a limit when its prefix lies in or above a limited folder the key may read', () => {
+    expect(limitShapesListing(limits, 'email/', 'b')).toBe(true)
+    expect(limitShapesListing(limits, 'email/receipts/', 'b')).toBe(true)
+    expect(limitShapesListing([{ kind: 'folder', path: 'a/b/', groupIds: ['w'] }], 'a/', 'w')).toBe(
+      true,
+    )
     // No prefix lies above every folder.
-    expect(limitShapesListing(limits, '')).toBe(true)
-    expect(limitShapesListing(limits, 'docs/')).toBe(false)
-    expect(limitShapesListing(limits, 'emails/')).toBe(false)
-    expect(limitShapesListing([{ kind: 'lake', path: 'backend', groupIds: [] }], '')).toBe(false)
-    expect(limitShapesListing([], '')).toBe(false)
+    expect(limitShapesListing(limits, '', 'b')).toBe(true)
+    expect(limitShapesListing(limits, '', 'w')).toBe(true)
+    expect(limitShapesListing(limits, 'docs/', 'b')).toBe(false)
+    expect(limitShapesListing(limits, 'emails/', 'b')).toBe(false)
+    expect(limitShapesListing([{ kind: 'lake', path: 'backend', groupIds: ['b'] }], '', 'b')).toBe(
+      false,
+    )
+    expect(limitShapesListing([], '', 'b')).toBe(false)
+  })
+
+  it('counts no limit the asking key may not read', () => {
+    // A key in `w` reads `site/` but not `email/`: only its own folder shapes.
+    expect(limitShapesListing(limits, 'site/', 'w')).toBe(true)
+    expect(limitShapesListing(limits, 'email/', 'w')).toBe(false)
+    expect(limitShapesListing(limits, 'email/receipts/', 'w')).toBe(false)
+    // A key in no group reads no limit, so nothing shapes its answers.
+    expect(limitShapesListing(limits, '', null)).toBe(false)
+    expect(limitShapesListing(limits, 'email/', null)).toBe(false)
+    // A limit with no group is read by no key.
+    expect(limitShapesListing(limits, 'vault/', 'b')).toBe(false)
+    expect(limitShapesListing([{ kind: 'folder', path: 'vault/', groupIds: [] }], '', 'b')).toBe(
+      false,
+    )
   })
 
   it('names groups in lowercase with dashes, at most 64 characters', () => {
