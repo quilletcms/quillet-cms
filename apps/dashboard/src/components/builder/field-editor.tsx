@@ -15,6 +15,11 @@ import {
 } from '@/components/ui/select'
 import { useLazyModule } from '@/lib/use-lazy-module'
 import {
+  MAX_PLACEHOLDER_NAME_LENGTH,
+  MAX_PLACEHOLDERS,
+  placeholderNameProblem,
+} from '@/lib/placeholders'
+import {
   BUILDER_TYPES,
   CODE_LANGUAGES,
   LEAF_ONLY,
@@ -37,6 +42,7 @@ import {
   COMPONENT_TRANSLATES_ITSELF,
   defaultProblem,
   optionsProblem,
+  templateDefaultProblem,
   retype,
   retypeWarning,
   type BuilderProblems,
@@ -281,7 +287,12 @@ export function FieldEditor({
         <DefaultControl
           field={field}
           onChange={(next) => set({ default: next })}
-          error={problems.at(`${base}.default`) ?? defaultProblem(field, validate) ?? undefined}
+          error={
+            problems.at(`${base}.default`) ??
+            defaultProblem(field, validate) ??
+            templateDefaultProblem(field) ??
+            undefined
+          }
         />
       ) : null}
 
@@ -394,6 +405,20 @@ function Constraints({ field, base, problems, library, self, set }: ConstraintPr
             error={problems.at(`${base}.maxLength`)}
           />
         </>
+      )
+    case 'template':
+    case 'plural':
+      return (
+        <OptionList
+          label="Placeholders"
+          help={`The names ${field.type === 'plural' ? 'each form' : 'the text'} must hold as {{ name }}: up to ${MAX_PLACEHOLDERS}, each like count or user.name and at most ${MAX_PLACEHOLDER_NAME_LENGTH} characters.`}
+          addLabel="Add placeholder"
+          options={field.placeholders}
+          onChange={(placeholders) => set({ placeholders })}
+          maxLength={null}
+          refuse={placeholderNameProblem}
+          error={problems.at(`${base}.x-quillet.placeholders`)}
+        />
       )
     case 'number':
     case 'integer':

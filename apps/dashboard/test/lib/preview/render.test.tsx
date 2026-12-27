@@ -42,6 +42,25 @@ describe('RenderedPreview', () => {
     expect(screen.getByText('Three')).toBeInTheDocument()
   })
 
+  it('shows a template as written, placeholders and all', () => {
+    draw(
+      [
+        field({ kind: 'string', name: 'headline' }),
+        field({ kind: 'template', name: 'greeting', placeholders: ['name'] } as never),
+      ],
+      { headline: 'Ship it', greeting: 'Welcome back, {{ name }}' },
+    )
+    expect(screen.getByText('Welcome back, {{ name }}')).toBeInTheDocument()
+  })
+
+  it('shows a plural by its other form', () => {
+    draw([field({ kind: 'plural', name: 'items', placeholders: ['count'] } as never)], {
+      items: { one: '{{ count }} item', other: '{{ count }} items' },
+    })
+    expect(screen.getByText('{{ count }} items')).toBeInTheDocument()
+    expect(screen.queryByText('{{ count }} item')).toBeNull()
+  })
+
   it('draws nothing at all for a group carrying the SEO role', () => {
     // I2: the group is drawn once, as `SeoCards`, by whoever hosts the
     // preview — never a second time as ordinary body content.

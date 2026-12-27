@@ -64,7 +64,7 @@ async function quotedCopy(): Promise<string[]> {
 /**
  * Picks one option of an open select, from the keyboard.
  *
- * By keyboard rather than by clicking it: the Type list is twenty-two items in
+ * By keyboard rather than by clicking it: the Type list is twenty-four items in
  * five groups, which is taller than 768 px — so at the narrow width Radix
  * scrolls it under its own scroll buttons, and a click that lands on one of
  * those is a click the select never sees. Focus and Enter is what a keyboard

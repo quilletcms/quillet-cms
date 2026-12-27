@@ -192,7 +192,7 @@ function roleText(
   role: Role | null,
   text: string,
   depth: Depth,
-  field: Extract<FieldSpec, { kind: 'string' | 'number' }>,
+  field: Extract<FieldSpec, { kind: 'string' | 'number' | 'template' | 'plural' }>,
 ): ReactNode {
   switch (role) {
     case 'heading':
@@ -419,6 +419,22 @@ function Field({
     case 'string': {
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       return roleText(role, String(value), depth, field)
+    }
+
+    // As written, braces and all: which values fill it in is the page's
+    // business, and the placeholders are what an author is checking here.
+    case 'template': {
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return roleText(role, String(value), depth, field)
+    }
+
+    // By its `other` form, the one form every locale has — the preview draws
+    // one sentence, and picking a count to choose a form by would be guessing
+    // at a number the page has not supplied.
+    case 'plural': {
+      const other = isObject(value) && typeof value.other === 'string' ? value.other : undefined
+      if (other === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return roleText(role, other, depth, field)
     }
   }
 

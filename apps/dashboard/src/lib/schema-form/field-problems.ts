@@ -1,4 +1,5 @@
 import { CONTENT, isObject, type Problem } from '../json-schema-problems'
+import { PLURAL_CATEGORIES } from '../plural-categories'
 import { childrenOf, COMPONENT_KEY } from './field-spec'
 import type { BlockSpec, FieldSpec } from './field-spec'
 
@@ -54,6 +55,9 @@ function slotsOf(
     if (hidden.has(path)) continue
     paths.push(path)
     for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], value, hidden, path))
+    // A plural draws a box per form, and the API refuses a form at
+    // `<field>.<form>`: each is a slot, so the sentence lands under its box.
+    if (field.kind === 'plural') paths.push(...PLURAL_CATEGORIES.map((form) => `${path}.${form}`))
     if (field.kind !== 'blocks' || !Array.isArray(value)) continue
     value.forEach((item, index) => {
       const block = blockFor(field.blocks, item)

@@ -66,9 +66,11 @@ import {
   type WorkQueuePage,
   withoutBodies,
 } from './fixtures'
-import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
+import { attributeInherited, deepMergeWithFallbacks, NO_SHARED_PATHS } from '@/lib/merge'
+import { placeholderProblem } from '@/lib/placeholders'
+import { PLURAL_FORM_IS_TEXT, pluralCategories, pluralFormsDiffer } from '@/lib/plural-categories'
 import { bareRefNames } from '@/lib/schema-refs'
-import { sharedPathsOf } from '@/lib/shared-paths'
+import { sharedPathsOf, wholePathsOf } from '@/lib/shared-paths'
 import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '@/lib/webhook-events'
 import { documentId, state, type DocumentId, type Role } from './state'
 
@@ -845,8 +847,17 @@ function measure(
     locale === fx.project.defaultLocale
       ? undefined
       : state.documents.get(documentId(key, fx.project.defaultLocale))
-  const resolved = base ? deepMergeWithFallbacks(base.content, body.content) : null
+  // A plural falls back whole, as the API merges it.
+  const whole = wholePathsOf(rules.content, schemaClosure())
+  const resolved = base
+    ? deepMergeWithFallbacks(base.content, body.content, '', NO_SHARED_PATHS, whole)
+    : null
   const fields = checkAgainst(rules.content, resolved ? resolved.merged : body.content)
+  for (const [path, message] of Object.entries(
+    checkWidgets(rules.content, resolved ? resolved.merged : body.content, body.content, locale),
+  )) {
+    if (!(path in fields)) fields[path] = message
+  }
   if (Object.keys(fields).length === 0) return null
   if (!resolved) return fields
 
@@ -1031,10 +1042,11 @@ function translationStatesOf(key: string): TranslationStatus[] | null {
     if (row.type !== 'json') {
       return { locale, state: 'translated', fallbacks: [], ...numbers, review }
     }
+    const whole = body === undefined ? new Set<string>() : wholePathsOf(body, bodies)
     const fallbacks =
       source === undefined
         ? []
-        : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+        : deepMergeWithFallbacks(source.content, row.content, '', shared, whole).fallbacks
     return {
       locale,
       state: fallbacks.length > 0 ? 'partial' : 'translated',
@@ -3358,7 +3370,8 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 //
 // What it *does* answer, because each of these is a sentence a screen reads:
 // `_component` on a block list and the humanised failure without it, the rich
-// text allow-list applied before the hash, the shared-field refusal, the three
+// text allow-list applied before the hash, the shared-field refusal, a
+// top-level template's placeholders and a top-level plural's forms, the three
 // singleton refusals, the bound-component 409 with its own message, and the
 // link shape and its schemes.
 //
@@ -3639,6 +3652,52 @@ function checkAgainst(schema: unknown, content: unknown): Record<string, string>
     // (§8.4). Everything else nested still reports nothing, as the note at the
     // top of this section says.
     Object.assign(fields, checkProperty(property, value, name))
+  }
+  return fields
+}
+
+/**
+ * The two widget rules ajv cannot state, on the top-level properties: a
+ * template's text holds exactly its placeholders, measured on the body a
+ * reader gets (`merged`), and a plural holds exactly its locale's forms, each
+ * of them text holding exactly the placeholders, measured on the row as
+ * written (`stored`) — the API's `validateTemplates` and `validatePlurals`,
+ * in their own sentences. Nested fields report nothing, as everywhere here.
+ */
+function checkWidgets(
+  schema: unknown,
+  merged: unknown,
+  stored: unknown,
+  locale: string,
+): Record<string, string> {
+  const fields: Record<string, string> = {}
+  const properties = rootOf(rootOf(schema).properties)
+  for (const [name, property] of Object.entries(properties)) {
+    const x = rootOf(rootOf(property)['x-quillet'])
+    const declared = Array.isArray(x.placeholders) ? x.placeholders.map(String) : []
+    if (x.widget === 'template') {
+      const text = rootOf(merged)[name]
+      const problem = typeof text === 'string' ? placeholderProblem(text, declared) : null
+      if (problem !== null) fields[`content.${name}`] = problem
+    }
+    if (x.widget === 'plural') {
+      const value = rootOf(stored)[name]
+      if (!isPlainObject(value)) continue
+      const forms = pluralCategories(locale)
+      const keys = Object.keys(value)
+      if (keys.length !== forms.length || !forms.every((form) => Object.hasOwn(value, form))) {
+        fields[`content.${name}`] = pluralFormsDiffer(locale, forms)
+        continue
+      }
+      for (const form of forms) {
+        const text = value[form]
+        const problem =
+          typeof text !== 'string' || text === ''
+            ? PLURAL_FORM_IS_TEXT
+            : placeholderProblem(text, declared)
+        if (problem !== null) fields[`content.${name}.${form}`] = problem
+      }
+    }
   }
   return fields
 }

@@ -25,6 +25,7 @@ const EVERY_SETTING = [
   'Minimum items',
   'Maximum items',
   'Values must be different',
+  'Placeholders',
   'Default',
 ]
 
@@ -120,6 +121,8 @@ describe('a field’s settings', () => {
     ['Markdown', ['Min length', 'Max length', 'Default']],
     ['Rich text', ['Max length']],
     ['Code', ['Language', 'Max length', 'Default']],
+    ['Text with placeholders', ['Placeholders', 'Default']],
+    ['Plural text', ['Placeholders']],
     ['Number', ['Minimum', 'Maximum', 'Default']],
     ['Integer', ['Minimum', 'Maximum', 'Default']],
     ['Boolean', ['Default']],
@@ -143,16 +146,23 @@ describe('a field’s settings', () => {
     }
   })
 
-  it.each(['Image', 'Video', 'File', 'Link', 'Reference', 'Group', 'Component', 'Block list'])(
-    'offers no default for %s',
-    async (type) => {
-      const { user, row } = await openField('headline')
+  it.each([
+    'Plural text',
+    'Image',
+    'Video',
+    'File',
+    'Link',
+    'Reference',
+    'Group',
+    'Component',
+    'Block list',
+  ])('offers no default for %s', async (type) => {
+    const { user, row } = await openField('headline')
 
-      await choose(user, within(row), 'Type', type)
+    await choose(user, within(row), 'Type', type)
 
-      expect(within(row).queryByLabelText('Default')).toBeNull()
-    },
-  )
+    expect(within(row).queryByLabelText('Default')).toBeNull()
+  })
 
   it('offers the thirteen languages and nothing else', async () => {
     const { user, row } = await openField('headline')
@@ -219,6 +229,66 @@ describe('a field’s settings', () => {
 
     await user.click(within(row).getAllByRole('button', { name: 'Remove a' })[0])
     expect(within(row).getAllByRole('button', { name: 'Move a' })).toHaveLength(1)
+  })
+
+  it('takes a template’s placeholders one name at a time, refusing what the API refuses', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Text with placeholders')
+    const box = within(row).getByLabelText('Placeholders')
+    const add = within(row).getByRole('button', { name: 'Add placeholder' })
+
+    await user.type(box, 'user.name')
+    await user.click(add)
+    expect(within(row).getByRole('button', { name: 'Move user.name' })).toBeInTheDocument()
+    expect(box).toHaveValue('')
+
+    for (const bad of ['two words', '1st', 'a'.repeat(65)]) {
+      await user.clear(box)
+      await user.type(box, bad)
+      await user.click(add)
+      expect(
+        within(row).getByText('A placeholder is a name such as count or user.name.'),
+      ).toBeInTheDocument()
+      // Refused, not added: the box keeps what was typed so it can be fixed.
+      expect(box).toHaveValue(bad)
+      expect(within(row).queryByRole('button', { name: `Move ${bad}` })).toBeNull()
+    }
+
+    await user.clear(box)
+    await user.type(box, 'user.name{Enter}')
+    expect(within(row).getByText('"user.name" is listed twice.')).toBeInTheDocument()
+    expect(within(row).getAllByRole('button', { name: 'Move user.name' })).toHaveLength(1)
+
+    await user.clear(box)
+    expect(within(row).queryByText('"user.name" is listed twice.')).toBeNull()
+  })
+
+  it('refuses a twenty-first placeholder', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Plural text')
+    const box = within(row).getByLabelText('Placeholders')
+    for (let index = 0; index < 20; index++) await user.type(box, `n${index}{Enter}`)
+
+    expect(within(row).getAllByRole('button', { name: /^Move n/ })).toHaveLength(20)
+    expect(within(row).queryByText('List at most 20 placeholders.')).toBeNull()
+
+    await user.type(box, 'more{Enter}')
+    expect(within(row).getByText('List at most 20 placeholders.')).toBeInTheDocument()
+    expect(within(row).getAllByRole('button', { name: /^Move (n\d+|more)$/ })).toHaveLength(20)
+  })
+
+  it('holds a template’s default to its placeholders before the save', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Text with placeholders')
+    await user.type(within(row).getByLabelText('Placeholders'), 'name{Enter}')
+
+    const seed = within(row).getByLabelText('Default')
+    await user.type(seed, 'Hello')
+    expect(within(row).getByText('Use exactly these placeholders: {{ name }}.')).toBeInTheDocument()
+    expect(seed).toHaveAttribute('aria-invalid', 'true')
+
+    await user.type(seed, ', {{{{ name }}')
+    expect(within(row).queryByText('Use exactly these placeholders: {{ name }}.')).toBeNull()
   })
 
   it('offers the library as a component target, this component excluded', async () => {

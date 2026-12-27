@@ -169,6 +169,7 @@ export function DocumentEditor({
     unplaced,
     fields,
     sharedPaths,
+    wholePaths,
     analysis,
     undecided,
     loading,
@@ -774,6 +775,7 @@ export function DocumentEditor({
               defaultLocale={defaultLocale}
               defaultContent={defaultContent}
               sharedPaths={sharedPaths}
+              wholePaths={wholePaths}
               content={draft.content}
               valid={draft.valid}
               onApply={draft.applyJson}

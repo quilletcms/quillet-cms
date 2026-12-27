@@ -150,7 +150,7 @@ function SelectContent({
         {/* The listbox itself is the scroll container, and the viewport is
             not. Two reasons, both measured. A long list used to scroll inside
             Radix's viewport under its own scroll buttons — at 1024 the Type
-            select's twenty-two items are taller than the screen, so a click
+            select's twenty-four items are taller than the screen, so a click
             low on the page landed on a scroll button the select never saw.
             And axe's `scrollable-region-focusable` exempts a *combobox popup*
             and nothing else: the viewport is `role="presentation"`, so a

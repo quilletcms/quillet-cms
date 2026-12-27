@@ -7,6 +7,7 @@ import {
   type BuilderType,
 } from '@/lib/schema-builder'
 import { CONTENT, type Problem } from '@/lib/json-schema-problems'
+import { placeholderProblem } from '@/lib/placeholders'
 import { NAME, NAME_MESSAGE, RESERVED } from '@/components/components/component-name'
 
 /**
@@ -127,6 +128,7 @@ const TEXT_TYPES: ReadonlySet<BuilderType> = new Set<BuilderType>([
   'markdown',
   'richtext',
   'code',
+  'template',
   'select',
   'date',
   'datetime',
@@ -195,6 +197,16 @@ export function defaultProblem(
   }
 }
 
+/**
+ * Whether a template's default holds exactly its placeholders, which the API
+ * checks when the schema is saved (`checkDefault`) — said here first, in the
+ * same sentence, under the Default box.
+ */
+export function templateDefaultProblem(field: BuilderField): string | null {
+  if (field.type !== 'template' || typeof field.default !== 'string') return null
+  return placeholderProblem(field.default, field.placeholders)
+}
+
 /** What is wrong with the options as they stand, or `null` (§3.5). */
 export function optionsProblem(options: readonly string[]): string | null {
   if (options.length === 0) return NO_OPTIONS
@@ -229,6 +241,10 @@ function controlPathsOf(field: BuilderField): string[] {
       return [...shared, 'maxLength']
     case 'code':
       return [...shared, 'x-quillet.language', 'maxLength', 'default']
+    case 'template':
+      return [...shared, 'x-quillet.placeholders', 'default']
+    case 'plural':
+      return [...shared, 'x-quillet.placeholders']
     case 'number':
     case 'integer':
       return [...shared, 'minimum', 'maximum', 'default']
@@ -340,7 +356,11 @@ export function placeBuilderProblems(
     // `x-quillet.order.2` is about the list rather than about entry 2: the
     // builder writes the order from the rows, so there is no control for one
     // entry of it.
-    const placed = inner.startsWith('x-quillet.order') ? 'x-quillet.order' : inner
+    // And `….x-quillet.placeholders.2` is about the field's one Placeholders
+    // control, for the same reason: the entries are chips, not boxes.
+    const placed = inner.startsWith('x-quillet.order')
+      ? 'x-quillet.order'
+      : inner.replace(/\.x-quillet\.placeholders\.\d+$/, '.x-quillet.placeholders')
     if (drawn.has(placed)) byPath.set(placed, message)
     else unplaced.push({ path: inner, message })
   }

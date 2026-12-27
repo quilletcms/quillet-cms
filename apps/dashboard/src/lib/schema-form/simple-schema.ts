@@ -138,6 +138,12 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   ref: new Set([...ANNOTATIONS, 'type']),
   asset: new Set([...ANNOTATIONS, 'type']),
   link: new Set([...ANNOTATIONS, 'type']),
+  // A template's text is held by its placeholders rather than by bounds, and
+  // a plural's forms are its locale's: `properties` on one is a second,
+  // locale-blind answer to the question the widget answers (the API refuses
+  // it too, `PLURAL_DEFINES_ITS_SHAPE`).
+  template: new Set([...ANNOTATIONS, 'type']),
+  plural: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
   boolean: new Set([...ANNOTATIONS, 'type']),
@@ -172,6 +178,13 @@ const ROOT_EXTENSION: ReadonlySet<string> = new Set([
   'page',
 ])
 
+/**
+ * The keys a template or a plural field may carry: a property's, and the
+ * `placeholders` the two widgets read. Anywhere else the key is a rule nothing
+ * would honour, and the API refuses it there (`PLACEHOLDERS_NEED_WIDGET`).
+ */
+const PLACEHOLDER_EXTENSION: ReadonlySet<string> = new Set([...PROPERTY_EXTENSION, 'placeholders'])
+
 /** The reserved property no author may declare (§4.2). */
 const RESERVED = COMPONENT_KEY
 
@@ -184,7 +197,7 @@ const RESERVED = COMPONENT_KEY
  */
 type WithoutName<T> = T extends unknown ? Omit<T, keyof Named> : never
 type LeafBody = WithoutName<
-  Extract<LeafSpec, { kind: 'string' | 'number' | 'boolean' | 'richtext' | 'code' }>
+  Extract<LeafSpec, { kind: 'string' | 'number' | 'boolean' | 'richtext' | 'code' | 'template' }>
 >
 
 /** The deepest a component may be embedded, counted along `$ref` edges (§4.3). */
@@ -388,7 +401,7 @@ function readBlocks(
   })
 }
 
-/** An object property: a reference, a media or link widget, or a group. */
+/** An object property: a reference, a media, link or plural widget, or a group. */
 function readObjectProperty(
   named: Named,
   property: Record<string, unknown>,
@@ -399,10 +412,11 @@ function readObjectProperty(
   const ref = typeof extension.ref === 'string' ? extension.ref : undefined
   const media = mediaWidgetOf(property)
   const isLink = extension.widget === 'link'
-  // A property is one of the three, never two: the API refuses that schema
+  const isPlural = extension.widget === 'plural'
+  // A property is one of the four, never two: the API refuses that schema
   // outright (§8.2), and a form that drew one of them would be picking which
   // half of it to believe.
-  if ([ref !== undefined, media !== undefined, isLink].filter(Boolean).length > 1) {
+  if ([ref !== undefined, media !== undefined, isLink, isPlural].filter(Boolean).length > 1) {
     throw new NotSimple(REASONS.unsupported)
   }
   if (ref !== undefined) {
@@ -425,6 +439,11 @@ function readObjectProperty(
     refuseUnknown(property, 'link')
     refuseExtension(property, PROPERTY_EXTENSION)
     return { ...named, kind: 'link' }
+  }
+  if (isPlural) {
+    refuseUnknown(property, 'plural')
+    refuseExtension(property, PLACEHOLDER_EXTENSION)
+    return { ...named, kind: 'plural', placeholders: stringList(extension.placeholders) ?? [] }
   }
   // A group. One inline level: its own properties must all be leaves, and a
   // group inside a group is what embedding exists for.
@@ -491,9 +510,9 @@ function readItems(items: unknown): PrimitiveSpec {
 }
 
 /**
- * A string, a number or a boolean — or the two string widgets that are kinds.
+ * A string, a number or a boolean — or the three string widgets that are kinds.
  *
- * `richtext` and `code` are returned as their own kinds rather than as a
+ * `richtext`, `code` and `template` are returned as their own kinds rather than as a
  * `widget` on a string, which is what keeps a renderer from reading an `enum`
  * off an HTML body (see `field-spec.ts`).
  */
@@ -508,8 +527,17 @@ function readLeaf(schema: Record<string, unknown>): LeafBody {
     // a link one that holds `{ href }`, both of which are objects. The API says
     // the same thing with its reworded REF_NEEDS_OBJECT, and a text box drawn
     // here would accept exactly what the server then refuses on every save.
-    if (mediaWidgetOf(schema) !== undefined || widget === 'link') {
+    if (mediaWidgetOf(schema) !== undefined || widget === 'link' || widget === 'plural') {
       throw new NotSimple(REASONS.unsupported)
+    }
+    if (widget === 'template') {
+      refuseUnknown(schema, 'template')
+      refuseExtension(schema, PLACEHOLDER_EXTENSION)
+      return {
+        kind: 'template',
+        placeholders: stringList(extensionOf(schema).placeholders) ?? [],
+        default: typeof schema.default === 'string' ? schema.default : undefined,
+      }
     }
     refuseUnknown(schema, 'string')
     refuseExtension(schema, PROPERTY_EXTENSION)

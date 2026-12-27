@@ -41,8 +41,15 @@ function infer(field: FieldSpec, headingUsed: boolean): Role | null {
       return 'media'
     case 'link':
       return 'action'
+    // A count's sentence ("3 items in your cart") is prose, never a heading:
+    // which of its forms is drawn depends on a number the page fills in.
     case 'richtext':
+    case 'plural':
       return 'body'
+    // A sentence with holes in it is still plain text, and takes the heading
+    // rule a plain string does: "Welcome back, {{ name }}" leads a page.
+    case 'template':
+      return headingUsed ? 'body' : 'heading'
     case 'code':
     case 'number':
     case 'boolean':

@@ -156,6 +156,19 @@ describe('what changed between two versions of a component', () => {
     ).toEqual(['Changed `size`: options + `xl`, − `xs`'])
   })
 
+  it('reports placeholders added and removed', () => {
+    const template = (placeholders: string[]) => ({
+      type: 'string',
+      'x-quillet': { widget: 'template', placeholders },
+    })
+    expect(
+      textsOf(
+        component({ greeting: template(['name']) }),
+        component({ greeting: template(['count']) }),
+      ),
+    ).toEqual(['Changed `greeting`: placeholders + {{ count }}, − {{ name }}'])
+  })
+
   it('reports a reorder on its own', () => {
     const properties = {
       headline: { type: 'string' },

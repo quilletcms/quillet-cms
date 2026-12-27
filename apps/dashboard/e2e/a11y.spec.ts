@@ -275,7 +275,7 @@ test.describe('signed in', () => {
    * undoes it for the one select that is open; this is what keeps it undone.
    *
    * The Type select on purpose. It is the tallest list in the dashboard —
-   * twenty-two items in five groups, taller than 768 px — so it is also the
+   * twenty-four items in five groups, taller than 768 px — so it is also the
    * one that scrolls, and a scrolling region inside a popup is the second
    * thing a static audit of a closed screen can never reach.
    */
@@ -286,11 +286,63 @@ test.describe('signed in', () => {
     await type.click()
     const listbox = page.getByRole('listbox')
     await expect(listbox.getByRole('option', { name: 'Block list' })).toBeAttached()
+    await expect(listbox.getByRole('option', { name: 'Text with placeholders' })).toBeAttached()
+    await expect(listbox.getByRole('option', { name: 'Plural text' })).toBeAttached()
     await settle(listbox)
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
   })
+
+  /**
+   * The builder's two text types that carry a list of names, each open on its
+   * Placeholders control — chips, an Add box and a live region the hero above
+   * has none of. On a project of its own, because the worker's seed is
+   * read-only, and in both themes: the chips are drawn in muted colours.
+   */
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the builder's template and plural fields have no WCAG A/AA violations (${theme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(theme === 'dark' && testInfo.project.name !== 'wide', 'colour, not layout')
+      if (theme === 'dark') {
+        await page.addInitScript(() => {
+          try {
+            localStorage.setItem('quillet.theme', 'dark')
+          } catch {
+            // `about:blank` has no storage to write to; the next document does.
+          }
+        })
+      }
+      const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+      await putDocument(page.request, {
+        slug,
+        key: '_schemas/cart',
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            greeting: {
+              type: 'string',
+              'x-quillet': { widget: 'template', placeholders: ['name'] },
+            },
+            items: { type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } },
+          },
+          additionalProperties: false,
+          'x-quillet': { order: ['greeting', 'items'] },
+        },
+      })
+      await page.goto(`/p/${slug}/components/cart`)
+      await page.getByRole('button', { name: 'Edit greeting' }).click()
+      await page.getByRole('button', { name: 'Edit items' }).click()
+      await expect(page.getByRole('button', { name: 'Move name', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Move count', exact: true })).toBeVisible()
+      if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+      expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+    })
+  }
 
   /**
    * The environment switcher open, which is the same rule at its widest: this

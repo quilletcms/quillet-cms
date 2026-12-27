@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { isObject } from '@/lib/json-schema-problems'
 import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
-import { sharedPathsOf } from '@/lib/shared-paths'
+import { sharedPathsOf, wholePathsOf } from '@/lib/shared-paths'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { analyseSchema, type Analysis, type FieldSpec } from '@/lib/schema-form/simple-schema'
 import { mergeProblems, type Problem } from '@/lib/json-schema-problems'
@@ -68,6 +68,12 @@ export interface EditorProblems {
    * inherited panel leaves it off the list.
    */
   sharedPaths: ReadonlySet<string>
+  /**
+   * The dotted paths whose value falls back as one — every plural field —
+   * from the same closure: the merge takes one locale's forms or the other's
+   * there, and the inherited panel lists one that is missing as one field.
+   */
+  wholePaths: ReadonlySet<string>
   analysis: Analysis | null
   /**
    * Nothing to show a toggle for: either there is no schema, or the bound one
@@ -162,6 +168,10 @@ export function useEditorProblems({
       checked && isObject(schemaBody) ? sharedPathsOf(schemaBody, schemas) : new Set<string>(),
     [checked, schemaBody, schemas],
   )
+  const wholePaths = useMemo(
+    () => (checked && isObject(schemaBody) ? wholePathsOf(schemaBody, schemas) : new Set<string>()),
+    [checked, schemaBody, schemas],
+  )
 
   // From the parsed draft rather than the text: while the text is not JSON
   // there is no body to check, and the parse error the editor already shows is
@@ -180,7 +190,7 @@ export function useEditorProblems({
   const clientProblems = useMemo(() => {
     if (validator === null || compiled === null || !valid || defaultUnknown) return []
     if (!inherits) return validator.validate(compiled, content)
-    const resolved = deepMergeWithFallbacks(defaultContent, content, '', sharedPaths)
+    const resolved = deepMergeWithFallbacks(defaultContent, content, '', sharedPaths, wholePaths)
     return attributeInherited(
       validator.validate(compiled, resolved.merged),
       content,
@@ -197,6 +207,7 @@ export function useEditorProblems({
     defaultContent,
     defaultLocale,
     sharedPaths,
+    wholePaths,
   ])
   const problems = useMemo(
     () => mergeProblems(clientProblems, serverProblems),
@@ -249,6 +260,7 @@ export function useEditorProblems({
     unplaced,
     fields,
     sharedPaths,
+    wholePaths,
     analysis,
     undecided,
     loading,

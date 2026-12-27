@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { attributeInherited, deepMergeWithFallbacks, isPlainObject } from '@/lib/merge'
+import {
+  attributeInherited,
+  deepMergeWithFallbacks,
+  isPlainObject,
+  NO_SHARED_PATHS,
+} from '@/lib/merge'
 
 /**
  * A copy of `apps/api/test/merge.spec.ts`, case for case: the two merges have
@@ -183,6 +188,104 @@ describe('deepMergeWithFallbacks', () => {
       )
       expect(merged).toEqual({ cta: { href: 'https://a.test', label: 'Go' } })
     })
+  })
+})
+
+/**
+ * The paths a component's plural fields sit at: one locale's forms or the
+ * other's, never a mix of the two.
+ */
+describe('whole paths', () => {
+  const whole = new Set(['items'])
+  const base = { title: 'Cart', items: { one: '{{ count }} item', other: '{{ count }} items' } }
+
+  it('takes the base whole at a whole path the override leaves out, named once', () => {
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      base,
+      { title: 'Кошик' },
+      '',
+      NO_SHARED_PATHS,
+      whole,
+    )
+    expect((merged as typeof base).items).toEqual(base.items)
+    expect(fallbacks).toEqual(['items'])
+  })
+
+  it('takes the override whole at a whole path it holds, with nothing of the base in it', () => {
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      base,
+      { items: { one: 'a', few: 'b', many: 'c', other: 'd' } },
+      '',
+      NO_SHARED_PATHS,
+      whole,
+    )
+    expect(Object.keys((merged as { items: object }).items)).toEqual([
+      'one',
+      'few',
+      'many',
+      'other',
+    ])
+    expect((merged as typeof base).items).toEqual({ one: 'a', few: 'b', many: 'c', other: 'd' })
+    expect(fallbacks).toEqual(['title'])
+  })
+
+  it('never mixes the base’s forms into the override’s, even where the base has more', () => {
+    const arabic = {
+      items: { zero: 'z', one: 'o', two: 't', few: 'f', many: 'm', other: 'x' },
+    }
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      arabic,
+      { items: { one: '{{ count }} item', other: '{{ count }} items' } },
+      '',
+      NO_SHARED_PATHS,
+      whole,
+    )
+    expect(merged).toEqual({ items: { one: '{{ count }} item', other: '{{ count }} items' } })
+    expect(fallbacks).toEqual([])
+  })
+
+  it('keeps the override whole where it holds fewer forms than the base, recording no fallback', () => {
+    expect(
+      deepMergeWithFallbacks(base, { items: { other: 'd' } }, '', NO_SHARED_PATHS, whole),
+    ).toEqual({ merged: { title: 'Cart', items: { other: 'd' } }, fallbacks: ['title'] })
+  })
+
+  it('works at a whole path inside a group', () => {
+    expect(
+      deepMergeWithFallbacks(
+        { cart: { title: 'Cart', items: { one: 'a', other: 'b' } } },
+        { cart: { title: 'Кошик', items: { other: 'd' } } },
+        '',
+        NO_SHARED_PATHS,
+        new Set(['cart.items']),
+      ),
+    ).toEqual({ merged: { cart: { title: 'Кошик', items: { other: 'd' } } }, fallbacks: [] })
+  })
+
+  it('without the path, merges the two objects form by form, as before', () => {
+    // An object the override omits entirely was already one fallback path:
+    // the difference is only ever in an object both bodies hold.
+    expect(
+      deepMergeWithFallbacks(base, { title: 'Кошик' }, '', NO_SHARED_PATHS, new Set()),
+    ).toEqual({ merged: { title: 'Кошик', items: base.items }, fallbacks: ['items'] })
+    expect(
+      deepMergeWithFallbacks(base, { items: { other: 'd' } }, '', NO_SHARED_PATHS, new Set()),
+    ).toEqual({
+      merged: { title: 'Cart', items: { one: '{{ count }} item', other: 'd' } },
+      fallbacks: ['title', 'items.one'],
+    })
+  })
+
+  it('lets a shared path win over a whole one', () => {
+    expect(
+      deepMergeWithFallbacks(
+        base,
+        { items: { one: 'a', other: 'b' } },
+        '',
+        new Set(['items']),
+        whole,
+      ),
+    ).toEqual({ merged: base, fallbacks: ['title'] })
   })
 })
 

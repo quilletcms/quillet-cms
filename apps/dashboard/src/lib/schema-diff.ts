@@ -1,4 +1,5 @@
 import { formatBytes } from './format-bytes'
+import { placeholderToken } from './placeholders'
 import { BUILDER_TYPES, parseSchema } from './schema-builder'
 import type { BuilderComponent, BuilderField, BuilderType } from './schema-builder'
 
@@ -237,6 +238,7 @@ function shapeOf(field: BuilderField): string {
     field.itemKind,
     field.target,
     field.blocks,
+    field.placeholders,
     field.accept,
     field.maxBytes ?? null,
     field.minLength ?? null,
@@ -287,8 +289,9 @@ function diffField(before: BuilderField, after: BuilderField): string[] {
  *
  * One case per type that has something of its own to say: the language a code
  * field is in, what a reference or an embedded component points at, what a list
- * holds, which components a block list allows, a select's options, and the
- * bounds file storage puts on an upload. A `format` needs no case — `date` and
+ * holds, which components a block list allows, a select's options, the
+ * placeholders a template or a plural declares, and the bounds file storage
+ * puts on an upload. A `format` needs no case — `date` and
  * `date-time` are two builder *types*, so they are already a type change.
  */
 function diffWithinType(before: BuilderField, after: BuilderField): string[] {
@@ -311,6 +314,9 @@ function diffWithinType(before: BuilderField, after: BuilderField): string[] {
       return setClause('blocks', before.blocks, after.blocks, (name) => name)
     case 'select':
       return setClause('options', before.options, after.options, (option) => `\`${option}\``)
+    case 'template':
+    case 'plural':
+      return setClause('placeholders', before.placeholders, after.placeholders, placeholderToken)
     case 'image':
     case 'video':
     case 'file':

@@ -33,6 +33,17 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   leaves the field out inherits the default locale's plural whole, never some forms of each, and
   is listed as one fallback. The generated types write the field as `Plural`, and `plural` is
   reserved as a schema name.
+- **Template and plural fields in the dashboard.** The component builder offers two more types,
+  **Text with placeholders** and **Plural text**, each with a **Placeholders** list that refuses a
+  name that is not one, a name past 64 characters, a name listed twice and a twenty-first name;
+  a template's default is held to its placeholders before the save. In the editor a template
+  field has a button per placeholder that writes `{{ name }}` at the caret, and says under the
+  box which placeholders the text must hold as it is typed. A plural field draws one box per form
+  of the locale being edited, each labelled with a number that takes that form (`one · 1`,
+  `few · 2`, `many · 5`, `other · 1.5` in Ukrainian), and a form with the wrong placeholders is
+  told so under its own box. A translation that has not supplied a plural lists it once among its
+  inherited fields, and one that holds its own is not listed whatever forms the default locale
+  has. The preview draws a template as written and a plural by its `other` form.
 
 ## [1.6.3] - 2026-12-23
 

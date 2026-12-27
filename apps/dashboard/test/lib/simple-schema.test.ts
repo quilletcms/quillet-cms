@@ -224,6 +224,76 @@ describe('the kinds a form can edit', () => {
     ])
   })
 
+  it('takes a template with the placeholders it declares', () => {
+    expect(
+      fieldOf({
+        type: 'string',
+        default: 'Hi {{ name }}',
+        'x-quillet': { widget: 'template', placeholders: ['name', 'user.city'] },
+      }),
+    ).toEqual({
+      kind: 'template',
+      name: 'it',
+      label: 'it',
+      required: false,
+      translatable: true,
+      placeholders: ['name', 'user.city'],
+      default: 'Hi {{ name }}',
+    })
+    // None declared is a rule too: the text takes no placeholders.
+    expect(fieldOf({ type: 'string', 'x-quillet': { widget: 'template' } })).toMatchObject({
+      kind: 'template',
+      placeholders: [],
+    })
+  })
+
+  it('takes a plural with the placeholders each form holds', () => {
+    expect(
+      fieldOf({ type: 'object', 'x-quillet': { widget: 'plural', placeholders: ['count'] } }, true),
+    ).toEqual({
+      kind: 'plural',
+      name: 'it',
+      label: 'it',
+      required: true,
+      translatable: true,
+      placeholders: ['count'],
+    })
+  })
+
+  it('takes a template and a plural inside a group', () => {
+    const [group] = fieldsOf(
+      withProperty({
+        type: 'object',
+        properties: {
+          greeting: { type: 'string', 'x-quillet': { widget: 'template', placeholders: ['name'] } },
+          items: { type: 'object', 'x-quillet': { widget: 'plural' } },
+        },
+      }),
+    )
+    expect(group.kind === 'group' && group.fields).toMatchObject([
+      { kind: 'template', name: 'greeting' },
+      { kind: 'plural', name: 'items', placeholders: [] },
+    ])
+  })
+
+  it('refuses placeholders on a field that is neither, as the API does', () => {
+    expect(reasonFor(withProperty({ type: 'string', 'x-quillet': { placeholders: ['a'] } }))).toBe(
+      REASONS.extension('placeholders'),
+    )
+  })
+
+  it('refuses a plural that describes its own forms, which the API refuses too', () => {
+    expect(
+      reasonFor(
+        withProperty({
+          type: 'object',
+          properties: { one: { type: 'string' } },
+          'x-quillet': { widget: 'plural' },
+        }),
+      ),
+    ).toBe(unsupportedKeyword('properties'))
+  })
+
   it('accepts a root that says nothing about additional properties, and one that closes them', () => {
     expect(reasonFor({ type: 'object', properties: {} })).toBeNull()
     expect(reasonFor({ type: 'object', properties: {}, additionalProperties: false })).toBeNull()
