@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
 import { AccessService } from '../src/access/access.service'
+import { BAD_FOLDER_LIMIT } from '../src/access/inputs'
 import { ApiKey, type ApiKeyDocument } from '../src/keys/schemas/api-key.schema'
 import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import {
@@ -219,6 +220,18 @@ describe('access groups and limits', () => {
       expect(Object.keys(refused.body.fields)).toEqual(['path'])
       if (path === 'email/receipts/') expect(refused.body.fields.path).toContain('"email/"')
     }
+  })
+
+  it('names the grammar of a folder path when it refuses one outside it', async () => {
+    for (const path of ['Email/', 'email', 'email//', '.hidden/', '']) {
+      const refused = await setLimit({ kind: 'folder', path, access: 'public' }).expect(422)
+      expect(refused.body.fields).toEqual({ path: BAD_FOLDER_LIMIT })
+    }
+    expect(BAD_FOLDER_LIMIT).toBe(
+      'Use a folder path ending in a slash whose segments start with a lowercase letter or a ' +
+        'digit and hold only lowercase letters, digits, dots, dashes and underscores, such as ' +
+        'email/receipts/.',
+    )
   })
 
   it('refuses a folder above a limited one, a schema folder and a bad lake name', async () => {

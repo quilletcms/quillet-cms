@@ -32,7 +32,10 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   empty or not text, or whose placeholders differ, is refused at the form. A translation that
   leaves the field out inherits the default locale's plural whole, never some forms of each, and
   is listed as one fallback. The generated types write the field as `Plural`, and `plural` is
-  reserved as a schema name.
+  reserved as a schema name. An environment that already has a component named `plural` keeps
+  it, and the built-in type is then generated as `Plural2`. The MCP `validate_document` tool
+  takes a `locale`, the project's default when left out, and checks a plural against that
+  locale's forms as a save does.
 - **Template and plural fields in the dashboard.** The component builder offers two more types,
   **Text with placeholders** and **Plural text**, each with a **Placeholders** list that refuses a
   name that is not one, a name past 64 characters, a name listed twice and a twenty-first name;
@@ -56,7 +59,8 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   (`PATCH …/access/groups/{group}`) carries its keys and limits with it, and deleting one
   (`DELETE …/access/groups/{group}`) is refused with `409 group_in_use` while a key that is not
   revoked belongs to it or a limit names it. Groups and limits belong to the project, not to an
-  environment, and only an owner changes them. A
+  environment, and only an owner changes them. A limit follows the path, not the document: a
+  document renamed or re-created outside a limited folder is no longer covered by that limit. A
   project restored from a backup comes back without its access groups and limits, so limit its
   folders and lakes again before minting delivery keys for it.
 - **A delivery key's access group.** Minting a delivery key takes an optional `group`, and
@@ -72,16 +76,22 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   document the key may read still inlines a `{ "$ref" }` into one. `lake/{name}` refuses a
   limited lake, and serves a lake the key may read whole, whatever folders its copies live in.
   `list` and `search` leave the limited folders' documents out of `items`, `folders`, `hits` and
-  `total`, and refuse a `prefix` inside one; their answers are cached per set of folders denied,
-  so a key never gets an answer cached for a key allowed more. A limit left with no group shuts
+  `total`, and answer a `prefix` inside one as a folder with nothing in it, so a key cannot tell
+  a limited folder from an empty one; their answers are cached per set of folders denied, so a
+  key never gets an answer cached for a key allowed more. A limit left with no group shuts
   every key out, and a key whose group no longer exists reads public content only. A change to a
-  limit or a key's group applies at the API on the key's next request. A shared cache in front
-  of the API must honour `Vary: Authorization`: one that ignores it would serve a limited answer
-  to any key. Such a cache may go on serving an answer it already holds to the same key until
-  that answer's `s-maxage` runs out, and for up to 60 seconds longer while it revalidates
-  (`stale-while-revalidate`). A limit covers documents and data lakes, not asset files: a
-  delivery key that holds `assets:private` opens any private file of the project, whatever its
-  group. A project with no limits is served exactly as before.
+  limit or a key's group applies at the API on the key's next request. An answer shaped by a
+  limit (a document in a limited folder, a limited lake, a listing or a search whose `prefix`
+  lies in a limited folder or above one) is marked `Cache-Control: private, max-age=60` and is
+  not kept by a shared cache; a browser or client cache may keep it for up to 60 seconds. Every
+  other answer, a public document that inlines a limited one and a public lake that holds
+  limited copies included, carries the same `Cache-Control` as before. A limit binds the
+  delivery API only: members, `cli` keys, personal tokens and connected apps still read limited
+  content through the management API. A release before 1.7.0 ignores limits, so rolling back, or
+  an old replica during a rolling update, serves limited content to every delivery key. A limit
+  covers documents and data lakes, not asset files: a delivery key that holds `assets:private`
+  opens any private file of the project, whatever its group. A project with no limits is served
+  exactly as before.
 - **Access in the dashboard.** **Settings → Access**, offered to every role, lists a project's
   access groups and its limited folders and data lakes with the groups that read each. An owner
   creates, renames and deletes groups there, sees which live keys are in each, limits a folder

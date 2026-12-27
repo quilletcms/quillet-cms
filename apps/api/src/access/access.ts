@@ -89,6 +89,34 @@ export function lakeReadable(
 }
 
 /**
+ * Whether the answer for the document `key` is shaped by a limit: the key lies
+ * in a limited folder, whoever is asking.
+ *
+ * Such an answer is not one a shared cache may keep. A public document that
+ * inlines a limited one is not shaped: whoever may read it reads it whole.
+ */
+export function limitShapesDocument(limits: readonly AccessLimit[], key: string): boolean {
+  return limits.some((limit) => limit.kind === 'folder' && key.startsWith(limit.path))
+}
+
+/** Whether the answer for the lake `name` is shaped by a limit: the lake has one of its own. */
+export function limitShapesLake(limits: readonly AccessLimit[], name: string): boolean {
+  return limits.some((limit) => limit.kind === 'lake' && limit.path === name)
+}
+
+/**
+ * Whether a listing or a search under `prefix` is shaped by a limit: the
+ * prefix lies in a limited folder or above one. `''` lies above every folder,
+ * so with no prefix that is whenever the project limits any folder.
+ */
+export function limitShapesListing(limits: readonly AccessLimit[], prefix: string): boolean {
+  return limits.some(
+    (limit) =>
+      limit.kind === 'folder' && (prefix.startsWith(limit.path) || limit.path.startsWith(prefix)),
+  )
+}
+
+/**
  * A short, stable name for a set of denied folders: `-` for none, otherwise 16
  * hex characters of the SHA-256 of the sorted folders joined by newlines.
  *

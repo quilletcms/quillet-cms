@@ -1226,6 +1226,11 @@ describe('the delivery api under access limits', () => {
     await harness?.close()
   })
 
+  /** What every live answer carries when no limit shapes it. */
+  const SHARED = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+  /** What a live answer a limit shapes carries instead. */
+  const LIMITED = 'private, max-age=60'
+
   /** What a reader is told about a document that does not exist. */
   const missing = async () => (await fx.d.M.content('email/nothing').expect(404)).body
 
@@ -1267,7 +1272,8 @@ describe('the delivery api under access limits', () => {
     // A token opens every listing of its environment, whatever key it names.
     const outside = await fx.d.W.list({ ...everything, preview: token }).expect(200)
     expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
-    await fx.d.W.list({ prefix: 'email/', preview: token }).expect(404)
+    const inLimit = await fx.d.W.list({ prefix: 'email/', preview: token }).expect(200)
+    expect(inLimit.body).toMatchObject({ folder: null, folders: [], items: [] })
   })
 
   it('inlines a limited document into a public one that points at it', async () => {
@@ -1276,7 +1282,7 @@ describe('the delivery api under access limits', () => {
     expect(res.body._meta.refs).toEqual([expect.objectContaining({ key: 'email/welcome' })])
   })
 
-  it('leaves a limited folder out of a listing, and refuses a listing inside it', async () => {
+  it('leaves a limited folder out of a listing', async () => {
     // The key inside lists first: an entry it left behind must not answer W.
     const inside = await fx.d.M.list(everything).expect(200)
     expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
@@ -1285,10 +1291,20 @@ describe('the delivery api under access limits', () => {
     const outside = await fx.d.W.list(everything).expect(200)
     expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
     expect(pathsOf(outside.body)).not.toContain('email/')
+  })
 
-    const refused = await fx.d.W.list({ prefix: 'email/' }).expect(404)
-    expect(refused.body).toEqual((await fx.d.W.list({ prefix: 'not-a-prefix' }).expect(404)).body)
-    await fx.d.N.list({ prefix: 'email/' }).expect(404)
+  it('lists a prefix inside a limited folder as one with nothing under it, for a key outside', async () => {
+    // The key inside lists first: an entry it left behind must not answer W.
+    const inside = await fx.d.M.list({ prefix: 'email/' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome'])
+
+    for (const reader of ['W', 'N'] as const) {
+      const denied = await fx.d[reader].list({ prefix: 'email/' }).expect(200)
+      const empty = await fx.d[reader].list({ prefix: 'nothing/' }).expect(200)
+      expect(denied.body).toMatchObject({ folder: null, folders: [], items: [] })
+      expect({ ...denied.body, prefix: '-' }).toEqual({ ...empty.body, prefix: '-' })
+      expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+    }
   })
 
   it('answers a key outside a limit its own listing for the ETag of the listing inside', async () => {
@@ -1308,6 +1324,69 @@ describe('the delivery api under access limits', () => {
     expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
     await fx.d.M.list({ prefix: 'email/' }).expect(200)
   })
+
+  it('marks an answer a limit shapes private, and leaves every other answer as it was', async () => {
+    const answers = [
+      // A document in a limited folder, and one beside it.
+      [fx.d.M.content('email/welcome'), LIMITED],
+      [fx.d.M.content('site/home'), SHARED],
+      // A public document that inlines a limited one, read from inside and out.
+      [fx.d.M.content('site/card', { refs: 1 }), SHARED],
+      [fx.d.W.content('site/card', { refs: 1 }), SHARED],
+      // A limited lake, and a public one that holds limited copies.
+      [fx.d.M.lake('mail'), LIMITED],
+      [fx.d.M.lake('all'), SHARED],
+      [fx.d.W.lake('all'), SHARED],
+      // A listing or a search with no prefix, a prefix in a limit, and one beside it.
+      [fx.d.M.list(everything), LIMITED],
+      [fx.d.M.list({ prefix: 'email/' }), LIMITED],
+      [fx.d.M.list({ prefix: 'site/' }), SHARED],
+      [fx.d.M.search({ q: 'unicorn' }), LIMITED],
+      [fx.d.M.search({ q: 'unicorn', prefix: 'email/' }), LIMITED],
+      [fx.d.M.search({ q: 'unicorn', prefix: 'site/' }), SHARED],
+    ] as const
+    for (const [answer, cacheControl] of answers) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, cacheControl])
+      expect(res.headers.vary).toBe('Authorization')
+    }
+  })
+
+  it('answers a 304 with the Cache-Control its 200 carries', async () => {
+    const reads = [
+      () => fx.d.M.content('email/welcome'),
+      () => fx.d.M.content('site/home'),
+      () => fx.d.M.lake('mail'),
+      () => fx.d.M.list(everything),
+      () => fx.d.M.search({ q: 'unicorn', prefix: 'site/' }),
+    ]
+    for (const read of reads) {
+      const first = await read().expect(200)
+      const again = await read()
+        .set('If-None-Match', first.headers.etag as string)
+        .expect(304)
+      expect(again.headers['cache-control']).toBe(first.headers['cache-control'])
+      expect(again.headers.vary).toBe('Authorization')
+    }
+  })
+
+  it('answers every route of a project with no limits as a shared cache may keep it', async () => {
+    const open = await seedAccessProject(harness.app, owner)
+    await open.setLimit('folder', 'email/', 'public')
+    await open.setLimit('lake', 'mail', 'public')
+    for (const answer of [
+      open.d.M.content('email/welcome'),
+      open.d.M.lake('mail'),
+      open.d.M.list(everything),
+      open.d.M.list({ prefix: 'email/' }),
+      open.d.M.search({ q: 'unicorn' }),
+      open.d.M.search({ q: 'unicorn', prefix: 'email/' }),
+    ]) {
+      const res = await answer.expect(200)
+      expect([res.req.path, res.headers['cache-control']]).toEqual([res.req.path, SHARED])
+      expect(res.headers.vary).toBe('Authorization')
+    }
+  }, 60_000)
 
   it('reads a key row with no group field as a key in no group', async () => {
     const { key, d } = await fx.mint()

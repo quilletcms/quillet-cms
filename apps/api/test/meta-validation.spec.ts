@@ -17,7 +17,7 @@ import {
   PATTERN_WILL_NOT_COMPILE,
   PLACEHOLDER_NAME_INVALID,
   PLACEHOLDERS_NEED_WIDGET,
-  PLURAL_DEFINES_ITS_SHAPE,
+  pluralDefinesItsShape,
   PLURAL_IS_FIELD,
   placeholdersAtMost,
   PREVIEW_IS_ROOT,
@@ -354,13 +354,19 @@ describe('the component settings', () => {
     expect(withItems(plural)).toBeNull()
     expect(withItems({ type: 'object', 'x-quillet': { widget: 'plural' } })).toBeNull()
     expect(withItems({ ...plural, properties: { one: { type: 'string' } } })).toEqual({
-      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove properties.',
     })
     expect(withItems({ ...plural, required: ['other'] })).toEqual({
-      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove required.',
     })
     expect(withItems({ ...plural, additionalProperties: false })).toEqual({
-      'content.properties.items.x-quillet': PLURAL_DEFINES_ITS_SHAPE,
+      'content.properties.items.x-quillet':
+        'A plural field defines its own forms: remove additionalProperties.',
+    })
+    expect(withItems({ ...plural, required: ['other'], additionalProperties: false })).toEqual({
+      'content.properties.items.x-quillet': pluralDefinesItsShape('required'),
     })
     expect(withItems({ type: 'string', 'x-quillet': { widget: 'plural' } })).toEqual({
       'content.properties.items.x-quillet': WIDGET_NEEDS_OBJECT,

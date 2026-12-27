@@ -235,9 +235,11 @@ export const PLACEHOLDERS_NEED_WIDGET = 'Only a template or a plural field decla
  * which forms there are depends on the row's locale, which a schema does not
  * know — so the forms are the widget's to define, checked per row, and any
  * `properties`, `required` or `additionalProperties` written beside it would
- * be a second, locale-blind answer to the same question.
+ * be a second, locale-blind answer to the same question. Names the keyword
+ * found, the first of the three when there are several.
  */
-export const PLURAL_DEFINES_ITS_SHAPE = 'A plural field defines its own forms: remove properties.'
+export const pluralDefinesItsShape = (keyword: string): string =>
+  `A plural field defines its own forms: remove ${keyword}.`
 
 /**
  * What a `plural` on a component's root is told.
@@ -1139,12 +1141,11 @@ function checkXQuillet(
     if (keyword.widget === 'template' && type !== 'string') {
       at(fields, path, TEMPLATE_NEEDS_STRING)
     }
-    if (
-      keyword.widget === 'plural' &&
-      PLURAL_SHAPE_KEYWORDS.some((name) => object[name] !== undefined)
-    ) {
-      at(fields, path, PLURAL_DEFINES_ITS_SHAPE)
-    }
+    const shape =
+      keyword.widget === 'plural'
+        ? PLURAL_SHAPE_KEYWORDS.find((name) => object[name] !== undefined)
+        : undefined
+    if (shape !== undefined) at(fields, path, pluralDefinesItsShape(shape))
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)

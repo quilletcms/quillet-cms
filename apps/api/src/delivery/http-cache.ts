@@ -13,9 +13,19 @@ import { ifNoneMatches } from '../common/http/if-none-match'
  * edge, because the edge is the copy an invalidation can reach and a
  * browser's is not; and `stale-while-revalidate` so a reader whose copy has
  * just expired gets the old page instantly while the fetch happens behind
- * them.
+ * them. An answer an access limit shapes is not this one: see `LIMITED`.
  */
 const LIVE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+
+/**
+ * An answer about what is live now that an access limit shapes.
+ *
+ * `private`, so no shared cache keeps it: which keys may read it is decided on
+ * every request, and a limit must not depend on a cache in front honouring
+ * `Vary: Authorization`. The browser's or the client's own cache may still keep
+ * it for as long as a `LIVE` answer.
+ */
+const LIMITED = 'private, max-age=60'
 
 /**
  * A time-travel read is never cached anywhere.
@@ -27,7 +37,8 @@ const LIVE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 const PINNED = 'no-store'
 
 /**
- * Which of the three answers is being written.
+ * Which of the four answers is being written. `live` and `limited` are both
+ * about what is live now; `limited` is the one an access limit shapes.
  *
  * A preview read is never cached and never revalidated: `no-store` as a pinned
  * read answers, and — unlike a pinned read — **no `ETag`**. What was live at an
@@ -36,7 +47,7 @@ const PINNED = 'no-store'
  * keystroke breaks. No tag also means no 304, which is what keeps the "leaves
  * the cache untouched" property honest at the edge as well as in Redis.
  */
-export type CacheMode = 'live' | 'pinned' | 'preview'
+export type CacheMode = 'live' | 'limited' | 'pinned' | 'preview'
 
 /**
  * Writes the caching headers for a delivery answer, and reports whether the
@@ -77,7 +88,7 @@ export function withCacheHeaders(
 
   const etag = `W/"${contentHash}"`
   res.setHeader('ETag', etag)
-  res.setHeader('Cache-Control', mode === 'pinned' ? PINNED : LIVE)
+  res.setHeader('Cache-Control', mode === 'pinned' ? PINNED : mode === 'limited' ? LIMITED : LIVE)
 
   const header = req.headers['if-none-match']
   if (!ifNoneMatches(typeof header === 'string' ? header : undefined, etag)) {

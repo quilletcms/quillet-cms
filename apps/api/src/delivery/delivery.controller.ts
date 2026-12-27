@@ -14,6 +14,9 @@ import {
   accessFingerprint,
   deniedFolders,
   lakeReadable,
+  limitShapesDocument,
+  limitShapesLake,
+  limitShapesListing,
   limitsOf,
   underAny,
   type AccessLimit,
@@ -63,21 +66,24 @@ const CACHE_HEADERS = {
   },
   'Cache-Control': {
     description:
-      'Short in the browser and longer at the edge, because the edge is the copy a ' +
-      'publish can invalidate. `no-store` for a pinned `?at=` read, and for a ' +
-      '`?preview=` read, which also carries no `ETag`. A change to an access limit or to a ' +
-      'key’s group applies here on the next request, but a shared cache may go on serving ' +
-      'an answer it already holds to the same key until that answer’s `s-maxage` runs out, ' +
-      'and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A ' +
-      'shared cache must honour `Vary: Authorization`: one that ignores it would serve a ' +
-      'limited answer to any key.',
+      '`public, max-age=60, s-maxage=300, stale-while-revalidate=60`: short in the browser ' +
+      'and longer at the edge, because the edge is the copy a publish can invalidate. ' +
+      '`no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries ' +
+      'no `ETag`. An answer shaped by an access limit is `private, max-age=60` instead, and ' +
+      'is not kept by a shared cache; a browser or client cache may keep it for up to 60 ' +
+      'seconds. That is a document in a limited folder, a limited lake, and a listing or a ' +
+      'search whose `prefix` lies in a limited folder or above one — with no `prefix`, ' +
+      'whenever the project limits a folder. A change to an access limit or to a key’s ' +
+      'group applies here on the next request, except to a copy a browser or client cache ' +
+      'already holds.',
     schema: { type: 'string' },
   },
   Vary: {
     description:
       '`Authorization`, always: two projects’ keys address the same URL shape, and a ' +
       'shared cache that ignored the credential would hand one project’s content to ' +
-      'another’s reader.',
+      'another’s reader. An answer shaped by an access limit does not rely on it: it is ' +
+      'never kept by a shared cache.',
     schema: { type: 'string' },
   },
 }
@@ -222,7 +228,8 @@ export class DeliveryController {
     // After the token, so a limited document and a missing one answer alike
     // with or without one; before the cache and before `If-None-Match`, so no
     // answer a key inside the limit was given ever reaches a key outside it.
-    if (underAny(key, accessOf(req).denied)) throw new NotFoundException(NOT_FOUND)
+    const { limits, denied } = accessOf(req)
+    if (underAny(key, denied)) throw new NotFoundException(NOT_FOUND)
 
     const produce = async (): Promise<ResolvedDocument | null> => {
       const resolved = await this.resolver.resolve(
@@ -271,7 +278,7 @@ export class DeliveryController {
       req,
       res,
       document._meta.contentHash,
-      preview ? 'preview' : at ? 'pinned' : 'live',
+      preview ? 'preview' : at ? 'pinned' : limitShapesDocument(limits, key) ? 'limited' : 'live',
     )
     return notModified ? undefined : document
   }
@@ -367,7 +374,12 @@ export class DeliveryController {
     )
     if (!lake) throw new NotFoundException(NOT_FOUND)
 
-    const { notModified } = withCacheHeaders(req, res, lake._meta.contentHash, 'live')
+    const { notModified } = withCacheHeaders(
+      req,
+      res,
+      lake._meta.contentHash,
+      limitShapesLake(limits, name) ? 'limited' : 'live',
+    )
     return notModified ? undefined : lake
   }
 
@@ -391,7 +403,8 @@ export class DeliveryController {
       'It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and ' +
       '`preview` and `at` together is a 422. ' +
       'For a delivery key outside the groups a folder is limited to, the folder’s documents ' +
-      'are left out of `items` and `folders`, and a `prefix` inside it is a 404.',
+      'are left out of `items` and `folders`, and a `prefix` inside it lists as a folder ' +
+      'with nothing in it: no `folder`, no `folders`, no `items`.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,
@@ -430,10 +443,9 @@ export class DeliveryController {
     // No key and no locale to compare against: a listing is not one document,
     // and the token still binds the project and the environment (§6).
     if (parsed.preview) this.assertPreviewScope(ctx, parsed.preview, null)
-    // Inside a denied folder there is nothing this key may list. Anywhere else
-    // the denied folders are left out by the query, and the cache entry is the
-    // denied set's.
-    if (underAny(parsed.prefix, parsed.denied)) throw new NotFoundException(NOT_FOUND)
+    // The denied folders are left out by the query, and the cache entry is the
+    // denied set's. A prefix inside one is not refused: it lists as a folder
+    // with nothing in it, so a key cannot tell a limited folder from an empty one.
 
     const produce = () => this.queries.list(ctx, parsed, parsed.preview ? 'draft' : 'published')
     // The content route's bypass, for the same two reasons, and no cache key
@@ -463,7 +475,13 @@ export class DeliveryController {
       req,
       res,
       contentHash(listing),
-      parsed.preview ? 'preview' : parsed.at ? 'pinned' : 'live',
+      parsed.preview
+        ? 'preview'
+        : parsed.at
+          ? 'pinned'
+          : limitShapesListing(access.limits, parsed.prefix)
+            ? 'limited'
+            : 'live',
     )
     return notModified ? undefined : listing
   }
@@ -493,7 +511,8 @@ export class DeliveryController {
       'it stores one state, the present. A project that has turned search off answers ' +
       '**404**: the route does not exist for it. ' +
       'For a delivery key outside the groups a folder is limited to, the folder’s pages are ' +
-      'left out of `hits` and of `total`, and a `prefix` inside it is a 404.',
+      'left out of `hits` and of `total`, and a `prefix` inside it answers as a folder with ' +
+      'nothing in it: no `hits`, `total` 0.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: searchQuerySchema,
@@ -535,9 +554,8 @@ export class DeliveryController {
 
     const access = accessOf(req)
     const parsed = { ...parseSearchQuery(project, query), denied: access.denied }
-    // As on `list`: refused inside a denied folder, filtered in the query
-    // elsewhere, and cached per denied set.
-    if (underAny(parsed.prefix, parsed.denied)) throw new NotFoundException(NOT_FOUND)
+    // As on `list`: filtered in the query, a prefix inside a denied folder
+    // included, and cached per denied set.
     const ctx = contextOf(req)
 
     const produce = () => this.searches.search(ctx, parsed)
@@ -557,11 +575,17 @@ export class DeliveryController {
       produce,
     )
 
-    // `live`, like a listing: a search answer is public, changes when a publish
-    // changes it, and a 304 on a repeated query is the cheapest possible
-    // answer. Hashed rather than carried, for the reason a listing's is —
-    // there is no stored hash of an assembled answer.
-    const { notModified } = withCacheHeaders(req, res, contentHash(result), 'live')
+    // `live`, like a listing: a search answer changes when a publish changes
+    // it, and a 304 on a repeated query is the cheapest possible answer —
+    // `limited` where a limit shapes it, as a listing's. Hashed rather than
+    // carried, for the reason a listing's is: there is no stored hash of an
+    // assembled answer.
+    const { notModified } = withCacheHeaders(
+      req,
+      res,
+      contentHash(result),
+      limitShapesListing(access.limits, parsed.prefix) ? 'limited' : 'live',
+    )
     return notModified ? undefined : result
   }
 }

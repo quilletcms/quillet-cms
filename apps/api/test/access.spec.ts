@@ -5,6 +5,9 @@ import {
   accessFingerprint,
   deniedFolders,
   lakeReadable,
+  limitShapesDocument,
+  limitShapesLake,
+  limitShapesListing,
   limitsOf,
   nestingProblem,
   underAny,
@@ -97,6 +100,35 @@ describe('access rules', () => {
     expect(deniedFolders(mixed, null)).toEqual(['web/'])
     expect(lakeReadable(mixed, 'web', null)).toBe(true)
     expect(nestingProblem(mixed, 'email/')).toBeNull()
+  })
+
+  it('says a document is shaped by a limit when its key lies in any limited folder', () => {
+    expect(limitShapesDocument(limits, 'email/welcome')).toBe(true)
+    expect(limitShapesDocument(limits, 'vault/deep/key')).toBe(true)
+    expect(limitShapesDocument(limits, 'emails/welcome')).toBe(false)
+    expect(limitShapesDocument(limits, 'docs/intro')).toBe(false)
+    // A lake limit names a lake, not a folder of its name.
+    expect(limitShapesDocument(limits, 'backend/notes')).toBe(false)
+    expect(limitShapesDocument([], 'email/welcome')).toBe(false)
+  })
+
+  it('says a lake is shaped by a limit only when it has one of its own', () => {
+    expect(limitShapesLake(limits, 'backend')).toBe(true)
+    expect(limitShapesLake(limits, 'web')).toBe(false)
+    expect(limitShapesLake([{ kind: 'folder', path: 'web/', groupIds: [] }], 'web')).toBe(false)
+    expect(limitShapesLake([], 'backend')).toBe(false)
+  })
+
+  it('says a listing is shaped by a limit when its prefix lies in a limited folder or above one', () => {
+    expect(limitShapesListing(limits, 'email/')).toBe(true)
+    expect(limitShapesListing(limits, 'email/receipts/')).toBe(true)
+    expect(limitShapesListing([{ kind: 'folder', path: 'a/b/', groupIds: [] }], 'a/')).toBe(true)
+    // No prefix lies above every folder.
+    expect(limitShapesListing(limits, '')).toBe(true)
+    expect(limitShapesListing(limits, 'docs/')).toBe(false)
+    expect(limitShapesListing(limits, 'emails/')).toBe(false)
+    expect(limitShapesListing([{ kind: 'lake', path: 'backend', groupIds: [] }], '')).toBe(false)
+    expect(limitShapesListing([], '')).toBe(false)
   })
 
   it('names groups in lowercase with dashes, at most 64 characters', () => {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BAD_PREFIX, isFolderPrefix } from '../documents/inputs'
+import { isFolderPrefix } from '../documents/inputs'
 import { LAKES_PREFIX, isValidLakeName } from '../documents/lake-key'
 import { SCHEMAS_SEGMENT } from '../documents/key.util'
 import { GROUP_NAME, MAX_GROUPS, MAX_LIMITS } from './access'
@@ -18,6 +18,15 @@ export const KEY_IS_REVOKED = 'A revoked key cannot change group.'
 export const LIMIT_A_LAKE_BY_NAME = 'Limit a data lake by its name, with kind "lake".'
 /** The sentence a limit on `_schemas/` is refused with: components are not content. */
 export const SCHEMAS_ARE_NOT_CONTENT = 'Components are not content, and are not limited.'
+/**
+ * The sentence a folder limit whose `path` is no folder is refused with: the
+ * grammar a listing's prefix has, spelled out, because `Email/` ends in a
+ * slash and is still refused.
+ */
+export const BAD_FOLDER_LIMIT =
+  'Use a folder path ending in a slash whose segments start with a lowercase letter or a ' +
+  'digit and hold only lowercase letters, digits, dots, dashes and underscores, such as ' +
+  'email/receipts/.'
 /** The sentence a lake limit whose `path` is no lake name is refused with. */
 export const BAD_LAKE_LIMIT = 'Use a data lake’s name, such as checkout-errors.'
 /** The sentence a limited limit sent without `groups` is refused with. */
@@ -68,7 +77,7 @@ export type SetLimitInput = z.infer<typeof setLimitSchema>
  */
 export function pathProblem(kind: 'folder' | 'lake', path: string): string | null {
   if (kind === 'lake') return isValidLakeName(path) ? null : BAD_LAKE_LIMIT
-  if (path === '' || !isFolderPrefix(path)) return BAD_PREFIX
+  if (path === '' || !isFolderPrefix(path)) return BAD_FOLDER_LIMIT
   if (path.startsWith(SCHEMAS_PREFIX)) return SCHEMAS_ARE_NOT_CONTENT
   if (path.startsWith(LAKES_PREFIX)) return LIMIT_A_LAKE_BY_NAME
   return null

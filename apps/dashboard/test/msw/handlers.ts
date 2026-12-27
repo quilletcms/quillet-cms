@@ -101,6 +101,10 @@ const COULD_NOT_MOVE_KEY = 'Could not change the key’s access group.'
 const LIST_THE_GROUPS = 'List the groups that may read it, or none for no key at all.'
 const PUBLIC_TAKES_NO_GROUPS = 'Public content is not limited to groups.'
 const BAD_LAKE_LIMIT = 'Use a data lake’s name, such as checkout-errors.'
+const BAD_FOLDER_LIMIT =
+  'Use a folder path ending in a slash whose segments start with a lowercase letter or a ' +
+  'digit and hold only lowercase letters, digits, dots, dashes and underscores, such as ' +
+  'email/receipts/.'
 const LIMIT_A_LAKE_BY_NAME = 'Limit a data lake by its name, with kind "lake".'
 const SCHEMAS_ARE_NOT_CONTENT = 'Components are not content, and are not limited.'
 const MAX_LIMITS = 200
@@ -394,7 +398,7 @@ function groupNameProblem(name: string): string | null {
 function limitPathProblem(kind: AccessLimitView['kind'], path: string): string | null {
   if (kind === 'lake') return isValidLakeName(path) ? null : BAD_LAKE_LIMIT
   const reserved = path === SCHEMAS_PREFIX || path === SINGLETONS_PREFIX || path === '_lakes/'
-  if (path === '' || !(reserved || isValidPrefix(path))) return BAD_PREFIX
+  if (path === '' || !(reserved || isValidPrefix(path))) return BAD_FOLDER_LIMIT
   if (path.startsWith(SCHEMAS_PREFIX)) return SCHEMAS_ARE_NOT_CONTENT
   if (path.startsWith('_lakes/')) return LIMIT_A_LAKE_BY_NAME
   return null

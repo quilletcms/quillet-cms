@@ -361,20 +361,31 @@ describe('the delivery search route under access limits', () => {
     expect(res.body.total).toBe(1)
   })
 
-  it('refuses a search inside a limited folder, as one for a prefix that is not a folder', async () => {
-    const refused = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).expect(404)
-    expect(refused.body).toEqual(
-      (await fx.d.W.search({ q: 'unicorn', prefix: 'not-a-prefix' }).expect(404)).body,
-    )
-    await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+  it('answers a search inside a limited folder as one in a folder with nothing in it', async () => {
+    // The key inside asks first, so a shared cache entry would be there to serve.
+    const inside = await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome'])
+
+    for (const reader of ['W', 'N'] as const) {
+      const denied = await fx.d[reader].search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+      const empty = await fx.d[reader].search({ q: 'unicorn', prefix: 'nothing/' }).expect(200)
+      expect(denied.body).toMatchObject({ hits: [], total: 0 })
+      expect(denied.body).toEqual(empty.body)
+      expect(Object.keys(denied.headers).sort()).toEqual(Object.keys(empty.headers).sort())
+    }
   })
 
-  it('refuses a key outside a limit before a conditional request is answered', async () => {
+  it('answers a key outside a limit its own search for the ETag of the search inside', async () => {
     const inside = await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
     const outside = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).set(
       'If-None-Match',
-      inside.headers.etag as string,
+      etag,
     )
-    expect(outside.status).toBe(404)
+    expect(outside.status).toBe(200)
+    expect(outside.body).toMatchObject({ hits: [], total: 0 })
+    expect(outside.headers.etag).not.toBe(etag)
   })
 })
