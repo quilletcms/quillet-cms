@@ -105,6 +105,25 @@ describe('the delivery cache', () => {
       expect(denied).not.toBe(plain)
     })
 
+    it('never gives a listing under a denied set the key of a plain listing', async () => {
+      // No segment of a listing's key can hold a colon, so a tag or a prefix
+      // spelled like a fingerprint still never lines up with one.
+      const fingerprint = '0123456789abcdef'
+      const denied = [
+        await cache.listKey('p', 'e', '', 1, 'en-US', [], fingerprint),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide'], fingerprint),
+      ]
+      const plain = [
+        await cache.listKey('p', 'e', '', 1, 'en-US'),
+        await cache.listKey('p', 'e', '', 1, 'en-US', [fingerprint]),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide']),
+        await cache.listKey('p', 'e', 'docs/', 1, 'en-US', ['guide', fingerprint]),
+        await cache.listKey('p', 'e', `${fingerprint}/`, 1, 'en-US'),
+        await cache.listKey('p', 'e', `docs/${fingerprint}/`, 1, 'en-US', ['guide']),
+      ]
+      for (const key of denied) expect(plain).not.toContain(key)
+    })
+
     it('counts the generation of each environment separately', async () => {
       await cache.bumpGeneration('e1')
       expect(await cache.generation('e1')).toBe(1)

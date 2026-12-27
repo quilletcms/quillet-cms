@@ -143,8 +143,11 @@ export class DeliveryCacheService {
    * read, because a listing leaves those out: two keys denied the same folders
    * share an entry, and keys denied different ones never do. It is appended
    * only when something is denied, so a project with no limits keeps the
-   * entries it had. A tag holds no colon, so the suffix cannot be mistaken for
-   * part of the tag filter.
+   * entries it had. No segment before it can hold a colon — a prefix is a
+   * folder path, a locale is a tag such as `en-US`, the tags are slugs and the
+   * rest are ids and numbers — so a plain key always has eight segments and a
+   * fingerprinted one nine, and the two never meet, whatever a tag or a prefix
+   * is spelled like.
    */
   async listKey(
     projectId: string,

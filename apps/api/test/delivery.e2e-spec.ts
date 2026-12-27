@@ -1213,12 +1213,13 @@ describe('the delivery rate limit', () => {
 
 describe('the delivery api under access limits', () => {
   let harness: TestApp
+  let owner: string[]
   let fx: AccessFixture
 
   beforeAll(async () => {
     harness = await withTestApp()
-    const { cookie } = await registerAndLogin(harness.app)
-    fx = await seedAccessProject(harness.app, cookie)
+    owner = (await registerAndLogin(harness.app)).cookie
+    fx = await seedAccessProject(harness.app, owner)
   }, 60_000)
 
   afterAll(async () => {
@@ -1290,6 +1291,17 @@ describe('the delivery api under access limits', () => {
     await fx.d.N.list({ prefix: 'email/' }).expect(404)
   })
 
+  it('answers a key outside a limit its own listing for the ETag of the listing inside', async () => {
+    const inside = await fx.d.M.list(everything).expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
+    const outside = await fx.d.W.list(everything).set('If-None-Match', etag)
+    expect(outside.status).toBe(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    expect(outside.headers.etag).not.toBe(etag)
+  })
+
   it('answers the key inside its whole listing after a key outside was answered', async () => {
     await fx.d.W.list(everything).expect(200)
     const inside = await fx.d.M.list(everything).expect(200)
@@ -1314,12 +1326,16 @@ describe('the delivery api under access limits', () => {
     await fx.d.W.content('email/welcome').expect(404)
   })
 
-  it('reads public content only for a key whose group no longer exists', async () => {
-    const { key, d } = await fx.mint('mail')
-    await fx.strandKey(key.keyId)
-    await d.content('email/welcome').expect(404)
-    await d.content('site/home').expect(200)
-  })
+  it('holds a key whose group no longer exists to the limits that still name that group', async () => {
+    // A project of its own: the group goes from the project's row while the
+    // key and the limit on `email/` both still hold its id, so only a check
+    // that the group exists keeps the key out.
+    const gone = await seedAccessProject(harness.app, owner)
+    await gone.d.M.content('email/welcome').expect(200)
+    await gone.dropGroup('mail')
+    await gone.d.M.content('email/welcome').expect(404)
+    await gone.d.M.content('site/home').expect(200)
+  }, 60_000)
 
   it('shuts every key out of a limit that loses its last group', async () => {
     await fx.d.M.content('email/welcome').expect(200)

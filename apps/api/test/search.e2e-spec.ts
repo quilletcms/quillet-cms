@@ -344,6 +344,23 @@ describe('the delivery search route under access limits', () => {
     expect(outside.body.total).toBe(1)
   })
 
+  it('answers the key inside its whole search after a key outside was answered', async () => {
+    const q = 'unicorn lives writes'
+    const outside = await fx.d.W.search({ q }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/home'])
+    expect(outside.body.total).toBe(1)
+
+    const inside = await fx.d.M.search({ q }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/home'])
+    expect(inside.body.total).toBe(2)
+  })
+
+  it('searches a folder a key may read, with folders denied to it', async () => {
+    const res = await fx.d.W.search({ q: 'unicorn', prefix: 'site/' }).expect(200)
+    expect(keysOf(res.body)).toEqual(['site/home'])
+    expect(res.body.total).toBe(1)
+  })
+
   it('refuses a search inside a limited folder, as one for a prefix that is not a folder', async () => {
     const refused = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).expect(404)
     expect(refused.body).toEqual(

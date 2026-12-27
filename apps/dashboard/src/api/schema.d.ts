@@ -10126,7 +10126,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10141,7 +10141,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10245,7 +10245,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10260,7 +10260,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10368,7 +10368,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10383,7 +10383,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10495,7 +10495,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;
@@ -10510,7 +10510,7 @@ export interface operations {
                 headers: {
                     /** @description Weak, and taken from the resolved answer — not from where it came from. */
                     ETag?: string;
-                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out. */
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out, and for up to 60 seconds longer while it revalidates (`stale-while-revalidate`). A shared cache must honour `Vary: Authorization`: one that ignores it would serve a limited answer to any key. */
                     "Cache-Control"?: string;
                     /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
                     Vary?: string;

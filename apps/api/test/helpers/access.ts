@@ -1,9 +1,10 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
-import { Types, type Model } from 'mongoose'
+import type { Model } from 'mongoose'
 import request from 'supertest'
 import { EnvironmentsService } from '../../src/environments/environments.service'
 import { ApiKey, type ApiKeyDocument } from '../../src/keys/schemas/api-key.schema'
+import { Project, type ProjectDocument } from '../../src/projects/schemas/project.schema'
 import {
   basicAuth,
   createKey,
@@ -47,8 +48,11 @@ export type AccessFixture = {
   ) => Promise<void>
   /** Moves a key to another group, or to none, as the owner. */
   moveKey: (keyId: string, group: string | null) => Promise<void>
-  /** Points a key's stored `groupId` at a group the project does not have. */
-  strandKey: (keyId: string) => Promise<void>
+  /**
+   * Takes a group out of the project's groups, straight in Mongo, and nothing
+   * else: every key in it and every limit naming it still hold its id.
+   */
+  dropGroup: (name: string) => Promise<void>
   /** Removes `groupId` from a key's row, as a row minted before access groups has none. */
   forgetKeyGroup: (keyId: string) => Promise<void>
 }
@@ -137,8 +141,9 @@ export async function seedAccessProject(
     mint,
     setLimit,
     moveKey,
-    strandKey: async (keyId) => {
-      await keyRows().updateOne({ keyId }, { $set: { groupId: new Types.ObjectId() } })
+    dropGroup: async (name) => {
+      const projects = app.get<Model<ProjectDocument>>(getModelToken(Project.name))
+      await projects.updateOne({ slug: project.slug }, { $pull: { accessGroups: { name } } })
     },
     forgetKeyGroup: async (keyId) => {
       await keyRows().collection.updateOne({ keyId }, { $unset: { groupId: '' } })

@@ -75,9 +75,13 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   `total`, and refuse a `prefix` inside one; their answers are cached per set of folders denied,
   so a key never gets an answer cached for a key allowed more. A limit left with no group shuts
   every key out, and a key whose group no longer exists reads public content only. A change to a
-  limit or a key's group applies at the API on the key's next request, but a shared cache in
-  front of it may go on serving an answer it already holds to the same key until that answer's
-  `s-maxage` runs out. A project with no limits is served exactly as before.
+  limit or a key's group applies at the API on the key's next request. A shared cache in front
+  of the API must honour `Vary: Authorization`: one that ignores it would serve a limited answer
+  to any key. Such a cache may go on serving an answer it already holds to the same key until
+  that answer's `s-maxage` runs out, and for up to 60 seconds longer while it revalidates
+  (`stale-while-revalidate`). A limit covers documents and data lakes, not asset files: a
+  delivery key that holds `assets:private` opens any private file of the project, whatever its
+  group. A project with no limits is served exactly as before.
 
 ## [1.6.3] - 2026-12-23
 
