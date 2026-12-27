@@ -14,8 +14,9 @@ exactly the `{{ name }}` placeholders it declares, and a `plural` field holds on
 each plural form of the row's locale; the component builder and the editor offer both. Access
 groups limit a folder or a data lake to chosen delivery keys: the delivery API answers every
 other key as it answers for content that does not exist, and an owner manages groups and limits
-under **Settings → Access**. Before upgrading, read Added and Changed: a field takes at most 20
-placeholder names of at most 64 characters each, `plural` is reserved as a schema name (an
+under **Settings → Access**. Before upgrading, read Added and Changed: a project restored from
+a backup comes back without its access groups and limits, so its folders and lakes have to be
+limited again before delivery keys are minted for it, `plural` is reserved as a schema name (an
 environment that already has a component of that name keeps it, and the built-in type is then
 generated as `Plural2`), and a text field with a `pattern` is now edited in the form. A release
 before 1.7.0 ignores limits, so rolling back, or an old replica during a rolling update, serves

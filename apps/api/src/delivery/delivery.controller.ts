@@ -88,9 +88,10 @@ const CACHE_HEADERS = {
       '`Authorization`, always: two projects’ keys address the same URL shape, and a ' +
       'shared cache that ignored the credential would hand one project’s content to ' +
       'another’s reader. An answer that holds content an access limit protects does not ' +
-      'rely on it: it is not kept by a shared cache, with two exceptions that are kept by ' +
-      'one and do rely on it: a public document that inlines a record from a limited ' +
-      'folder, and a public lake that holds copies from one.',
+      'rely on it, because it is never kept by a shared cache. Two answers that hold ' +
+      'content from a limited folder or lake are kept by a shared cache and do rely on it: ' +
+      'a public document that inlines a record from a limited folder, and a public lake ' +
+      'that holds copies from one.',
     schema: { type: 'string' },
   },
 }
