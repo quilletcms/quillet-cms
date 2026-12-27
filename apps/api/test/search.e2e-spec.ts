@@ -9,6 +9,7 @@ import {
   registerAndLogin,
   type DeliverySearchQuery,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import { withTestApp, type TestApp } from './setup'
 
 describe('the delivery search route', () => {
@@ -313,5 +314,50 @@ describe('the delivery search route', () => {
       new Set([...first.body.hits, ...second.body.hits].map((hit: { key: string }) => hit.key))
         .size,
     ).toBe(10)
+  })
+})
+
+describe('the delivery search route under access limits', () => {
+  let harness: TestApp
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    const { cookie } = await registerAndLogin(harness.app)
+    fx = await seedAccessProject(harness.app, cookie)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  const keysOf = (body: { hits: { key: string }[] }) => body.hits.map((hit) => hit.key).sort()
+
+  it('leaves a limited folder out of the hits and the total, for a key outside it', async () => {
+    // The key inside asks first, so a shared cache entry would be there to serve.
+    const inside = await fx.d.M.search({ q: 'unicorn' }).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/home'])
+    expect(inside.body.total).toBe(2)
+
+    const outside = await fx.d.W.search({ q: 'unicorn' }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/home'])
+    expect(outside.body.total).toBe(1)
+  })
+
+  it('refuses a search inside a limited folder, as one for a prefix that is not a folder', async () => {
+    const refused = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).expect(404)
+    expect(refused.body).toEqual(
+      (await fx.d.W.search({ q: 'unicorn', prefix: 'not-a-prefix' }).expect(404)).body,
+    )
+    await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+  })
+
+  it('refuses a key outside a limit before a conditional request is answered', async () => {
+    const inside = await fx.d.M.search({ q: 'unicorn', prefix: 'email/' }).expect(200)
+    const outside = await fx.d.W.search({ q: 'unicorn', prefix: 'email/' }).set(
+      'If-None-Match',
+      inside.headers.etag as string,
+    )
+    expect(outside.status).toBe(404)
   })
 })

@@ -73,6 +73,38 @@ describe('the delivery cache', () => {
       expect(new Set([all, tagged, other]).size).toBe(3)
     })
 
+    it('keys a listing and a search by the denied set only when there is one', async () => {
+      const plain = await cache.listKey('p1', 'e1', 'docs/', 1, 'en-US', ['guide'])
+      expect(plain).toBe('l2:p1:e1:0:docs/:1:en-US:guide')
+      expect(await cache.listKey('p1', 'e1', 'docs/', 1, 'en-US', ['guide'], '-')).toBe(plain)
+      const limited = await cache.listKey(
+        'p1',
+        'e1',
+        'docs/',
+        1,
+        'en-US',
+        ['guide'],
+        '0123456789abcdef',
+      )
+      expect(limited).not.toBe(plain)
+      expect(limited).toMatch(/:0123456789abcdef$/)
+
+      const search = (access?: string) =>
+        cache.searchKey('p1', 'e1', 'en-US', 'docs/', ['guide'], 10, 0, 'a unicorn', access)
+      expect(await search()).toBe('s1:p1:e1:0:en-US:docs/:guide:10:0:a unicorn')
+      expect(await search('-')).toBe(await search())
+      expect(await search('0123456789abcdef')).not.toBe(await search())
+      expect(await search('0123456789abcdef')).toMatch(/:0123456789abcdef$/)
+    })
+
+    it('never gives a search under a denied set the key of a plain search', async () => {
+      // `q` is free text, so a plain question can itself end in a colon and a
+      // fingerprint; the two must still be told apart.
+      const denied = await cache.searchKey('p', 'e', 'en', '', [], 10, 0, 'q', '0123456789abcdef')
+      const plain = await cache.searchKey('p', 'e', 'en', '', [], 10, 0, 'q:0123456789abcdef')
+      expect(denied).not.toBe(plain)
+    })
+
     it('counts the generation of each environment separately', async () => {
       await cache.bumpGeneration('e1')
       expect(await cache.generation('e1')).toBe(1)

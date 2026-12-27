@@ -18,6 +18,9 @@ import { Project, type ProjectDocument } from '../projects/schemas/project.schem
  */
 const TTL_SECONDS = 60 * 60
 
+/** `accessFingerprint` of nothing denied: the key of an answer every delivery key may share. */
+const NO_ACCESS_LIMIT = '-'
+
 /** How many keys one `SCAN` step asks for. */
 const SCAN_COUNT = 100
 
@@ -135,6 +138,13 @@ export class DeliveryCacheService {
    * — the old keys are addressable by nothing and expire on their own — which
    * is what a rolling deploy needs and what the generation counter, bumped by
    * publishes rather than by releases, cannot do.
+   *
+   * `access` is the `accessFingerprint` of the folders the asking key may not
+   * read, because a listing leaves those out: two keys denied the same folders
+   * share an entry, and keys denied different ones never do. It is appended
+   * only when something is denied, so a project with no limits keeps the
+   * entries it had. A tag holds no colon, so the suffix cannot be mistaken for
+   * part of the tag filter.
    */
   async listKey(
     projectId: string,
@@ -143,9 +153,11 @@ export class DeliveryCacheService {
     depth: number,
     locale: string,
     tags: string[] = [],
+    access = NO_ACCESS_LIMIT,
   ): Promise<string> {
     const generation = await this.generation(envId)
-    return `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+    const key = `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+    return access === NO_ACCESS_LIMIT ? key : `${key}:${access}`
   }
 
   /**
@@ -170,6 +182,13 @@ export class DeliveryCacheService {
    * that is the price of `_meta.q` meaning what it says.
    *
    * It is the last segment because it is the only one that may contain a colon.
+   *
+   * `access` is the denied folders' fingerprint, as on `listKey`, appended
+   * after `q` only when something is denied. Because `q` may itself end in a
+   * colon and sixteen hex characters, such an entry also starts `s1a` where a
+   * plain one starts `s1`: otherwise the question `x:<fingerprint>` asked by a
+   * key denied nothing would share an entry with `x` asked by a key denied
+   * those folders, and hand one of them the other's hits.
    */
   async searchKey(
     projectId: string,
@@ -180,11 +199,13 @@ export class DeliveryCacheService {
     limit: number,
     offset: number,
     q: string,
+    access = NO_ACCESS_LIMIT,
   ): Promise<string> {
     const generation = await this.generation(envId)
-    return `s1:${projectId}:${envId}:${generation}:${locale}:${prefix}:${tags.join(
+    const rest = `${projectId}:${envId}:${generation}:${locale}:${prefix}:${tags.join(
       ',',
     )}:${limit}:${offset}:${q}`
+    return access === NO_ACCESS_LIMIT ? `s1:${rest}` : `s1a:${rest}:${access}`
   }
 
   /** Retires every listing of the environment at once. */

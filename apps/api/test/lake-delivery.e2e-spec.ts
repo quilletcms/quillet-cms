@@ -23,6 +23,7 @@ import {
   type DeliveryClient,
   type DocumentsClient,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import {
   CHECKOUT_ERRORS,
   seedLakeProject,
@@ -878,5 +879,52 @@ describe('GET /d/v1/:project/:env/lake/:name', () => {
       expect(res.body.fields).toEqual({ errors: 'Done' })
       expect(Object.keys(res.body._meta.fields)).toEqual(['errors'])
     })
+  })
+})
+
+describe('GET /d/v1/:project/:env/lake/:name under access limits', () => {
+  let harness: TestApp
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    const { cookie } = await registerAndLogin(harness.app)
+    fx = await seedAccessProject(harness.app, cookie)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  it('serves a limited lake to its group’s key only, refused as a missing one is', async () => {
+    // The key inside first, so a shared cache entry would be there to serve.
+    await fx.d.M.lake('mail').expect(200)
+    const outside = await fx.d.W.lake('mail').expect(404)
+    expect(outside.body).toEqual((await fx.d.M.lake('nothing').expect(404)).body)
+    await fx.d.N.lake('mail').expect(404)
+  })
+
+  it('refuses a key outside a limit before a conditional request is answered', async () => {
+    const inside = await fx.d.M.lake('mail').expect(200)
+    const outside = await fx.d.W.lake('mail').set('If-None-Match', inside.headers.etag as string)
+    expect(outside.status).toBe(404)
+  })
+
+  it('serves a public lake whole, copies from a limited folder included', async () => {
+    const res = await fx.d.W.lake('all').expect(200)
+    expect(res.body.fields).toEqual({
+      welcome: 'A unicorn writes to you.',
+      home: 'A unicorn lives here.',
+    })
+  })
+
+  it('refuses a lake whose limit loses its group, although its answer was cached', async () => {
+    await fx.d.M.lake('mail').expect(200)
+    const cached = harness.app
+      .get(DeliveryCacheService)
+      .lakeKey(fx.projectId, fx.envId, 'mail', 'en-US', false)
+    expect(await harness.redis.get(cached)).not.toBeNull()
+    await fx.setLimit('lake', 'mail', 'limited', [])
+    await fx.d.M.lake('mail').expect(404)
   })
 })

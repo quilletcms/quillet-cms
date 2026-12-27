@@ -7,6 +7,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common'
 import type { Request } from 'express'
+import type { Types } from 'mongoose'
 import { EnvironmentsService } from '../../environments/environments.service'
 import type { EnvironmentDocument } from '../../environments/schemas/environment.schema'
 import { INVALID_KEY, basicCredentials } from '../../keys/guards/api-key.guard'
@@ -33,6 +34,14 @@ export type DeliveryContext = {
   keyId: string
   /** What this key may do. `assets:private` is what makes delivery sign a private asset. */
   scopes: Scope[]
+  /**
+   * The access group this key reads as, or `null` for none.
+   *
+   * `null` too when the row names a group the project no longer has, or has no
+   * `groupId` at all: such a key reads public content only, and a limit is
+   * never opened by a group that is not there.
+   */
+  groupId: string | null
 }
 
 declare global {
@@ -94,7 +103,13 @@ export class DeliveryKeyGuard implements CanActivate {
       throw new ForbiddenException(NOT_FOR_THIS_SURFACE)
     }
 
-    req.delivery = { project, environment, keyId: key.keyId, scopes: key.scopes }
+    req.delivery = {
+      project,
+      environment,
+      keyId: key.keyId,
+      scopes: key.scopes,
+      groupId: groupOf(project, key.groupId),
+    }
     return true
   }
 
@@ -128,6 +143,21 @@ export class DeliveryKeyGuard implements CanActivate {
 export function deliveryOf(req: Request): DeliveryContext {
   if (!req.delivery) throw new UnauthorizedException(INVALID_KEY)
   return req.delivery
+}
+
+/**
+ * The key's group as the access rules take it: its id as a string, or `null`.
+ *
+ * Read off the project row the guard already loaded, field by field, because
+ * either row may come from a release before access groups and lack the field.
+ */
+function groupOf(
+  project: ProjectDocument,
+  groupId: Types.ObjectId | null | undefined,
+): string | null {
+  if (!groupId) return null
+  const groups = project.accessGroups ?? []
+  return groups.some((group) => group._id.equals(groupId)) ? groupId.toString() : null
 }
 
 /**

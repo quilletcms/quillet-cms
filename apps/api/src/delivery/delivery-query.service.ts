@@ -214,6 +214,16 @@ export class DeliveryQueryService {
     if (query.prefix !== '') {
       conditions.push({ key: { $gte: query.prefix, $lt: query.prefix + ABOVE_EVERY_KEY } })
     }
+    // A folder the key may not read is left out whole, its `_index` with it, so
+    // it is neither an item nor one of `folders`: one key range per folder,
+    // beside the prefix's own. Limits do not nest, so the ranges never overlap.
+    if (query.denied.length > 0) {
+      conditions.push({
+        $nor: query.denied.map((folder) => ({
+          key: { $gte: folder, $lt: folder + ABOVE_EVERY_KEY },
+        })),
+      })
+    }
 
     return this.documents
       .find({ $and: conditions })

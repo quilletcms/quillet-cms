@@ -11499,7 +11499,7 @@
     },
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
-        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A plural field (`x-quillet.widget: \"plural\"`) falls back as one value: a translation that holds it is served its own forms, and one that leaves it out the default locale’s whole, listed once in `_meta.fallbacks` — never a mix of the two. Every `{ \"$asset\": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422.",
+        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A plural field (`x-quillet.widget: \"plural\"`) falls back as one value: a translation that holds it is served its own forms, and one that leaves it out the default locale’s whole, listed once in `_meta.fallbacks` — never a mix of the two. Every `{ \"$asset\": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422. A document in a folder limited to access groups is a 404, as a missing one is, to a delivery key outside those groups, draft or published; a `{ \"$ref\" }` into such a folder from a document the key may read is still inlined.",
         "operationId": "delivery.content",
         "parameters": [
           {
@@ -11593,7 +11593,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -11623,7 +11623,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -11720,7 +11720,7 @@
     },
     "/d/v1/{project}/{env}/lake/{name}": {
       "get": {
-        "description": "The data lake `_lakes/{name}` resolved into one locale. `fields` is a tree: each field’s path (dotted segments such as `errors.card-declined`) is split on `.`. A group is an object holding only its own paths. A leaf holds its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale. A group appears where its first path appears, and paths keep stored order inside it, except that a segment written as a plain whole number from `0` to `4294967294` without leading zeros (such as `404`, not `007`) comes first at its level of `fields`, in ascending order, whether it names a copy or a group. In the flat `_meta.fields` only a one-segment path that is such a number moves (`404`, not `errors.404`). Order carries no meaning. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale, `fallbacks` relative to that copy. `_meta.fields` is flat, keyed by the full path: a path present there is a copy, which is how a json copy is told from a group. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ \"$ref\" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ \"$asset\" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields` that run through the groups (`page.home.hero.image`); a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 10000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered.",
+        "description": "The data lake `_lakes/{name}` resolved into one locale. `fields` is a tree: each field’s path (dotted segments such as `errors.card-declined`) is split on `.`. A group is an object holding only its own paths. A leaf holds its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale. A group appears where its first path appears, and paths keep stored order inside it, except that a segment written as a plain whole number from `0` to `4294967294` without leading zeros (such as `404`, not `007`) comes first at its level of `fields`, in ascending order, whether it names a copy or a group. In the flat `_meta.fields` only a one-segment path that is such a number moves (`404`, not `errors.404`). Order carries no meaning. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale, `fallbacks` relative to that copy. `_meta.fields` is flat, keyed by the full path: a path present there is a copy, which is how a json copy is told from a group. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ \"$ref\" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ \"$asset\" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields` that run through the groups (`page.home.hero.image`); a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 10000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered. A lake limited to access groups is a 404, as a missing one is, to a delivery key outside those groups; a lake the key may read is served whole, whatever folders its copies live in.",
         "operationId": "delivery.lake",
         "parameters": [
           {
@@ -11803,7 +11803,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -11833,7 +11833,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -11930,7 +11930,7 @@
     },
     "/d/v1/{project}/{env}/list": {
       "get": {
-        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.",
+        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422. For a delivery key outside the groups a folder is limited to, the folder’s documents are left out of `items` and `folders`, and a `prefix` inside it is a 404.",
         "operationId": "delivery.list",
         "parameters": [
           {
@@ -12030,7 +12030,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -12060,7 +12060,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -12157,7 +12157,7 @@
     },
     "/d/v1/{project}/{env}/search": {
       "get": {
-        "description": "The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`\"a phrase\"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it.",
+        "description": "The published pages that answer `q`, best first, each naming the document, the heading the answer was found under and that heading’s `anchor` — so a site can link straight to the place rather than to the page. `snippet` is plain text: the site marks the terms itself. Only **published** content is ever searched, in one environment. A locale with nothing published for a key is answered from the project’s default locale, and that hit carries `fallbackLocale` — but only where the key has *nothing* in the requested locale, because a hit whose snippet is in a language the reader will not be served is a lie. `prefix` and `tags` filter exactly as they do on `list`. `q` may use Mongo’s own grammar (`\"a phrase\"`, `-excluded`); there is no fuzzy matching and no prefix matching. Paging reaches the first 200 results and no further: `total` is the size of that window and is exact for everything reachable. `score` is comparable within one answer and meaningless across two. `preview` and `at` are refused with a 422 — there is no draft in this index and it stores one state, the present. A project that has turned search off answers **404**: the route does not exist for it. For a delivery key outside the groups a folder is limited to, the folder’s pages are left out of `hits` and of `total`, and a `prefix` inside it is a 404.",
         "operationId": "delivery.search",
         "parameters": [
           {
@@ -12276,7 +12276,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }
@@ -12306,7 +12306,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`. A change to an access limit or to a key’s group applies here on the next request, but a shared cache may go on serving an answer it already holds to the same key until that answer’s `s-maxage` runs out.",
                 "schema": {
                   "type": "string"
                 }

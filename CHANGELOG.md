@@ -56,7 +56,7 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   (`PATCH …/access/groups/{group}`) carries its keys and limits with it, and deleting one
   (`DELETE …/access/groups/{group}`) is refused with `409 group_in_use` while a key that is not
   revoked belongs to it or a limit names it. Groups and limits belong to the project, not to an
-  environment, and only an owner changes them. The delivery API does not apply limits yet. A
+  environment, and only an owner changes them. A
   project restored from a backup comes back without its access groups and limits, so limit its
   folders and lakes again before minting delivery keys for it.
 - **A delivery key's access group.** Minting a delivery key takes an optional `group`, and
@@ -65,6 +65,19 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   a revoked key cannot change group, and only a delivery key belongs to one. `KeyView` and
   `MintedKeyView` gain `group` (a name, or `null`) and `groupChangedAt`. A project and its keys
   from an earlier release have no groups and no limits, and read as before: nothing to migrate.
+- **The delivery API honours access limits.** A folder or a data lake limited to access groups
+  is read only by delivery keys in those groups; every other key is answered the route's own
+  404 for a record that does not exist, before any cached answer or `If-None-Match` is looked
+  at. `content/{key}` refuses a document in a limited folder, draft previews included, and a
+  document the key may read still inlines a `{ "$ref" }` into one. `lake/{name}` refuses a
+  limited lake, and serves a lake the key may read whole, whatever folders its copies live in.
+  `list` and `search` leave the limited folders' documents out of `items`, `folders`, `hits` and
+  `total`, and refuse a `prefix` inside one; their answers are cached per set of folders denied,
+  so a key never gets an answer cached for a key allowed more. A limit left with no group shuts
+  every key out, and a key whose group no longer exists reads public content only. A change to a
+  limit or a key's group applies at the API on the key's next request, but a shared cache in
+  front of it may go on serving an answer it already holds to the same key until that answer's
+  `s-maxage` runs out. A project with no limits is served exactly as before.
 
 ## [1.6.3] - 2026-12-23
 

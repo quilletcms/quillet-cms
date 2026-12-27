@@ -14,6 +14,7 @@ import {
 } from '../src/documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
+import { PreviewTokenSigner } from '../src/preview/preview-token'
 import {
   basicAuth,
   createKey,
@@ -26,6 +27,7 @@ import {
   type DocumentsClient,
   type SyncClient,
 } from './helpers/factory'
+import { seedAccessProject, type AccessFixture } from './helpers/access'
 import { testKeys, withTestApp, type TestApp } from './setup'
 
 /**
@@ -1206,5 +1208,127 @@ describe('the delivery rate limit', () => {
     }
     expect(statuses.slice(0, LIMIT)).toEqual(Array(LIMIT).fill(200))
     expect(statuses.at(-1)).toBe(429)
+  })
+})
+
+describe('the delivery api under access limits', () => {
+  let harness: TestApp
+  let fx: AccessFixture
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    const { cookie } = await registerAndLogin(harness.app)
+    fx = await seedAccessProject(harness.app, cookie)
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  /** What a reader is told about a document that does not exist. */
+  const missing = async () => (await fx.d.M.content('email/nothing').expect(404)).body
+
+  const keysOf = (body: { items: { key: string }[] }) => body.items.map((item) => item.key).sort()
+  const pathsOf = (body: { folders: { path: string }[] }) => body.folders.map((f) => f.path)
+  /** Deep enough to list every document of the fixture from the root. */
+  const everything = { depth: 2 }
+
+  it('serves a limited document to its group’s key only, refused as a missing one is', async () => {
+    // The key inside first, so a shared cache entry would be there to serve.
+    await fx.d.M.content('email/welcome').expect(200)
+    const outside = await fx.d.W.content('email/welcome').expect(404)
+    expect(outside.body).toEqual(await missing())
+    await fx.d.N.content('email/welcome').expect(404)
+  })
+
+  it('refuses a key outside a limit before a conditional request is answered', async () => {
+    const inside = await fx.d.M.content('email/welcome').expect(200)
+    const etag = inside.headers.etag as string
+    expect(etag).toBeTruthy()
+
+    const outside = await fx.d.W.content('email/welcome').set('If-None-Match', etag)
+    expect(outside.status).toBe(404)
+    expect(outside.headers.etag).toBeUndefined()
+  })
+
+  it('holds a preview read of a limited draft, or a preview listing, to the same rule', async () => {
+    await fx.api
+      .put('email/welcome', undefined, { type: 'md', content: 'A unicorn writes again.' })
+      .expect(200)
+    const signer = harness.app.get(PreviewTokenSigner)
+    const scope = { projectId: fx.projectId, envId: fx.envId, locale: 'en-US' }
+    const token = signer.mint({ ...scope, key: 'email/welcome' }).token
+
+    const inside = await fx.d.M.content('email/welcome', { preview: token }).expect(200)
+    expect(inside.body.content).toBe('A unicorn writes again.')
+    await fx.d.W.content('email/welcome', { preview: token }).expect(404)
+
+    // A token opens every listing of its environment, whatever key it names.
+    const outside = await fx.d.W.list({ ...everything, preview: token }).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    await fx.d.W.list({ prefix: 'email/', preview: token }).expect(404)
+  })
+
+  it('inlines a limited document into a public one that points at it', async () => {
+    const res = await fx.d.W.content('site/card', { refs: 1 }).expect(200)
+    expect(res.body.content).toBe('A unicorn writes to you.')
+    expect(res.body._meta.refs).toEqual([expect.objectContaining({ key: 'email/welcome' })])
+  })
+
+  it('leaves a limited folder out of a listing, and refuses a listing inside it', async () => {
+    // The key inside lists first: an entry it left behind must not answer W.
+    const inside = await fx.d.M.list(everything).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
+    expect(pathsOf(inside.body)).toContain('email/')
+
+    const outside = await fx.d.W.list(everything).expect(200)
+    expect(keysOf(outside.body)).toEqual(['site/card', 'site/home'])
+    expect(pathsOf(outside.body)).not.toContain('email/')
+
+    const refused = await fx.d.W.list({ prefix: 'email/' }).expect(404)
+    expect(refused.body).toEqual((await fx.d.W.list({ prefix: 'not-a-prefix' }).expect(404)).body)
+    await fx.d.N.list({ prefix: 'email/' }).expect(404)
+  })
+
+  it('answers the key inside its whole listing after a key outside was answered', async () => {
+    await fx.d.W.list(everything).expect(200)
+    const inside = await fx.d.M.list(everything).expect(200)
+    expect(keysOf(inside.body)).toEqual(['email/welcome', 'site/card', 'site/home'])
+    await fx.d.M.list({ prefix: 'email/' }).expect(200)
+  })
+
+  it('reads a key row with no group field as a key in no group', async () => {
+    const { key, d } = await fx.mint()
+    await fx.forgetKeyGroup(key.keyId)
+    await d.content('site/home').expect(200)
+    await d.content('email/welcome').expect(404)
+  })
+
+  it('applies a key’s move to another group on its next request, with the same secret', async () => {
+    await fx.d.W.content('email/welcome').expect(404)
+    await fx.moveKey(fx.keys.W.keyId, 'mail')
+    // `fx.d.W` still sends the secret W was minted with.
+    await fx.d.W.content('email/welcome').expect(200)
+
+    await fx.moveKey(fx.keys.W.keyId, 'web')
+    await fx.d.W.content('email/welcome').expect(404)
+  })
+
+  it('reads public content only for a key whose group no longer exists', async () => {
+    const { key, d } = await fx.mint('mail')
+    await fx.strandKey(key.keyId)
+    await d.content('email/welcome').expect(404)
+    await d.content('site/home').expect(200)
+  })
+
+  it('shuts every key out of a limit that loses its last group', async () => {
+    await fx.d.M.content('email/welcome').expect(200)
+    await fx.setLimit('folder', 'email/', 'limited', [])
+    await fx.d.M.content('email/welcome').expect(404)
+    await fx.d.N.content('email/welcome').expect(404)
+    expect(keysOf((await fx.d.M.list(everything).expect(200)).body)).toEqual([
+      'site/card',
+      'site/home',
+    ])
   })
 })
