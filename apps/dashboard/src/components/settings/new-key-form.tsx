@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { Controller } from 'react-hook-form'
 import { z } from 'zod'
+import { useAccess } from '@/api/hooks/access'
 import { CLI_SCOPES, SCOPES, useCreateKey } from '@/api/hooks/keys'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -10,6 +11,8 @@ import { DialogClose, DialogFooter } from '@/components/ui/dialog'
 import { FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { copy } from '@/lib/copy'
+import { KeyGroupOptions } from './key-group-dialog'
 import type { components, operations } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -67,6 +70,8 @@ const schema = z
     kind: z.enum(['cli', 'delivery']),
     scopes: z.array(z.enum(SCOPES)),
     env: z.string(),
+    /** The access group by name; empty is none, and only a delivery key has one. */
+    group: z.string(),
     expiresAt: z.string(),
   })
   .superRefine((values, ctx) => {
@@ -109,6 +114,9 @@ const schema = z
     // there. A delivery key is refused without one, which `superRefine` above
     // has already caught.
     ...(values.env === '' ? {} : { env: values.env }),
+    // Absent for no group, as the API reads it, and never on a CLI key: the
+    // API refuses a group on one.
+    ...(values.kind === 'delivery' && values.group !== '' ? { group: values.group } : {}),
     ...(values.expiresAt === ''
       ? {}
       : { expiresAt: new Date(`${values.expiresAt}T23:59:59.999Z`).toISOString() }),
@@ -116,6 +124,11 @@ const schema = z
 
 export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
   const create = useCreateKey(slug)
+  // Owner-only screen, and an owner may read access: the groups a delivery key
+  // can join. Until they arrive — or if they never do — the select offers no
+  // group, which is what a key is unless somebody chooses otherwise.
+  const access = useAccess(slug)
+  const groups = access.data?.groups.map((group) => group.name) ?? []
   const kindId = useId()
   const scopesErrorId = useId()
   const privateScopeHelpId = useId()
@@ -132,6 +145,8 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
       // Empty is "every environment", which is what a CLI key is unless
       // somebody narrows it — and the kind a new key starts as.
       env: '',
+      // No group: public content only, the answer somebody gets by not choosing.
+      group: '',
       expiresAt: '',
     },
     mutate: (body) => create.mutateAsync(body),
@@ -187,6 +202,9 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
                         // Back to the kind that may span all of them, and back
                         // to the answer somebody gets by not choosing.
                         form.setValue('env', '')
+                        // A CLI key belongs to no group, so a group chosen
+                        // while it was a delivery key does not stay behind.
+                        form.setValue('group', '')
                         // `assets:private` only exists on the delivery branch's
                         // checkbox: strip it here too, or a value ticked there
                         // survives into a CLI key's payload having never been
@@ -238,6 +256,17 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
           </NativeSelect>
         )}
       </Field>
+
+      {kind === 'delivery' ? (
+        <Field
+          control={form.control}
+          name="group"
+          label={copy.access.keyGroupLabel}
+          help={copy.access.keyGroupHelp}
+        >
+          {(field) => <KeyGroupOptions {...field} groups={groups} />}
+        </Field>
+      ) : null}
 
       {kind === 'delivery' ? (
         <FieldSet>

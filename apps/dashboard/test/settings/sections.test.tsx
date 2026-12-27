@@ -14,16 +14,16 @@ const names = (nav: HTMLElement) =>
 
 /**
  * The settings sections in the left panel (dashboard redesign §3.3, §5.7):
- * the five pages as a vertical list where the tabs used to be, under the
+ * the six pages as a vertical list where the tabs used to be, under the
  * panel's own title.
  */
 describe('the settings sections', () => {
-  it('are the five pages, in the panel titled Settings, for an owner', async () => {
+  it('are the six pages, in the panel titled Settings, for an owner', async () => {
     await renderRoute('/p/acme/settings')
     const nav = await sections()
     expect(panel()).toContainElement(nav)
     expect(panel().firstElementChild).toHaveTextContent(/^Settings$/)
-    expect(names(nav)).toEqual(['Project', 'Environments', 'Keys', 'Webhooks', 'Members'])
+    expect(names(nav)).toEqual(['Project', 'Environments', 'Keys', 'Access', 'Webhooks', 'Members'])
     // Their addresses do not change.
     expect(within(nav).getByRole('link', { name: 'Project' })).toHaveAttribute(
       'href',
@@ -53,11 +53,12 @@ describe('the settings sections', () => {
     )
   })
 
-  it('leave out Keys and Webhooks for a known non-owner', async () => {
+  it('leave out Keys and Webhooks for a known non-owner, and keep Access', async () => {
     state.role = 'viewer'
     await renderRoute('/p/acme/settings/environments')
     const nav = await sections()
-    expect(names(nav)).toEqual(['Project', 'Environments', 'Members'])
+    // Access is everybody's to read; only its controls are an owner's.
+    expect(names(nav)).toEqual(['Project', 'Environments', 'Access', 'Members'])
   })
 
   it('still answer a non-owner who reaches Keys by its address', async () => {
@@ -75,6 +76,7 @@ describe('the settings sections', () => {
     ['/p/acme/settings', 'Project'],
     ['/p/acme/settings/environments', 'Environments'],
     ['/p/acme/settings/keys', 'Keys'],
+    ['/p/acme/settings/access', 'Access'],
     ['/p/acme/settings/webhooks', 'Webhooks'],
     ['/p/acme/settings/members', 'Members'],
   ])('%s starts with its own page header', async (path, title) => {

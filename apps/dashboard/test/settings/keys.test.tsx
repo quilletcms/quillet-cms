@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
-import { fx, NOW } from '../msw/fixtures'
+import { fx, NOW, type KeyView } from '../msw/fixtures'
+import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
@@ -402,5 +403,151 @@ describe('assets:private', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await screen.findByDisplayValue('qs_once')
     expect(state.keys.at(-1)).toMatchObject({ name: 'Deploy 2', scopes: ['content:read'] })
+  })
+})
+
+/** Every body the page sends with `method` to a keys route, in order, read off the wire. */
+function recordKeyBodies(method: 'POST' | 'PATCH'): Record<string, unknown>[] {
+  const bodies: Record<string, unknown>[] = []
+  const record = ({ request }: { request: Request }) => {
+    if (request.method !== method || !/\/keys(\/[^/]+)?$/.test(new URL(request.url).pathname)) {
+      return
+    }
+    void request
+      .clone()
+      .json()
+      .then((body: Record<string, unknown>) => bodies.push(body))
+  }
+  server.events.on('request:start', record)
+  onTestFinished(() => server.events.removeListener('request:start', record))
+  return bodies
+}
+
+/** A key of the listing, named and shaped by what the test is about. */
+function key(overrides: Partial<KeyView>): KeyView {
+  return { ...structuredClone(fx.keyView), ...overrides }
+}
+
+async function renderKeys(keys: KeyView[], { groups = [] as string[] } = {}) {
+  state.keys = keys.map((one, index) => ({ ...one, id: `k${index}`, keyId: `qk_${index}` }))
+  state.access = { groups: groups.map((name) => fx.accessGroup(name)), limits: [] }
+  await renderRoute('/p/acme/settings/keys')
+  await screen.findByRole('table', { name: 'API keys' })
+}
+
+/** Opens New key on a delivery key bound to main, named `name`. */
+async function startDeliveryKey(name: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'New key' }))
+  const dialog = screen.getByRole('dialog')
+  await userEvent.type(within(dialog).getByLabelText('Name'), name)
+  await userEvent.click(within(dialog).getByRole('radio', { name: 'Delivery' }))
+  return dialog
+}
+
+describe('a key’s access group', () => {
+  it('puts a new delivery key in the chosen group', async () => {
+    const bodies = recordKeyBodies('POST')
+    await renderKeys([key({ name: 'CI' })], { groups: ['web', 'backend'] })
+    const dialog = await startDeliveryKey('Website')
+    const select = within(dialog).getByLabelText(copy.access.keyGroupLabel)
+    expect(select).toHaveDisplayValue(copy.access.noGroup)
+    await userEvent.selectOptions(select, 'web')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    await waitFor(() => expect(bodies.at(-1)?.group).toBe('web'))
+    expect(state.keys.at(-1)).toMatchObject({ name: 'Website', group: 'web' })
+  })
+
+  it('sends no group when none is chosen', async () => {
+    const bodies = recordKeyBodies('POST')
+    await renderKeys([key({ name: 'CI' })], { groups: ['web'] })
+    const dialog = await startDeliveryKey('Website')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).not.toHaveProperty('group')
+  })
+
+  it('does not offer a group for a CLI key', async () => {
+    await renderKeys([key({ name: 'CI' })], { groups: ['web'] })
+    await userEvent.click(screen.getByRole('button', { name: 'New key' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('radio', { name: 'CLI' })).toBeChecked()
+    expect(within(dialog).queryByLabelText(copy.access.keyGroupLabel)).toBeNull()
+  })
+
+  it('does not carry a chosen group into a CLI key', async () => {
+    const bodies = recordKeyBodies('POST')
+    await renderKeys([key({ name: 'CI' })], { groups: ['web'] })
+    const dialog = await startDeliveryKey('Deploy')
+    await userEvent.selectOptions(within(dialog).getByLabelText(copy.access.keyGroupLabel), 'web')
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'CLI' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).not.toHaveProperty('group')
+  })
+
+  it('shows each key’s group, or that it reads public content only', async () => {
+    await renderKeys(
+      [
+        key({ name: 'Website', kind: 'delivery', env: 'main', group: 'web' }),
+        key({ name: 'Backend', kind: 'delivery', env: 'main', group: null }),
+      ],
+      { groups: ['web'] },
+    )
+    const table = screen.getByRole('table', { name: 'API keys' })
+    expect(within(table).getByRole('columnheader', { name: 'Access group' })).toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: /Website/ })).toHaveTextContent('web')
+    expect(
+      within(within(table).getByRole('row', { name: /Backend/ })).getByText(copy.access.publicOnly),
+    ).toBeInTheDocument()
+  })
+
+  it('moves a live key to another group without minting a new one', async () => {
+    const bodies = recordKeyBodies('PATCH')
+    await renderKeys([key({ name: 'website', kind: 'delivery', env: 'main', group: 'web' })], {
+      groups: ['web', 'backend'],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Change group for website' }))
+    const dialog = screen.getByRole('dialog')
+    const select = within(dialog).getByLabelText(copy.access.keyGroupLabel)
+    expect(select).toHaveDisplayValue('web')
+    await userEvent.selectOptions(select, 'backend')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ group: 'backend' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByText(/secret/i)).toBeNull()
+    expect(screen.getByRole('row', { name: /website/ })).toHaveTextContent('backend')
+  })
+
+  it('takes a key out of its group with null', async () => {
+    const bodies = recordKeyBodies('PATCH')
+    await renderKeys([key({ name: 'website', kind: 'delivery', env: 'main', group: 'web' })], {
+      groups: ['web'],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Change group for website' }))
+    const dialog = screen.getByRole('dialog')
+    await userEvent.selectOptions(
+      within(dialog).getByLabelText(copy.access.keyGroupLabel),
+      copy.access.noGroup,
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ group: null }))
+  })
+
+  it('offers Change group only on a live delivery key', async () => {
+    await renderKeys(
+      [
+        key({ name: 'CI', kind: 'cli' }),
+        key({ name: 'Old site', kind: 'delivery', env: 'main', revokedAt: NOW }),
+      ],
+      { groups: ['web'] },
+    )
+    expect(screen.queryByRole('button', { name: /Change group/ })).toBeNull()
   })
 })

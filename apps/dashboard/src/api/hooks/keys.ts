@@ -89,6 +89,20 @@ export function useRevokeKey(slug: string) {
 }
 
 /**
+ * Moves a live delivery key to another access group, or out of every group
+ * with `null`. The credential itself does not change, so nothing has to be
+ * redeployed: the site holding the key reads what its new group reads.
+ */
+export function useSetKeyGroup(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ keyId, group }: { keyId: string; group: string | null }) =>
+      (await api.PATCH(KEY, { params: { path: { project: slug, keyId } }, body: { group } })).data!,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
+  })
+}
+
+/**
  * Removes a key that has already been revoked, so it leaves the listing for
  * good.
  *

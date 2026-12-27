@@ -13,7 +13,7 @@ export const Route = createFileRoute('/_app/p/$project/settings')({
 /**
  * Everything about a project that is not its content (spec §9.1).
  *
- * Five sections rather than five parts of one form: they are read at different
+ * Six sections rather than six parts of one form: they are read at different
  * times by different people — a name is changed once, keys are minted whenever
  * something new deploys — and each has failures of its own to report.
  *
@@ -24,6 +24,9 @@ export const Route = createFileRoute('/_app/p/$project/settings')({
  * in a narrow window the panel is the sheet behind "Show Settings", which
  * closes when a link takes the page somewhere else. Each page under it names
  * itself with its own page header.
+ *
+ * Access is everybody's to read and an owner's to change, so its link is
+ * there for every role; the page says which role the controls need.
  *
  * Keys and Webhooks are owner-only and simply absent for anybody else. A
  * disabled link is a promise that pressing it would do something, and there is
@@ -83,6 +86,17 @@ function SettingsLayout() {
                 </Link>
               </li>
             ) : null}
+            <li>
+              <Link
+                to="/p/$project/settings/access"
+                params={params}
+                search={search}
+                activeOptions={EXACT_SECTION}
+                className={SECTION_LINK}
+              >
+                Access
+              </Link>
+            </li>
             {canManage ? (
               <li>
                 <Link

@@ -1,6 +1,7 @@
 import type { AuthOptionsView } from '@/api/hooks/auth'
 import {
   type AboutView,
+  type AccessView,
   assetId,
   DEFAULT_LOCALE,
   deliveryId,
@@ -108,6 +109,12 @@ export type HandlerState = {
    */
   environmentDocuments: Map<string, number>
   keys: KeyView[]
+  /**
+   * The project's access groups and limits, as `GET …/access` answers them:
+   * groups by name, limits by kind then path. Keys name their group by name
+   * too, on `KeyView.group`, so a rename has both to follow.
+   */
+  access: AccessView
   /** The signed-in person's own tokens — not a project's, so nothing scopes them. */
   tokens: PersonalTokenView[]
   members: MemberView[]
@@ -565,6 +572,8 @@ function seed(): HandlerState {
     promotions: promotionRows(),
     environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
+    // Nothing limited, no groups: the state every project starts in.
+    access: { groups: [], limits: [] },
     tokens: [structuredClone(fx.tokenView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
     accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],

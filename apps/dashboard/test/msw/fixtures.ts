@@ -53,6 +53,9 @@ export type AuthorizeRedirectView = Schemas['AuthorizeRedirectView']
 export type LakeFieldsView =
   paths['/api/v1/projects/{project}/envs/{env}/lakes/{name}/fields']['get']['responses'][200]['content']['application/json']
 export type ApproveBody = operations['oauth.approve']['requestBody']['content']['application/json']
+export type AccessView = Schemas['AccessView']
+export type AccessGroupView = Schemas['AccessGroupView']
+export type AccessLimitView = Schemas['AccessLimitView']
 
 /**
  * What the double keeps per asset: the view, and the bytes it serves.
@@ -592,6 +595,18 @@ export const fx = {
     group: null,
     groupChangedAt: null,
   } satisfies KeyView,
+
+  /** An access group by its name; the id is derived from it, so two fixtures name one group alike. */
+  accessGroup(name: string): AccessGroupView {
+    return { id: `g-${name}`, name, createdAt: NOW }
+  },
+
+  /** A limit as the API lists it, groups by name; `kind` and `path` say what it limits. */
+  accessLimit(
+    overrides: Partial<AccessLimitView> & Pick<AccessLimitView, 'path'>,
+  ): AccessLimitView {
+    return { kind: 'folder', groups: [], updatedAt: NOW, updatedBy: 'user:u1', ...overrides }
+  },
 
   /**
    * What minting answers with. The `secret` is shown once and never again, so

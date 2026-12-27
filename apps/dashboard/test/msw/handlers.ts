@@ -36,6 +36,8 @@ import {
   type EnvironmentView,
   type FolderView,
   type InUse,
+  type AccessLimitView,
+  type AccessView,
   type KeyView,
   type LakeFieldsView,
   type MemberView,
@@ -85,6 +87,22 @@ const BAD_CREDENTIALS = 'That email and password do not match.'
 const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
+/** The access routes' sentences, as `access/inputs.ts` and `group-in-use.ts` write them. */
+const GROUP_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+const GROUP_NAME_INVALID =
+  'Use lowercase letters, numbers and dashes, starting with a letter or number.'
+const GROUP_NAME_TAKEN = 'This project already has a group with that name.'
+const GROUP_IN_USE = 'Move its keys and its limits to another group first.'
+const noSuchGroup = (name: string) => `No such access group: ${name}.`
+const COULD_NOT_CREATE_GROUP = 'Could not create the access group.'
+const COULD_NOT_RENAME_GROUP = 'Could not rename the access group.'
+const COULD_NOT_SET_LIMIT = 'Could not change who reads this.'
+const COULD_NOT_MOVE_KEY = 'Could not change the key’s access group.'
+const LIST_THE_GROUPS = 'List the groups that may read it, or none for no key at all.'
+const PUBLIC_TAKES_NO_GROUPS = 'Public content is not limited to groups.'
+const BAD_LAKE_LIMIT = 'Use a data lake’s name, such as checkout-errors.'
+const limitsCannotNest = (other: string) =>
+  `"${other}" is already limited. Limits cannot be nested; change that one instead.`
 const NO_SUCH_TOKEN = 'No such token.'
 /** The scopes a token can be limited to, as the API's `SCOPES` lists them. */
 const TOKEN_SCOPES: NonNullable<PersonalTokenView['scopes']> = [
@@ -353,6 +371,35 @@ const SOURCE_NOT_REVIEWED = 'The source locale is not reviewed; translations are
 const SOURCE_MOVED = 'The source changed while you were reviewing. Refresh and look again.'
 const TRANSLATION_MOVED =
   'This translation changed while you were reviewing. Refresh and look again.'
+
+/** Why `name` cannot name a new group, or `null`. */
+function groupNameProblem(name: string): string | null {
+  if (name === '') return 'Enter a name.'
+  if (name.length > 64) return 'Use at most 64 characters.'
+  if (!GROUP_NAME.test(name)) return GROUP_NAME_INVALID
+  if (state.access.groups.some((group) => group.name === name)) return GROUP_NAME_TAKEN
+  return null
+}
+
+/** The limited folder `folder` sits inside or above, as the API's refusal names it, or `null`. */
+function nestedIn(folder: string): string | null {
+  const other = state.access.limits.find(
+    (limit) =>
+      limit.kind === 'folder' &&
+      limit.path !== folder &&
+      (limit.path.startsWith(folder) || folder.startsWith(limit.path)),
+  )
+  return other ? limitsCannotNest(other.path) : null
+}
+
+/** The API's order for groups and limits: by code unit, whatever the machine's locale. */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function byName(a: { name: string }, b: { name: string }): number {
+  return byCodeUnit(a.name, b.name)
+}
 
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
@@ -2554,6 +2601,14 @@ export const handlers: RequestHandler[] = [
     if (body.kind === 'delivery' && !body.env) {
       return invalid({ env: 'A delivery key must be bound to an environment.' }, couldNot)
     }
+    if (body.group != null) {
+      if (body.kind !== 'delivery') {
+        return invalid({ group: 'Only a delivery key belongs to an access group.' }, couldNot)
+      }
+      if (!state.access.groups.some((group) => group.name === body.group)) {
+        return invalid({ group: noSuchGroup(body.group) }, couldNot)
+      }
+    }
     const minted: MintedKeyView = {
       ...fx.mintedKey,
       name: body.name ?? fx.mintedKey.name,
@@ -2561,6 +2616,8 @@ export const handlers: RequestHandler[] = [
       scopes: body.scopes ?? fx.mintedKey.scopes,
       env: body.env ?? null,
       expiresAt: body.expiresAt ?? null,
+      group: body.group ?? null,
+      groupChangedAt: body.group == null ? null : NOW,
     }
     state.keys.push(withoutSecret(minted))
     return HttpResponse.json(minted, { status: 201 })
@@ -2576,6 +2633,32 @@ export const handlers: RequestHandler[] = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  http.patch('/api/v1/projects/:project/keys/:keyId', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const key = state.keys.find((row) => row.keyId === String(params.keyId))
+    if (!key) return envelope(404, 'not_found', NO_SUCH_KEY)
+    const { group = null } = (await request.json()) as { group?: string | null }
+    if (key.kind !== 'delivery') {
+      return invalid(
+        { group: 'Only a delivery key belongs to an access group.' },
+        COULD_NOT_MOVE_KEY,
+      )
+    }
+    if (key.revokedAt !== null) {
+      return invalid({ group: 'A revoked key cannot change group.' }, COULD_NOT_MOVE_KEY)
+    }
+    if (group !== null && !state.access.groups.some((one) => one.name === group)) {
+      return invalid({ group: noSuchGroup(group) }, COULD_NOT_MOVE_KEY)
+    }
+    // A patch that keeps the group changes nothing, its moment included.
+    if (key.group !== group) {
+      key.group = group
+      key.groupChangedAt = NOW
+    }
+    return HttpResponse.json(key)
+  }),
+
   http.post('/api/v1/projects/:project/keys/:keyId/remove', ({ params }) => {
     const denied = refuse(String(params.project), 'owner')
     if (denied) return denied
@@ -2587,6 +2670,95 @@ export const handlers: RequestHandler[] = [
     }
     state.keys.splice(at, 1)
     return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── access ────────────────────────────────────────────────────────────────
+  http.get('/api/v1/projects/:project/access', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    return denied ?? HttpResponse.json(state.access)
+  }),
+
+  http.post('/api/v1/projects/:project/access/groups', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const { name = '' } = (await request.json()) as { name?: string }
+    const problem = groupNameProblem(name.trim())
+    if (problem) return invalid({ name: problem }, COULD_NOT_CREATE_GROUP)
+    const group = fx.accessGroup(name.trim())
+    state.access.groups = [...state.access.groups, group].sort(byName)
+    return HttpResponse.json(group, { status: 201 })
+  }),
+
+  http.patch('/api/v1/projects/:project/access/groups/:group', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const from = String(params.group)
+    const group = state.access.groups.find((one) => one.name === from)
+    if (!group) return envelope(404, 'not_found', noSuchGroup(from))
+    const name = ((await request.json()) as { name?: string }).name?.trim() ?? ''
+    const problem = name === from ? null : groupNameProblem(name)
+    if (problem) return invalid({ name: problem }, COULD_NOT_RENAME_GROUP)
+    // Keys and limits hold a group by id in the API, so both follow a rename.
+    group.name = name
+    state.access.groups.sort(byName)
+    for (const limit of state.access.limits) {
+      limit.groups = limit.groups.map((one) => (one === from ? name : one))
+    }
+    for (const key of state.keys) if (key.group === from) key.group = name
+    return HttpResponse.json(group)
+  }),
+
+  http.delete('/api/v1/projects/:project/access/groups/:group', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const name = String(params.group)
+    if (!state.access.groups.some((one) => one.name === name)) {
+      return envelope(404, 'not_found', noSuchGroup(name))
+    }
+    const inUse =
+      state.keys.some((key) => key.group === name && key.revokedAt === null) ||
+      state.access.limits.some((limit) => limit.groups.includes(name))
+    if (inUse) return envelope(409, 'group_in_use', GROUP_IN_USE)
+    state.access.groups = state.access.groups.filter((one) => one.name !== name)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.put('/api/v1/projects/:project/access/limits', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const body = (await request.json()) as {
+      kind: AccessLimitView['kind']
+      path: string
+      access: 'public' | 'limited'
+      groups?: string[]
+    }
+    const pathProblem =
+      body.kind === 'lake'
+        ? isValidLakeName(body.path)
+          ? null
+          : BAD_LAKE_LIMIT
+        : body.path !== '' && body.path.endsWith('/') && isValidPrefix(body.path)
+          ? nestedIn(body.path)
+          : BAD_PREFIX
+    if (pathProblem) return invalid({ path: pathProblem }, COULD_NOT_SET_LIMIT)
+    const others = state.access.limits.filter(
+      (limit) => !(limit.kind === body.kind && limit.path === body.path),
+    )
+    if (body.access === 'public') {
+      if (body.groups !== undefined) {
+        return invalid({ groups: PUBLIC_TAKES_NO_GROUPS }, COULD_NOT_SET_LIMIT)
+      }
+      state.access.limits = others
+      return HttpResponse.json(state.access)
+    }
+    if (body.groups === undefined) return invalid({ groups: LIST_THE_GROUPS }, COULD_NOT_SET_LIMIT)
+    const unknown = body.groups.find((name) => !state.access.groups.some((g) => g.name === name))
+    if (unknown !== undefined) return envelope(404, 'not_found', noSuchGroup(unknown))
+    state.access.limits = [
+      ...others,
+      fx.accessLimit({ kind: body.kind, path: body.path, groups: [...body.groups].sort() }),
+    ].sort((a, b) => byCodeUnit(a.kind, b.kind) || byCodeUnit(a.path, b.path))
+    return HttpResponse.json(state.access satisfies AccessView)
   }),
 
   // ── webhooks ──────────────────────────────────────────────────────────────

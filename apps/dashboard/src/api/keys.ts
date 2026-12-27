@@ -104,6 +104,8 @@ export const qk = {
   promotions: (slug: string, env: string) => ['promotions', slug, env] as const,
   promotion: (slug: string, env: string, id: string) => ['promotion', slug, env, id] as const,
   keys: (slug: string) => ['keys', slug] as const,
+  /** A project's access groups and limits: the project's, not an environment's, so no `env`. */
+  access: (slug: string) => ['access', slug] as const,
   /** The signed-in person's own tokens: not a project's, so nothing scopes it. */
   tokens: () => ['tokens'] as const,
   /**

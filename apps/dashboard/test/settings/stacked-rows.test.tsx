@@ -32,14 +32,14 @@ function expectStacked(name: HTMLElement, hidden: HTMLElement[]) {
 }
 
 describe('the settings tables on a phone', () => {
-  it('Keys: the kind, scopes, environment and last use under the name', async () => {
+  it('Keys: the kind, scopes, environment and last use under the name, and a delivery key’s group', async () => {
     state.keys = [{ ...fx.keyView, env: 'staging', lastUsedAt: null }]
     const table = await tableOf('/p/acme/settings/keys', 'API keys')
     const [row] = within(table).getAllByRole('row').slice(1)
     const { name, hidden, actions } = cellsOf(row, true)
     const line = expectStacked(name, hidden)
     expect(line).toHaveClass('sm:hidden')
-    const [kind, scopes, environment, lastUsed, created] = hidden
+    const [kind, scopes, environment, group, lastUsed, created] = hidden
     for (const cell of [kind, scopes, environment]) {
       expect(line).toHaveTextContent(cell.textContent!)
     }
@@ -48,9 +48,23 @@ describe('the settings tables on a phone', () => {
     // The environment by the name the switcher gives it, not its key.
     expect(environment).toHaveTextContent(/^Staging$/)
     expect(line).toHaveTextContent('cli · content:read, content:write · Staging · never used')
-    // Created is a wide window's alone.
+    // Created is a wide window's alone, and so is a CLI key's group cell,
+    // which only says that groups are not for it.
     expect(line).not.toHaveTextContent(created.textContent!)
+    expect(line).not.toHaveTextContent(group.textContent!)
     expect(actions).not.toHaveClass('hidden')
+  })
+
+  it('Keys: a delivery key’s access group on the line under its name', async () => {
+    state.keys = [{ ...fx.keyView, kind: 'delivery', env: 'main', group: 'web' }]
+    const table = await tableOf('/p/acme/settings/keys', 'API keys')
+    const [row] = within(table).getAllByRole('row').slice(1)
+    const { name, hidden } = cellsOf(row, true)
+    const line = expectStacked(name, hidden)
+    expect(hidden[3]).toHaveTextContent(/^web$/)
+    expect(line).toHaveTextContent(
+      'delivery · content:read, content:write · Main · web · never used',
+    )
   })
 
   it('Webhooks: the status and the last delivery under the name', async () => {

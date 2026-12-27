@@ -82,6 +82,17 @@ matching section as the GitHub release notes and `iegork/quillet:X.Y.Z` on Docke
   (`stale-while-revalidate`). A limit covers documents and data lakes, not asset files: a
   delivery key that holds `assets:private` opens any private file of the project, whatever its
   group. A project with no limits is served exactly as before.
+- **Access in the dashboard.** **Settings → Access**, offered to every role, lists a project's
+  access groups and its limited folders and data lakes with the groups that read each. An owner
+  creates, renames and deletes groups there, sees which live keys are in each, limits a folder
+  by its path (**Limit a folder**) and changes any limit; a group still in use is refused with
+  the API's own sentence, and a limit with no group ticked is saved with a warning that no
+  delivery key can read it. Every other role sees the same tables and
+  `You need the owner role to change access.` On **Keys**, a new delivery key takes an
+  **Access group**, the table shows each delivery key's group or `Public content only`, and
+  **Change group** moves a live delivery key without minting a new one. A data lake's actions
+  menu offers an owner **Access**, and a limited lake says which groups read it beside its
+  title.
 
 ## [1.6.3] - 2026-12-23
 

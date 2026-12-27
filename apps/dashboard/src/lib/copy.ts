@@ -637,4 +637,87 @@ export const copy = {
         ? `This copy is in the data lake ${names[0]}. Remove it from that data lake first.`
         : `This copy is in the data lakes ${nameKeys(names)}. Remove it from these data lakes first.`,
   },
+  /**
+   * Access groups: which delivery keys read a folder or a data lake. Content
+   * no limit names is public; a limit names the groups whose keys read it, and
+   * a limit with no group is read by none. Groups and limits are the project's,
+   * and only an owner changes them.
+   */
+  access: {
+    title: 'Access',
+    description:
+      'Which delivery keys read a folder or a data lake. Groups and limits apply in every environment of the project.',
+    /** The line a role below owner reads in place of the controls. */
+    ownerOnly: 'You need the owner role to change access.',
+    loading: 'Loading access',
+    groupsHeading: 'Groups',
+    groupsTable: 'Access groups',
+    noGroupsTitle: 'No access groups yet',
+    noGroupsDescription:
+      'Content is public to every delivery key until you limit a folder or a data lake to a group.',
+    limitsHeading: 'Limited content',
+    noLimitsTitle: 'Nothing is limited',
+    noLimitsDescription: 'Every delivery key of an environment reads every folder and data lake.',
+    columns: { name: 'Name', keys: 'Keys', kind: 'Kind', path: 'Path', groups: 'Groups' },
+    kind: { folder: 'Folder', lake: 'Data lake' },
+    /** The groups cell of a limit that names none. */
+    noGroupsOnLimit: 'None: no key can read it',
+    /** An owner's keys cell for a group no live key is in. */
+    noKeysInGroup: 'No keys',
+    newGroup: 'New group',
+    newGroupDescription: 'A delivery key in this group reads the content limited to it.',
+    groupNameHelp: 'Lowercase letters, numbers and dashes — web, backend.',
+    createGroup: 'Create group',
+    rename: 'Rename',
+    renameLabel: (group: string) => `Rename ${group}`,
+    renameTitle: (group: string) => `Rename ${group}`,
+    renameDescription: 'Keys and limits in this group keep it under its new name.',
+    renameGroup: 'Rename group',
+    delete: 'Delete',
+    deleteLabel: (group: string) => `Delete ${group}`,
+    deleteTitle: 'Delete this access group?',
+    deleteDescription:
+      'A group that a live key or a limit still uses cannot be deleted: move those first.',
+    deleteGroup: 'Delete group',
+    limitFolder: 'Limit a folder',
+    change: 'Change',
+    changeLabel: (path: string) => `Change ${path}`,
+    /** The dialog's title over one folder or lake, by its path or name. */
+    dialogTitle: (path: string) => `Who reads ${path}`,
+    folderLabel: 'Folder',
+    folderHelp: 'A folder path, such as email/. Everything under it is limited with it.',
+    enterFolder: 'Enter a folder path.',
+    whoReads: 'Who can read it',
+    publicLabel: 'Public',
+    publicHelp: 'Every delivery key of an environment can read it.',
+    limitedLabel: 'Limited to groups',
+    limitedHelp: 'Only keys in the groups ticked below can read it.',
+    groupsLegend: 'Groups',
+    noneTicked: 'No group is ticked, so no delivery key can read this.',
+    /** Limited chosen on a project with no group to tick. */
+    noGroupsToTick: 'This project has no access groups yet. Create one under Settings → Access.',
+    lakeNote:
+      'A key that can read this lake gets every record in it, whatever folder the record is in.',
+    folderNote:
+      'A record in this folder is still served inside a readable document or data lake that points at it.',
+    save: 'Save',
+    /** The lake page's menu item. */
+    menuItem: 'Access',
+    /** Beside a limited lake's title. */
+    lakeLimitedTo: (groups: readonly string[]) => `Limited to ${groups.join(', ')}`,
+    lakeLimitedToNone: 'Limited: no key can read it',
+    /** The new-key form and the key-group dialog. */
+    keyGroupLabel: 'Access group',
+    noGroup: 'No group: public content only',
+    keyGroupHelp: 'A key in a group reads public content and the content limited to its group.',
+    /** The keys table, for a delivery key in no group. */
+    publicOnly: 'Public content only',
+    /** The keys table, for a CLI key: groups are for delivery keys only. */
+    notForCli: 'Not for CLI keys',
+    changeGroup: 'Change group',
+    changeGroupLabel: (key: string) => `Change group for ${key}`,
+    changeGroupTitle: 'Change access group',
+    changeGroupDescription:
+      'The key stays the same and keeps working; what it can read changes at once.',
+  },
 } as const
